@@ -1,5 +1,5 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ export function InvitationForm() {
     inviteAdultAction,
     initialActionState(initial)
   );
+  const [relationship, setRelationship] = useState(state.values.relationship);
   return (
     <form
       action={action}
@@ -41,7 +42,8 @@ export function InvitationForm() {
         <select
           id="relationship"
           name="relationship"
-          defaultValue={state.values.relationship}
+          value={relationship}
+          onChange={(event) => setRelationship(event.target.value)}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
           aria-describedby="relationship-hint relationship-error"
         >

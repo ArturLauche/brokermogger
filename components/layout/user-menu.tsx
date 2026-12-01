@@ -40,7 +40,8 @@ export interface UserMenuProps {
 }
 
 export function UserMenu({ displayName, email, role, className }: UserMenuProps) {
-  const label = displayName === email ? maskEmail(email) : displayName;
+  const maskedEmail = email.includes("*") ? email : maskEmail(email);
+  const label = displayName === email ? maskedEmail : displayName;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -58,7 +59,7 @@ export function UserMenu({ displayName, email, role, className }: UserMenuProps)
         <DropdownMenuLabel className="flex flex-col gap-1 text-foreground">
           <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
           <span className="text-xs font-normal [overflow-wrap:anywhere] text-muted-foreground">
-            {maskEmail(email)}
+            {maskedEmail}
           </span>
           {role === "USER" ? null : (
             <span>
@@ -80,7 +81,7 @@ export function UserMenu({ displayName, email, role, className }: UserMenuProps)
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <form action={signOutAction}>
+        <form action={signOutAction} role="none">
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full">
               <LogOutIcon aria-hidden="true" />

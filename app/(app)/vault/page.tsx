@@ -2,6 +2,7 @@ import { LockIcon } from "lucide-react";
 import Link from "next/link";
 
 import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
+import { SubmitButton } from "@/components/common/submit-button";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -272,9 +273,13 @@ function IdentifierTable({
                 </Button>
                 <form action={deleteIdentifierAction}>
                   <input type="hidden" name="identifierId" value={row.id} />
-                  <Button type="submit" variant="ghost" size="sm">
+                  <SubmitButton variant="ghost" size="sm" pendingText="Deleting…">
                     Delete
-                  </Button>
+                    <span className="sr-only">
+                      {" "}
+                      {IDENTIFIER_TYPE_LABELS[row.type].toLowerCase()} {row.maskedPreview}
+                    </span>
+                  </SubmitButton>
                 </form>
               </div>
             </TableCell>

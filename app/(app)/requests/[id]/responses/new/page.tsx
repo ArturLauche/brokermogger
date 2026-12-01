@@ -16,11 +16,17 @@ export default async function RecordReplyPage({
   params: Promise<{ id: string }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const request = await loadPrivateRequest(actor, (await params).id);
-  const { timeZone } = await getDateFormatter();
+  const [{ id }, { timeZone }] = await Promise.all([params, getDateFormatter()]);
+  const request = await loadPrivateRequest(actor, id);
   const today = dateInTimeZone(new Date(), timeZone);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
+      <Link
+        href={`/requests/${request.id}`}
+        className="w-fit text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+      >
+        Back to request
+      </Link>
       <PageHeader title="Record a broker reply" description={request.broker.legalName} />
       <p className="text-sm">
         <Link className="underline" href={`/evidence?requestId=${request.id}`}>

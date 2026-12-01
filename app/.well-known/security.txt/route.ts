@@ -15,13 +15,21 @@ export async function GET(): Promise<Response> {
       },
     });
   const expiresAt = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000);
+  let repositoryUrl = DEFAULT_REPOSITORY_URL;
+  try {
+    const { getPublicInstanceLinks } = await import("@/lib/config/runtimeSettings");
+    const configured = (await getPublicInstanceLinks()).repositoryUrl.trim();
+    if (configured) repositoryUrl = configured.replace(/\/+$/, "");
+  } catch {
+    repositoryUrl = DEFAULT_REPOSITORY_URL;
+  }
   const body = buildSecurityTxt({
     contactEmail: env.SECURITY_CONTACT_EMAIL,
     ...(new URL(env.APP_BASE_URL).protocol === "https:"
       ? { canonicalUrl: absoluteUrl(env.APP_BASE_URL, "/.well-known/security.txt") }
       : {}),
     expiresAt,
-    policyUrl: `${DEFAULT_REPOSITORY_URL}/blob/main/SECURITY.md`,
+    policyUrl: `${repositoryUrl}/blob/main/SECURITY.md`,
   });
 
   return new Response(body, {
