@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import type { HouseholdInvitationUiState } from "@/lib/household/status";
 import { cn } from "@/lib/utils";
 
 /** Broker or request risk shown next to a broker entry. */
@@ -143,11 +144,38 @@ export const RISK_LEVEL_TONES: Record<RiskLevel, StatusTone> = {
   UNKNOWN: "neutral",
 };
 
+export const HOUSEHOLD_INVITATION_STATUS_LABELS: Record<
+  HouseholdInvitationUiState,
+  string
+> = {
+  VERIFIED: "Permission granted",
+  PENDING: "Waiting for consent",
+  EXPIRED: "Invitation expired",
+  REVOKED: "Permission withdrawn",
+  DECLINED: "Invitation declined",
+  IDENTITY_CHANGED: "New invitation required",
+  NEW_INVITATION_REQUIRED: "New invitation required",
+};
+
+export const HOUSEHOLD_INVITATION_STATUS_TONES: Record<
+  HouseholdInvitationUiState,
+  StatusTone
+> = {
+  VERIFIED: "success",
+  PENDING: "warning",
+  EXPIRED: "neutral",
+  REVOKED: "danger",
+  DECLINED: "danger",
+  IDENTITY_CHANGED: "warning",
+  NEW_INVITATION_REQUIRED: "warning",
+};
+
 type StatusBadgeVariant =
   | { kind: "request"; status: RequestStatus }
   | { kind: "consent"; status: ConsentStatus }
   | { kind: "brokerVerification"; status: BrokerVerificationStatus }
-  | { kind: "risk"; status: RiskLevel };
+  | { kind: "risk"; status: RiskLevel }
+  | { kind: "householdInvitation"; status: HouseholdInvitationUiState };
 
 export type StatusBadgeProps = StatusBadgeVariant & {
   /** Prefix read before the label, for example "Request status". */
@@ -176,6 +204,11 @@ function resolve(variant: StatusBadgeVariant): { label: string; tone: StatusTone
       return {
         label: RISK_LEVEL_LABELS[variant.status],
         tone: RISK_LEVEL_TONES[variant.status],
+      };
+    case "householdInvitation":
+      return {
+        label: HOUSEHOLD_INVITATION_STATUS_LABELS[variant.status],
+        tone: HOUSEHOLD_INVITATION_STATUS_TONES[variant.status],
       };
   }
 }

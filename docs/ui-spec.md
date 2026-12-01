@@ -11,19 +11,23 @@ chrome.
 
 - Ordinary application chrome (backgrounds, surfaces, navigation, primary
   actions, tabs, inputs, tables and borders) uses strictly achromatic neutral
-  OKLCH tokens in `app/globals.css`, with inverted black-and-white primary
-  actions (`#171717` on `#FAFAFA`/`#FFFFFF` in light mode; `#EDEDED` on
-  `#000000`/`#0A0A0A` in dark mode).
+  OKLCH tokens defined once with `light-dark()` in `app/globals.css`, with
+  inverted black-and-white primary actions (`#171717` on `#FAFAFA`/`#FFFFFF`
+  in light mode; `#EDEDED` on `#000000`/`#0A0A0A` in dark mode) and dedicated
+  high-contrast `--scrollbar-thumb` / `--scrollbar-track` tokens (reverting to
+  system defaults in `forced-colors: active`).
 - Semantic colors (restrained green, amber, red and informational blue) are
   reserved exclusively for genuine operational status, legal uncertainty,
   verification requirements, failures, sending restrictions and destructive
   actions. Status is never communicated by color alone: `StatusBadge` always
   pairs text labels with distinct icon shapes.
 - Light, dark and system themes are supported via a non-sensitive `bm_theme`
-  cookie rendered on the server in `app/layout.tsx`, paired with a CSS
-  `prefers-color-scheme: dark` fallback for no-JavaScript rendering and a small
-  per-request CSP-nonced initializer script to prevent theme flashes without
-  wrapping the application in a global client provider.
+  cookie rendered on the server in `app/layout.tsx` (including server-resolved
+  `generateViewport()` `themeColor`), paired with a CSS `prefers-color-scheme`
+  fallback for no-JavaScript rendering, a per-request CSP-nonced pre-paint
+  initializer, and a document-level controller in `instrumentation-client.ts`
+  for OS changes and cross-tab sync. `ThemeToggle` renders only after client
+  hydration so JavaScript-disabled pages never display an inert button.
 - Typography uses locally bundled SIL OFL 1.1 Geist Sans and Geist Mono
   variable fonts (`app/fonts/`) loaded via `next/font/local` with system font
   fallbacks. Zero external build-time or runtime font requests are made,
@@ -46,11 +50,14 @@ chrome.
   (`Workspace`, `Settings`, `Administration`), and a 1200px maximum workspace
   width. Ordinary forms use an approximately 680px–768px column. Letters and
   correspondence preserve a comfortable `max-w-prose` reading measure.
-- Desktop controls are 36px high (`md:h-9`, with `md:h-8` for compact utility
-  actions) while preserving at least 44px (`h-11` / `2.75rem`) on small screens
-  and coarse pointers. Native checkboxes and radios use monochrome
-  `accent-color: var(--primary)`. Checkbox labels provide the touch target
-  without enlarging the checkbox itself.
+- Compact desktop dimensions (`pointer-fine:md:h-9`, `pointer-fine:md:h-8`,
+  `pointer-fine:md:size-8`, `pointer-fine:md:min-h-8`) apply only on fine
+  pointers, preserving at least 44×44px (`h-11` / `size-11` / `2.75rem`) touch
+  targets on phones, touch tablets and coarse pointers. Keyboard focus uses an
+  opaque 2px offset outline (`outline-ring`, or `outline-destructive` on
+  destructive buttons) so focus stays >= 3:1 across all variants, themes and
+  forced-colors mode. Approval-critical, consent and legal-limitation copy
+  remains at least 14px (`text-sm`).
 - Transitions animate explicit visual properties over ~150ms (never
   `transition: all`) and respect `prefers-reduced-motion`.
 - Mobile navigation is a sheet. Profile selection occupies its own header row.

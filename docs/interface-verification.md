@@ -11,21 +11,30 @@ console.
 
 ## Redesign verification results
 
-- **Light mode production capture (48 routes × 5 widths: 320, 375, 768, 1024, 1440px):**
-  **240 captures** via `node --import tsx tests/helpers/interface-capture.ts redesign`
-  against the production standalone server. **0 horizontal overflows**, **0
-  invalid heading counts**, **0 unlabeled controls**, **0 CSP violations**, **0
-  console/hydration errors**, and **0 axe WCAG 2/2.1/2.2 AA violations**.
+- **Enforced Light & Dark production captures (48 routes × 5 widths: 320, 375, 768, 1024, 1440px):**
+  `tests/helpers/interface-capture.ts` now enforces non-zero exit on any
+  overflow, heading defect, unlabeled control, CSP violation, browser error, or
+  axe WCAG 2/2.1/2.2 AA violation, and scans both `375px` and `1440px` per
+  route in each theme:
+  - Light mode (`review-fix`): **240 screenshots**, **96 enforced axe scans** —
+    **0** overflows, **0** H1/label/CSP/browser errors, **0** axe violations.
+  - Dark mode (`review-fix-dark --dark`): **240 screenshots**, **96 enforced
+    axe scans** — **0** overflows, **0** H1/label/CSP/browser errors, **0** axe
+    violations.
 - **Keyboard and zoom approximation:** **101 / 101 checks passed** via
-  `node --import tsx tests/helpers/interface-keyboard.ts redesign` (navigation
+  `node --import tsx tests/helpers/interface-keyboard.ts review-fix` (navigation
   sheet, account and profile menus, tab keyboard movement, destructive dialog
   Cancel focus and restoration, keyboard-scrollable tables, 720px equivalence
-  and 200% CSS magnification across all 48 routes).
-- **Dark mode verification:** 10 representative routes (`/`, `/login`,
-  `/dashboard`, `/brokers`, `/requests`, `/requests/[id]/review`, `/vault`,
-  `/settings/account`, `/admin`, `/admin/audit`) rendered with `bm_theme=dark`
-  at 1440px; all 10 confirmed `.dark` activation and **0 axe WCAG 2.2 AA
-  violations**.
+  and 200% CSS magnification across all 48 routes). These remain automated
+  Chromium checks rather than a manual screen-reader or cross-engine audit.
+- **Production browser E2E (`npm run test:e2e`):** **21 / 21 Chromium journeys
+  passed**, including `e2e/redesign-quality.spec.ts` verifying explicit theme
+  overrides across reloads and OS changes, `<meta name="theme-color">` sync,
+  cross-tab theme synchronization, JS-disabled omission of the inert theme
+  button with CSS system-dark fallback, opaque `2px` offset `:focus-visible`
+  outlines in both themes, and actual touch-emulated (`hasTouch: true`,
+  `isMobile: true`) bounding boxes (`>= 44×44px`) at `320px` and `375px` with
+  zero horizontal overflow.
 - **Iterative visual refinement (3 passes):**
   - Pass 1 surfaced a 14px horizontal overflow at 320px/200% zoom in
     `PublicHeader`, missing middle vertical dividers on 4-column metric strips

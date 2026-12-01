@@ -52,7 +52,7 @@ export function PublicHeader({
           href="/"
           className="inline-flex min-w-0 shrink items-center gap-1.5 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground sm:gap-2 sm:text-[15px]"
         >
-          <BrandMark className="size-[18px]" />
+          <BrandMark className="size-4 sm:size-[18px]" />
           <span className="truncate">Brokermogger</span>
         </Link>
 
@@ -74,7 +74,7 @@ export function PublicHeader({
         ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-          <ThemeToggle className="size-8 sm:size-8" />
+          <ThemeToggle />
           <Button asChild variant="ghost" size="sm" className="px-2 sm:px-3">
             <Link href="/login">Log in</Link>
           </Button>

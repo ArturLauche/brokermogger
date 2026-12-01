@@ -35,23 +35,32 @@ function parseThemePreference(raw: string | undefined): ThemePreference {
   return "system";
 }
 
-// Synchronises `.dark` and colorScheme with OS preference when `data-theme="system"`
-// before first paint. Runs under the per-request CSP nonce.
+// Synchronises `.dark`, colorScheme, and theme-color meta with the resolved
+// appearance before first paint. Runs under the per-request CSP nonce.
 const THEME_INIT_SCRIPT =
   `(function(){try{var d=document.documentElement,t=d.getAttribute("data-theme")||"system";` +
-  `if(t==="system"){var m=window.matchMedia("(prefers-color-scheme: dark)").matches;` +
-  `d.classList.toggle("dark",m);d.style.colorScheme=m?"dark":"light";}}catch(e){}})();`;
+  `var m=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);` +
+  `d.classList.toggle("dark",m);d.style.colorScheme=m?"dark":"light";` +
+  `var c=m?"#0a0a0a":"#fafafa",ms=document.querySelectorAll('meta[name="theme-color"]');` +
+  `if(ms.length){ms[0].removeAttribute("media");ms[0].setAttribute("content",c);` +
+  `for(var i=1;i<ms.length;i++)ms[i].remove();}}catch(e){}})();`;
 
 // Nonces and deployment metadata must be evaluated for each actual request,
 // including the root 404. Build placeholders must never enter served HTML.
 export const dynamic = "force-dynamic";
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafafa" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
-  ],
-};
+export async function generateViewport(): Promise<Viewport> {
+  const cookieStore = await cookies();
+  const theme = parseThemePreference(cookieStore.get("bm_theme")?.value);
+  if (theme === "light") return { themeColor: "#fafafa" };
+  if (theme === "dark") return { themeColor: "#0a0a0a" };
+  return {
+    themeColor: [
+      { media: "(prefers-color-scheme: light)", color: "#fafafa" },
+      { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    ],
+  };
+}
 
 export function generateMetadata(): Metadata {
   return {

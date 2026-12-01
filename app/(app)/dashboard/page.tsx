@@ -293,10 +293,10 @@ export default async function DashboardPage() {
 
       <div className="grid gap-6 border-t border-border pt-5 lg:grid-cols-2">
         <section aria-labelledby="estimate-title" className="space-y-1.5">
-          <h2 id="estimate-title" className="text-xs font-semibold text-foreground">
+          <h2 id="estimate-title" className="text-sm font-semibold text-foreground">
             Completion and limitations
           </h2>
-          <p className="max-w-prose text-xs leading-5 text-muted-foreground">
+          <p className="max-w-prose text-sm leading-6 text-muted-foreground">
             {completed} of {dashboard.total} requests are marked completed
             {partial ? `; ${partial} are partially completed` : ""}. This is an estimate
             of workflow progress, not a measurement of remaining copies of your data.
@@ -304,10 +304,10 @@ export default async function DashboardPage() {
           </p>
         </section>
         <section aria-labelledby="fair-use-title" className="space-y-1.5">
-          <h2 id="fair-use-title" className="text-xs font-semibold text-foreground">
+          <h2 id="fair-use-title" className="text-sm font-semibold text-foreground">
             Fair use
           </h2>
-          <p className="max-w-prose text-xs leading-5 text-muted-foreground">
+          <p className="max-w-prose text-sm leading-6 text-muted-foreground">
             This instance allows {fairUse.requestsPerDay} new requests per day and{" "}
             {fairUse.requestsPerMonth} per month so it stays reliable. These are
             operational limits; there are no paid upgrades.

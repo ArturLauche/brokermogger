@@ -86,7 +86,7 @@ export function AppShell({
                     aria-current={active ? "page" : undefined}
                     onClick={() => setMobileNavOpen(false)}
                     className={cn(
-                      "group flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] transition-colors duration-150 md:min-h-8",
+                      "group flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] transition-colors duration-150 pointer-fine:md:min-h-8",
                       "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                       active
                         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"

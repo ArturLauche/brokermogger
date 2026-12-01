@@ -47,7 +47,7 @@ export function ReviewApprovalForm({
           {label}
         </Label>
       </div>
-      <p id={hintId} className="text-xs leading-5 text-muted-foreground">
+      <p id={hintId} className="text-sm leading-6 text-muted-foreground">
         Approval covers this exact text, destination, channel, reply address, and selected
         identifiers. Check the confirmation to enable approval.
       </p>

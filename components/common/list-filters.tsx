@@ -57,7 +57,7 @@ export function ListFilters({
             id={`${prefix}-${select.name}`}
             name={select.name}
             defaultValue={values[select.name] ?? "all"}
-            className="h-11 max-w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-150 hover:border-foreground/45 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 md:h-9"
+            className="h-11 max-w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid pointer-fine:md:h-9"
           >
             {select.options.map((option) => (
               <option key={option.value} value={option.value}>

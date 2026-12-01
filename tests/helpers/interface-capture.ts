@@ -355,8 +355,16 @@ async function main() {
       JSON.stringify({ userId: user.id, requestId: request.id })
     );
     const label = process.argv[2] ?? "before";
+    const darkMode = process.argv.includes("--dark");
     const directory = `.tmp/interface-${label}`;
     await mkdir(directory, { recursive: true });
+    if (darkMode) {
+      const host = new URL(env.APP_BASE_URL).hostname;
+      await page.emulateMedia({ colorScheme: "dark" });
+      await context.addCookies([
+        { name: "bm_theme", value: "dark", domain: host, path: "/" },
+      ]);
+    }
     const result = [];
     let routeIndex = 0;
     for (const route of routes) {
@@ -401,7 +409,7 @@ async function main() {
             ).__bmUiViolations ?? [],
         }));
         const accessibility =
-          label !== "before" && width === 375
+          label !== "before" && (width === 375 || width === 1440)
             ? (
                 await new AxeBuilder({ page })
                   .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -420,6 +428,7 @@ async function main() {
           imagePath,
           browserProblems: [...browserProblems],
           viewport: width,
+          theme: darkMode ? "dark" : "light",
           status: response?.status(),
           ...findings,
           accessibility,
@@ -428,14 +437,36 @@ async function main() {
       }
     }
     await writeFile(`${directory}/findings.json`, JSON.stringify(result, null, 2));
-    createLogger("test.interface-capture").info({
+    const summary = {
       label,
+      theme: darkMode ? "dark" : "light",
       screens: routes.length,
       captures: result.length,
+      axeScans:
+        label !== "before"
+          ? result.filter((r) => r.viewport === 375 || r.viewport === 1440).length
+          : 0,
       overflow: result.filter((r) => r.overflow).length,
       invalidHeadings: result.filter((r) => r.h1 !== 1).length,
       unnamedControls: result.reduce((sum, r) => sum + r.missingLabels, 0),
-    });
+      cspViolations: result.reduce((sum, r) => sum + r.csp.length, 0),
+      browserProblems: result.reduce((sum, r) => sum + r.browserProblems.length, 0),
+      axeViolations: result.reduce((sum, r) => sum + r.accessibility.length, 0),
+    };
+    createLogger("test.interface-capture").info(summary);
+    if (
+      label !== "before" &&
+      (summary.overflow > 0 ||
+        summary.invalidHeadings > 0 ||
+        summary.unnamedControls > 0 ||
+        summary.cspViolations > 0 ||
+        summary.browserProblems > 0 ||
+        summary.axeViolations > 0)
+    ) {
+      throw new Error(
+        `Interface capture verification failed: ${JSON.stringify(summary)}`
+      );
+    }
   } finally {
     await browser.close();
     await db.$disconnect();

@@ -4,6 +4,7 @@ import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
 import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { listHousehold } from "@/lib/household/service";
+import { resolveHouseholdInvitationState } from "@/lib/household/status";
 import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { deleteProfileAction } from "../vault/actions";
 import { InvitationForm, MemberActions } from "./household-forms";
@@ -29,23 +30,11 @@ export default async function HouseholdPage() {
           const bound =
             (consent?.scope as { profileDigest?: string } | undefined)?.profileDigest ===
             profileIdentityDigest(member.profile);
-          const status = !bound
-            ? "New invitation required"
-            : member.invitationExpired
-              ? "Invitation expired"
-              : {
-                  PENDING: "Waiting for consent",
-                  VERIFIED: "Permission granted",
-                  DECLINED: "Invitation declined",
-                  EXPIRED: "Invitation expired",
-                  REVOKED: "Permission withdrawn",
-                }[consent?.status ?? "PENDING"];
-          const badgeStatus =
-            bound && !member.invitationExpired && consent?.status === "VERIFIED"
-              ? "EXPLICIT_CONSENT_OBTAINED"
-              : bound && consent?.status === "DECLINED"
-                ? "NOT_ALLOWED"
-                : "PENDING_CONSENT";
+          const invitationState = resolveHouseholdInvitationState({
+            bound,
+            invitationExpired: member.invitationExpired,
+            consentStatus: consent?.status,
+          });
           return (
             <article
               key={member.id}
@@ -57,7 +46,10 @@ export default async function HouseholdPage() {
                     <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
                       {member.profile.displayName}
                     </h2>
-                    <StatusBadge kind="consent" status={badgeStatus} />
+                    <StatusBadge
+                      kind="householdInvitation"
+                      status={invitationState.kind}
+                    />
                   </div>
                   <p className="text-sm text-muted-foreground">
                     {member.relationship.replaceAll("_", " ").toLowerCase()} ·{" "}
@@ -65,7 +57,9 @@ export default async function HouseholdPage() {
                       {member.invitedEmailMasked ?? "Contact email needed"}
                     </span>
                   </p>
-                  <p className="text-xs font-medium text-muted-foreground">{status}</p>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    {invitationState.description}
+                  </p>
                 </div>
                 <Button asChild variant="outline" size="sm">
                   <Link href={`/vault/profiles/${member.profileId}/edit`}>
@@ -73,10 +67,7 @@ export default async function HouseholdPage() {
                   </Link>
                 </Button>
               </div>
-              <MemberActions
-                memberId={member.id}
-                verified={bound && consent?.status === "VERIFIED"}
-              />
+              <MemberActions memberId={member.id} verified={invitationState.verified} />
               <div className="border-t border-border pt-3">
                 <ConfirmSubmitButton
                   action={deleteProfileAction}

@@ -5,7 +5,7 @@ import { Slot } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 outline-none select-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -18,18 +18,19 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
         destructive:
-          "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/18 focus-visible:border-destructive focus-visible:ring-destructive/25 dark:border-destructive/30 dark:bg-destructive/15 dark:hover:bg-destructive/25",
+          "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/18 focus-visible:outline-destructive dark:border-destructive/30 dark:bg-destructive/15 dark:hover:bg-destructive/25",
         link: "text-foreground underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-11 gap-2 px-3.5 md:h-9",
-        xs: "h-11 gap-1 px-2 text-xs md:h-7 [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-11 gap-1.5 px-3 text-[13px] md:h-8 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-11 gap-2 px-5 text-sm md:h-10",
-        icon: "size-11 md:size-9",
-        "icon-xs": "size-11 md:size-7 [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-sm": "size-11 md:size-8 [&_svg:not([class*='size-'])]:size-4",
-        "icon-lg": "size-11 md:size-10",
+        default: "h-11 gap-2 px-3.5 pointer-fine:md:h-9",
+        xs: "h-11 gap-1 px-2 text-xs pointer-fine:md:h-7 [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-11 gap-1.5 px-3 text-[13px] pointer-fine:md:h-8 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-11 gap-2 px-5 text-sm pointer-fine:md:h-10",
+        icon: "size-11 pointer-fine:md:size-9",
+        "icon-xs":
+          "size-11 pointer-fine:md:size-7 [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-sm": "size-11 pointer-fine:md:size-8 [&_svg:not([class*='size-'])]:size-4",
+        "icon-lg": "size-11 pointer-fine:md:size-10",
       },
     },
     defaultVariants: {

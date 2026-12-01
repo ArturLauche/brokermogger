@@ -41,9 +41,11 @@ export default async function BrokerInstructionsPage({
           "Sourced contact methods and request instructions."
         }
         actions={
-          broker.isActive ? (
+          broker.readiness.canPrepare ? (
             <Button asChild>
-              <Link href={`/requests/new?brokers=${broker.id}`}>Prepare a request</Link>
+              <Link href={`/requests/new?brokers=${broker.id}`}>
+                {broker.isDemoData ? "Practise with a draft" : "Prepare a request"}
+              </Link>
             </Button>
           ) : undefined
         }
@@ -202,9 +204,11 @@ export default async function BrokerInstructionsPage({
           ))}
         </div>
       </section>
-      {!broker.isActive ? (
+      {!broker.readiness.canPrepare ? (
         <p className="text-sm text-muted-foreground">
-          New requests are disabled for this inactive entry.
+          {!broker.isActive
+            ? "New requests are disabled for this inactive entry."
+            : "Operator review is required before preparing a request."}
         </p>
       ) : null}
     </div>
