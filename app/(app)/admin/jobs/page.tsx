@@ -96,11 +96,16 @@ export default async function AdminJobsPage({
             <dd
               className={
                 metrics.ambiguousDeliveries > 0
-                  ? "font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
+                  ? "flex items-center gap-2 font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
                   : "font-heading text-lg font-semibold tracking-tight tabular-nums"
               }
             >
-              {metrics.ambiguousDeliveries} broker messages
+              <span>{metrics.ambiguousDeliveries} broker messages</span>
+              {metrics.ambiguousDeliveries > 0 ? (
+                <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium">
+                  Needs review
+                </span>
+              ) : null}
             </dd>
             <dd className="text-xs text-muted-foreground tabular-nums">
               {metrics.ambiguousNotifications} notification emails · reconcile before
@@ -163,8 +168,8 @@ export default async function AdminJobsPage({
             Change the filters to see other background work.
           </p>
         </section>
-      ) : null}
-      <Table scrollLabel="Background jobs">
+      ) : (
+        <Table scrollLabel="Background jobs">
         <TableHeader>
           <TableRow>
             <TableHead>Type</TableHead>
@@ -223,7 +228,8 @@ export default async function AdminJobsPage({
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+        </Table>
+      )}
       <ListNavigation
         path="/admin/jobs"
         filters={{ search: params.search, status: params.status, type: params.type }}

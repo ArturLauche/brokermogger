@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   robots: { index: true, follow: true },
   openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
     title: SITE_TAGLINE,
     description: SITE_DESCRIPTION,
     url: "/",

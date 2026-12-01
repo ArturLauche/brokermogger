@@ -29,7 +29,21 @@ const requestSchema = z.object({
   email: z.email().max(254),
 });
 
+function safeRedirectTarget(raw: string): string {
+  if (
+    !raw ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.startsWith("/login") ||
+    /[\r\n\\]/.test(raw)
+  ) {
+    return "/dashboard";
+  }
+  return raw.slice(0, 500);
+}
+
 export async function requestMagicLink(formData: FormData): Promise<void> {
+  const redirectTo = safeRedirectTarget(String(formData.get("next") ?? "").trim());
   const parsed = requestSchema.safeParse({
     email: String(formData.get("email") ?? "")
       .trim()
@@ -37,7 +51,9 @@ export async function requestMagicLink(formData: FormData): Promise<void> {
   });
 
   if (!parsed.success) {
-    redirect("/login?error=invalid_email");
+    const params = new URLSearchParams({ error: "invalid_email" });
+    if (redirectTo !== "/dashboard") params.set("next", redirectTo);
+    redirect(`/login?${params.toString()}`);
   }
 
   const email = parsed.data.email;
@@ -54,7 +70,7 @@ export async function requestMagicLink(formData: FormData): Promise<void> {
         await signIn("magic-link", {
           email,
           redirect: false,
-          redirectTo: "/dashboard",
+          redirectTo,
         });
       }
     );

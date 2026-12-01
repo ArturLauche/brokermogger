@@ -24,6 +24,7 @@ export function ListFilters({
 }) {
   return (
     <form
+      key={JSON.stringify({ values, hidden })}
       method="get"
       action={path}
       className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"

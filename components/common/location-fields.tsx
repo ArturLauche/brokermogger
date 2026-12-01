@@ -17,6 +17,7 @@ export function LocationFields({
   error?: string | undefined;
 }) {
   const [country, setCountry] = useState(countryCode);
+  const [selectedState, setSelectedState] = useState(() => normalizeUsState(region) ?? "");
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
@@ -50,7 +51,8 @@ export function LocationFields({
           <select
             id="region"
             name="region"
-            defaultValue={normalizeUsState(region) ?? ""}
+            value={selectedState}
+            onChange={(event) => setSelectedState(event.target.value)}
             required
             aria-invalid={Boolean(error)}
             aria-describedby="region-error"

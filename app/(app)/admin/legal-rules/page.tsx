@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { readListResult } from "@/app/_lib/list-result";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,10 +32,14 @@ export default async function AdminLegalRulesPage({
 }) {
   const actor = await requireRole("MAINTAINER");
   const filters = await searchParams;
-  const [page, jurisdictions] = await Promise.all([
-    listLegalRuleAdministration(actor, filters),
+  const [result, jurisdictions] = await Promise.all([
+    readListResult(listLegalRuleAdministration(actor, filters)),
     listActiveJurisdictions(),
   ]);
+  if (!result.ok) {
+    return <ListInputErrorPage title="Legal rules" path="/admin/legal-rules" />;
+  }
+  const page = result.value;
   const query = new URLSearchParams({
     search: filters.search ?? "",
     status: filters.status ?? "all",

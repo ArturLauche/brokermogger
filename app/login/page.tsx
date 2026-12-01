@@ -10,8 +10,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { BrandMark } from "@/components/common/brand-mark";
+import { SubmitButton } from "@/components/common/submit-button";
 import { ThemeToggle } from "@/components/common/theme-toggle";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -40,12 +40,20 @@ const ERROR_MESSAGES: Record<string, string> = {
   missing_email: "Enter the email address you want to sign in with.",
 };
 
+function safeNextPath(raw: string | undefined): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login")) {
+    return "";
+  }
+  return raw.slice(0, 500);
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
+  const nextPath = safeNextPath(next);
   const errorMessage = error
     ? (ERROR_MESSAGES[error] ?? ERROR_MESSAGES.invalid_email)
     : null;
@@ -86,6 +94,7 @@ export default async function LoginPage({
         </CardHeader>
         <CardContent>
           <form action={requestMagicLink} className="flex flex-col gap-4" noValidate>
+            {nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
             <Field data-invalid={errorMessage !== null}>
               <FieldLabel htmlFor="email">Your email address</FieldLabel>
               <Input
@@ -111,9 +120,9 @@ export default async function LoginPage({
               </FieldDescription>
             </Field>
 
-            <Button type="submit" className="w-full">
+            <SubmitButton className="w-full" pendingText="Sending sign in link…">
               Send me a sign in link
-            </Button>
+            </SubmitButton>
           </form>
         </CardContent>
       </Card>
