@@ -46,10 +46,17 @@ export function resetResendClientForTests(): void {
   client = undefined;
 }
 
+const RESEND_TIMEOUT_MS = 30_000;
+
 function toTagList(
+  purpose: string,
   tags: Record<string, string> | undefined
 ): { name: string; value: string }[] {
-  return Object.entries(tags ?? {}).map(([name, value]) => ({ name, value }));
+  const merged: Record<string, string> = {
+    purpose: purpose.toLowerCase(),
+    ...(tags ?? {}),
+  };
+  return Object.entries(merged).map(([name, value]) => ({ name, value }));
 }
 
 /** Sends one message and returns the provider side message id. */
@@ -68,12 +75,12 @@ export async function dispatchThroughResend(input: ResendDispatchInput): Promise
         ...(message.html === undefined ? {} : { html: message.html }),
         ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
         ...(Object.keys(headers).length === 0 ? {} : { headers }),
-        tags: [
-          { name: "purpose", value: message.purpose.toLowerCase() },
-          ...toTagList(message.tags),
-        ],
+        tags: toTagList(message.purpose, message.tags),
       },
-      { idempotencyKey: message.idempotencyKey }
+      {
+        idempotencyKey: message.idempotencyKey,
+        signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
+      } as { idempotencyKey?: string }
     )
     .catch((error: unknown) => {
       throw new AppError({

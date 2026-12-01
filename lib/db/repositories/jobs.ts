@@ -268,13 +268,37 @@ export async function markJobCancelled(job: JobLease, reason: string): Promise<b
 
 /** One conditional statement cannot accidentally expire a freshly renewed lease. */
 export async function expireStaleLocks(): Promise<number> {
-  return prisma.$executeRaw`
-    UPDATE "BackgroundJob" SET
-      status = CASE WHEN "attemptCount" >= "maxAttempts" THEN 'FAILED'::"JobStatus" ELSE 'RETRYABLE'::"JobStatus" END,
-      "lastError" = 'Worker lease expired. The handler will verify any partial outcome before retrying.',
-      "lockedAt" = NULL, "lockedBy" = NULL, "lockExpiresAt" = NULL, "leaseToken" = NULL, "updatedAt" = NOW()
-    WHERE status = 'RUNNING' AND "lockExpiresAt" < NOW()
-  `;
+  return prisma.$transaction(async (tx) => {
+    const expired = await tx.$queryRaw<
+      { id: string; attemptCount: number; status: string }[]
+    >`
+      UPDATE "BackgroundJob" SET
+        status = CASE WHEN "attemptCount" >= "maxAttempts" THEN 'FAILED'::"JobStatus" ELSE 'RETRYABLE'::"JobStatus" END,
+        "runAt" = CASE
+          WHEN "attemptCount" >= "maxAttempts" OR "attemptCount" <= 1 THEN "runAt"
+          ELSE NOW() + INTERVAL '30 seconds'
+        END,
+        "lastError" = 'Worker lease expired. The handler will verify any partial outcome before retrying.',
+        "lockedAt" = NULL, "lockedBy" = NULL, "lockExpiresAt" = NULL, "leaseToken" = NULL, "updatedAt" = NOW()
+      WHERE status = 'RUNNING' AND "lockExpiresAt" < NOW()
+      RETURNING id, "attemptCount", status::text AS status
+    `;
+    if (expired.length > 0) {
+      await tx.backgroundJobLog.createMany({
+        data: expired.map((row) => ({
+          jobId: row.id,
+          attempt: row.attemptCount,
+          level: "ERROR",
+          message:
+            row.status === "FAILED"
+              ? "Worker lease expired and max attempts were reached."
+              : "Worker lease expired; scheduled retry with backoff.",
+          durationMs: 0,
+        })),
+      });
+    }
+    return expired.length;
+  });
 }
 
 export async function findJobByIdempotency(

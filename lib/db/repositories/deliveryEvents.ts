@@ -14,8 +14,8 @@ const precedence: Record<EmailStatus, number> = {
   QUEUED: 0,
   SENT: 1,
   SUPPRESSED: 1,
+  FAILED: 1,
   DELIVERED: 2,
-  FAILED: 3,
   BOUNCED: 3,
   COMPLAINED: 4,
 };
@@ -32,7 +32,10 @@ export async function applyStoredDeliveryEvent(
     const outcome = classifyEmailWebhook(event.eventType);
     const matches = payload.success
       ? await tx.outboundEmail.findMany({
-          where: { provider: "RESEND", providerMessageId: payload.data.data.email_id },
+          where: {
+            provider: { in: ["RESEND", "SANDBOX"] },
+            providerMessageId: payload.data.data.email_id,
+          },
           take: 2,
         })
       : [];

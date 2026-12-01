@@ -73,6 +73,8 @@ export async function downloadReport(actor: ActorContext, id: string) {
   };
 }
 
+const MAX_REPORT_REQUESTS = 25_000;
+
 export async function renderReportForJob(
   job: ClaimedJob<"GENERATE_REPORT">
 ): Promise<{ message: string }> {
@@ -84,11 +86,16 @@ export async function renderReportForJob(
   try {
     const requests: ReportRequestRow[] = [];
     let cursor: string | undefined;
+    let truncated = false;
     for (;;) {
       const page = await loadReportPage(job, cursor);
       if (!page)
         return { message: "Report generation was cancelled or its lease changed." };
-      for (const row of page)
+      for (const row of page) {
+        if (requests.length >= MAX_REPORT_REQUESTS) {
+          truncated = true;
+          break;
+        }
         requests.push({
           id: row.id,
           brokerName: row.broker.legalName,
@@ -106,7 +113,8 @@ export async function renderReportForJob(
             row.outboundEmails[0]?.sentAt?.toISOString() ??
             null,
         });
-      if (page.length < 250) break;
+      }
+      if (truncated || page.length < 250) break;
       cursor = page.at(-1)!.id;
     }
     const payload = buildReportPayload({
@@ -115,6 +123,8 @@ export async function renderReportForJob(
       timeZone: report.timeZone,
       profileLabel: report.profileLabel,
       requests,
+      truncated,
+      requestCountCap: MAX_REPORT_REQUESTS,
     });
     const body =
       report.format === "PDF" ? await renderPdf(payload) : reportToJson(payload);
@@ -161,9 +171,14 @@ async function renderPdf(payload: ReportPayload): Promise<Buffer> {
     const doc = new PDFDocument({ margin: 50, size: "A4" });
     const stream = new PassThrough();
     const chunks: Buffer[] = [];
+    const fail = (error: unknown) => {
+      stream.destroy();
+      reject(error);
+    };
+    doc.on("error", fail);
     stream.on("data", (chunk: Buffer) => chunks.push(chunk));
     stream.on("end", () => resolve(Buffer.concat(chunks)));
-    stream.on("error", reject);
+    stream.on("error", fail);
     doc.pipe(stream);
 
     doc.fontSize(16).text(payload.title);

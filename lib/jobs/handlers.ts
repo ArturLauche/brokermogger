@@ -127,7 +127,9 @@ export function createJobHandlers(): JobHandlerRegistry {
 
     async PURGE_EVIDENCE(job): Promise<JobResult> {
       const months = await getSetting("retentionEvidenceMonths");
-      const cutoff = monthsAgo(new Date(), months);
+      const cutoff = job.payload.olderThanIso
+        ? new Date(job.payload.olderThanIso)
+        : monthsAgo(new Date(), months);
       const files = [
         ...(await listUnfinishedFilePurges(100)),
         ...(await listRetentionDueEvidence(cutoff, 100)),
@@ -137,7 +139,9 @@ export function createJobHandlers(): JobHandlerRegistry {
       });
       return {
         message: `Purged ${files.length} evidence files.`,
-        ...recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_EVIDENCE),
+        ...(files.length >= 100 && job.idempotencyKey?.startsWith("recurring:")
+          ? { repeatAfterSeconds: 1 }
+          : recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_EVIDENCE)),
       };
     },
 
@@ -148,7 +152,9 @@ export function createJobHandlers(): JobHandlerRegistry {
       });
       return {
         message: `Purged ${files.length} expired temporary files.`,
-        ...recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_TEMP_ID_FILES),
+        ...(files.length >= 100 && job.idempotencyKey?.startsWith("recurring:")
+          ? { repeatAfterSeconds: 1 }
+          : recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_TEMP_ID_FILES)),
       };
     },
 
@@ -169,7 +175,7 @@ export function createJobHandlers(): JobHandlerRegistry {
     },
 
     async RETENTION_SWEEP(job): Promise<JobResult> {
-      const result = await runRetentionSweep({ dryRun: job.payload.dryRun });
+      const result = await runRetentionSweep({ dryRun: job.payload.dryRun }, job);
       if (job.payload.dryRun) {
         return result;
       }
