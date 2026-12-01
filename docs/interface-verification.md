@@ -1,4 +1,52 @@
-# Interface verification — 2026-10-01
+# Interface verification — 2026-12-01 (Monochrome Privacy Workspace redesign)
+
+This delivery supersedes the blue/slate visual identity with a cohesive
+monochromatic neutral design system (**Brokermogger Privacy Workspace**),
+locally bundled offline SIL OFL 1.1 Geist Sans and Geist Mono variable fonts,
+CSP-safe Light/Dark/System theme switching, redesigned public landing and
+authentication flows, compact desktop shell geometry (preserving 44px mobile
+and coarse-pointer targets), unified hairline metric strips, framed
+high-trust request review and correspondence views, and a redesigned operator
+console.
+
+## Redesign verification results
+
+- **Light mode production capture (48 routes × 5 widths: 320, 375, 768, 1024, 1440px):**
+  **240 captures** via `node --import tsx tests/helpers/interface-capture.ts redesign`
+  against the production standalone server. **0 horizontal overflows**, **0
+  invalid heading counts**, **0 unlabeled controls**, **0 CSP violations**, **0
+  console/hydration errors**, and **0 axe WCAG 2/2.1/2.2 AA violations**.
+- **Keyboard and zoom approximation:** **101 / 101 checks passed** via
+  `node --import tsx tests/helpers/interface-keyboard.ts redesign` (navigation
+  sheet, account and profile menus, tab keyboard movement, destructive dialog
+  Cancel focus and restoration, keyboard-scrollable tables, 720px equivalence
+  and 200% CSS magnification across all 48 routes).
+- **Dark mode verification:** 10 representative routes (`/`, `/login`,
+  `/dashboard`, `/brokers`, `/requests`, `/requests/[id]/review`, `/vault`,
+  `/settings/account`, `/admin`, `/admin/audit`) rendered with `bm_theme=dark`
+  at 1440px; all 10 confirmed `.dark` activation and **0 axe WCAG 2.2 AA
+  violations**.
+- **Iterative visual refinement (3 passes):**
+  - Pass 1 surfaced a 14px horizontal overflow at 320px/200% zoom in
+    `PublicHeader`, missing middle vertical dividers on 4-column metric strips
+    where `odd:border-r` conflicted with `xl:divide-x`, a truncated divider on
+    the Request Review legal-basis disclosure, and unframed workspace forms.
+  - Pass 2 resolved the 320px header overflow, unified all multi-column divided
+    grids to `gap-px bg-border` hairlines, fixed the full-width disclosure
+    divider, framed remaining workspace forms and harmonized `md:h-9` native
+    selects, and verified 0 overflows / 101 keyboard passes / 0 dark-mode axe
+    violations.
+  - Pass 3 added global monochrome `accent-color: var(--primary)` for native
+    checkboxes and radios, stacked narrow 320px Hero preview rows cleanly,
+    framed Request Detail and Correspondence Detail dossiers, added semantic
+    audit outcome badges, and framed the Admin Audit break-glass panel.
+- **Landing JavaScript transfer (3 cold Chromium contexts):** **9 JS files**,
+  **169,872 encoded bytes** (no global client provider added; includes the
+  lightweight zero-Radix `ThemeToggle` control).
+
+---
+
+## Historical baseline — 2026-10-01
 
 This batch retains the existing blue/slate identity and system typography. It
 repairs the shared mobile shell, simplifies repeated surfaces, establishes a

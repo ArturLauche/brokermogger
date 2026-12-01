@@ -19,7 +19,7 @@ export default async function HouseholdPage() {
       />
       <section className="space-y-5" aria-label="Household members">
         {!members.length && (
-          <p className="text-sm text-muted-foreground">
+          <p className="rounded-lg border border-dashed border-border bg-card/60 p-5 text-sm text-muted-foreground">
             You currently manage only your own profile. Add a household adult below when
             they ask for your help.
           </p>
@@ -40,18 +40,34 @@ export default async function HouseholdPage() {
                   EXPIRED: "Invitation expired",
                   REVOKED: "Permission withdrawn",
                 }[consent?.status ?? "PENDING"];
+          const badgeStatus =
+            bound && !member.invitationExpired && consent?.status === "VERIFIED"
+              ? "EXPLICIT_CONSENT_OBTAINED"
+              : bound && consent?.status === "DECLINED"
+                ? "NOT_ALLOWED"
+                : "PENDING_CONSENT";
           return (
-            <article key={member.id} className="space-y-4 rounded-lg border p-5">
+            <article
+              key={member.id}
+              className="space-y-4 rounded-lg border border-border bg-card p-5"
+            >
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <h2 className="text-lg font-semibold">{member.profile.displayName}</h2>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
+                      {member.profile.displayName}
+                    </h2>
+                    <StatusBadge kind="consent" status={badgeStatus} />
+                  </div>
                   <p className="text-sm text-muted-foreground">
                     {member.relationship.replaceAll("_", " ").toLowerCase()} ·{" "}
-                    {member.invitedEmailMasked ?? "Contact email needed"}
+                    <span className="font-mono text-xs">
+                      {member.invitedEmailMasked ?? "Contact email needed"}
+                    </span>
                   </p>
-                  <p className="text-sm font-medium">{status}</p>
+                  <p className="text-xs font-medium text-muted-foreground">{status}</p>
                 </div>
-                <Button asChild variant="outline">
+                <Button asChild variant="outline" size="sm">
                   <Link href={`/vault/profiles/${member.profileId}/edit`}>
                     Edit profile
                   </Link>
@@ -61,19 +77,21 @@ export default async function HouseholdPage() {
                 memberId={member.id}
                 verified={bound && consent?.status === "VERIFIED"}
               />
-              <ConfirmSubmitButton
-                action={deleteProfileAction}
-                hidden={{ profileId: member.profileId }}
-                label="Delete household profile"
-                title="Delete household profile"
-                description="Erase this profile’s identifiers and related message content. Queued requests are cancelled and files are queued for cleanup."
-                consequences={[
-                  "Minimal pseudonymous consent and audit proof is retained.",
-                  "Previously accepted messages cannot be recalled.",
-                ]}
-                confirmationPhrase="DELETE"
-                destructive
-              />
+              <div className="border-t border-border pt-3">
+                <ConfirmSubmitButton
+                  action={deleteProfileAction}
+                  hidden={{ profileId: member.profileId }}
+                  label="Delete household profile"
+                  title="Delete household profile"
+                  description="Erase this profile’s identifiers and related message content. Queued requests are cancelled and files are queued for cleanup."
+                  consequences={[
+                    "Minimal pseudonymous consent and audit proof is retained.",
+                    "Previously accepted messages cannot be recalled.",
+                  ]}
+                  confirmationPhrase="DELETE"
+                  destructive
+                />
+              </div>
             </article>
           );
         })}
@@ -82,3 +100,4 @@ export default async function HouseholdPage() {
     </div>
   );
 }
+import { StatusBadge } from "@/components/common/status-badge";

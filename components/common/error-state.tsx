@@ -41,15 +41,22 @@ export function ErrorState({
     <div
       data-slot="error-state"
       role="alert"
-      className={cn("flex flex-col items-start gap-4 border-t py-6", className)}
+      className={cn(
+        "flex flex-col items-start gap-4 rounded-lg border border-destructive/30 bg-card p-6",
+        className
+      )}
     >
-      <div className="flex max-w-prose flex-col gap-2">
-        <div className="flex items-start gap-2">
-          <TriangleAlertIcon
+      <div className="flex max-w-prose flex-col gap-1.5">
+        <div className="flex items-center gap-2.5">
+          <span
             aria-hidden="true"
-            className="mt-0.5 size-5 shrink-0 text-destructive"
-          />
-          <Heading className="font-heading text-lg font-semibold">{title}</Heading>
+            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-destructive/25 bg-destructive/10 text-destructive"
+          >
+            <TriangleAlertIcon className="size-4" />
+          </span>
+          <Heading className="font-heading text-base font-semibold tracking-[-0.01em]">
+            {title}
+          </Heading>
         </div>
         <p className="text-sm leading-6 text-pretty text-muted-foreground">
           {description}
@@ -57,7 +64,10 @@ export function ErrorState({
       </div>
       {errorCode ? (
         <p className="text-xs text-muted-foreground">
-          Error code: <code className="font-mono text-xs">{errorCode}</code>
+          Error code:{" "}
+          <code className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {errorCode}
+          </code>
         </p>
       ) : null}
       {onRetry || action ? (

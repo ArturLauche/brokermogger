@@ -30,10 +30,15 @@ export function OpenSource() {
       title="Open source, and checkable"
       description="A privacy tool that cannot be inspected asks for more trust than it deserves. This one can be read end to end."
     >
-      <ul className="grid gap-5 sm:grid-cols-2">
+      <ul className="grid gap-x-10 gap-y-0 border-t border-border sm:grid-cols-2">
         {POINTS.map((point) => (
-          <li key={point.title} className="flex flex-col gap-1">
-            <h3 className="font-heading font-semibold">{point.title}</h3>
+          <li
+            key={point.title}
+            className="flex flex-col gap-1.5 border-b border-border py-5"
+          >
+            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+              {point.title}
+            </h3>
             <p className="text-sm leading-6 text-pretty text-muted-foreground">
               {point.body}
             </p>

@@ -7,6 +7,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { BrandMark } from "@/components/common/brand-mark";
+import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Card,
@@ -31,12 +33,26 @@ export default function CheckEmailPage() {
   const isDevelopment = env.APP_ENV === "development";
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-12">
-      <div className="space-y-2">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
+    <main
+      id="main-content"
+      className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center gap-6 px-4 py-12"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground"
+        >
+          <BrandMark className="size-[18px]" />
+          Brokermogger
+        </Link>
+        <ThemeToggle />
+      </div>
+
+      <div className="space-y-1.5">
+        <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">
           Check your email
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm leading-6 text-muted-foreground">
           If this request can be processed, a sign in link will arrive at the address you
           entered.
         </p>
@@ -92,7 +108,10 @@ export default function CheckEmailPage() {
 
       <p className="text-sm text-muted-foreground">
         Wrong address or no email after a few minutes?{" "}
-        <Link href="/login" className="underline underline-offset-4">
+        <Link
+          href="/login"
+          className="underline underline-offset-4 transition-colors hover:text-foreground"
+        >
           Try another address
         </Link>
         .

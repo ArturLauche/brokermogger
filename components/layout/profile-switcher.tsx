@@ -86,20 +86,20 @@ export function ProfileSwitcher({
               pending || error || profiles.length === 0 ? hintId : undefined
             }
             className={cn(
-              "h-11 max-w-56 min-w-0 justify-between gap-3 py-0.5 md:h-10",
+              "h-11 max-w-60 min-w-0 justify-between gap-2.5 px-2.5 py-0.5 text-[13px] md:h-8",
               className
             )}
           >
             {active && isSelfProfile(active) ? (
-              <UserIcon aria-hidden="true" />
+              <UserIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             ) : (
-              <UsersIcon aria-hidden="true" />
+              <UsersIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
             )}
             <span
               aria-hidden="true"
-              className="flex min-w-0 flex-1 flex-col items-start leading-tight"
+              className="flex min-w-0 flex-1 items-center gap-1.5 leading-none"
             >
-              <span className="max-w-full truncate">
+              <span className="max-w-full truncate font-medium">
                 {pending
                   ? "Changing profile…"
                   : active
@@ -107,7 +107,7 @@ export function ProfileSwitcher({
                     : "No profile selected"}
               </span>
               {active ? (
-                <span className="text-xs text-muted-foreground">
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                   {ownershipLabel(active)}
                 </span>
               ) : null}

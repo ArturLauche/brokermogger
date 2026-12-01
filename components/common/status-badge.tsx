@@ -38,9 +38,9 @@ export const STATUS_TONE_ICONS: Record<StatusTone, LucideIcon> = {
 };
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  neutral: "border-foreground/20 bg-foreground/5 text-foreground",
-  progress: "border-info/30 bg-info/10 text-info",
-  success: "border-success/30 bg-success/10 text-success",
+  neutral: "border-border bg-muted/70 text-foreground",
+  progress: "border-info/25 bg-info/10 text-info",
+  success: "border-success/25 bg-success/10 text-success",
   warning: "border-warning/30 bg-warning/10 text-warning",
   danger: "border-destructive/30 bg-destructive/10 text-destructive",
 };
@@ -189,7 +189,11 @@ export function StatusBadge({ srPrefix, className, ...variant }: StatusBadgeProp
       variant="outline"
       data-status={variant.status}
       data-tone={tone}
-      className={cn("h-6 gap-1.5 px-2", TONE_CLASSES[tone], className)}
+      className={cn(
+        "h-6 gap-1.5 rounded-md px-2 text-xs font-medium",
+        TONE_CLASSES[tone],
+        className
+      )}
     >
       <Icon aria-hidden="true" />
       {srPrefix ? <span className="sr-only">{srPrefix}: </span> : null}

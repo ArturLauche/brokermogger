@@ -33,17 +33,19 @@ export function StatCard({
   className,
 }: StatCardProps) {
   return (
-    <Card data-slot="stat-card" className={cn("h-full", className)}>
+    <Card data-slot="stat-card" size="sm" className={cn("h-full", className)}>
       <CardContent className="flex h-full flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground">{label}</p>
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           {Icon ? (
-            <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+            <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           ) : null}
         </div>
-        <p className="font-heading text-2xl leading-tight font-semibold">{value}</p>
-        {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
-        {trend ? <p className="text-sm text-muted-foreground">{trend}</p> : null}
+        <p className="font-heading text-2xl leading-tight font-semibold tracking-tight tabular-nums">
+          {value}
+        </p>
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+        {trend ? <p className="text-xs text-muted-foreground">{trend}</p> : null}
         {action ? <div className="mt-auto pt-2">{action}</div> : null}
       </CardContent>
     </Card>

@@ -72,10 +72,15 @@ export default async function BrokersPage({
   const page = result.value;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title="Brokers"
         description="This instance’s broker directory. Review the recorded sources and methods before preparing a request."
+        actions={
+          <Button asChild>
+            <Link href="/requests/new">Start new removal workflow</Link>
+          </Button>
+        }
       />
       <Alert>
         <AlertTitle>Review each entry</AlertTitle>
@@ -125,24 +130,31 @@ export default async function BrokersPage({
             {page.items.map((broker) => (
               <TableRow key={broker.id}>
                 <TableCell>
-                  <Link className="underline" href={`/brokers/${broker.id}`}>
-                    {broker.legalName}
-                  </Link>
-                  {broker.readiness.canPrepare ? (
+                  <div className="flex flex-col items-start gap-1">
                     <Link
-                      className="block! py-2 text-sm underline underline-offset-4"
-                      href={`/requests/new?brokers=${broker.id}`}
+                      className="font-medium text-foreground underline underline-offset-4"
+                      href={`/brokers/${broker.id}`}
                     >
-                      {broker.isDemoData ? "Practise with a draft" : "Prepare a request"}
-                      <span className="sr-only"> for {broker.legalName}</span>
+                      {broker.legalName}
                     </Link>
-                  ) : (
-                    <p className="pt-2 text-sm text-muted-foreground">
-                      Operator review required before preparation.
-                    </p>
-                  )}
+                    {broker.readiness.canPrepare ? (
+                      <Link
+                        className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                        href={`/requests/new?brokers=${broker.id}`}
+                      >
+                        {broker.isDemoData
+                          ? "Practise with a draft"
+                          : "Prepare a request"}
+                        <span className="sr-only"> for {broker.legalName}</span>
+                      </Link>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Operator review required before preparation.
+                      </p>
+                    )}
+                  </div>
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-muted-foreground">
                   {broker.category.replaceAll("_", " ").toLowerCase()}
                 </TableCell>
                 <TableCell>
@@ -152,18 +164,24 @@ export default async function BrokersPage({
                   />
                 </TableCell>
                 <TableCell>
-                  <p className="mb-2 font-medium">{broker.readiness.label}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
-                    {broker.productionSendingEnabled ? (
-                      <Badge>Sending enabled</Badge>
-                    ) : (
-                      <Badge variant="outline">Sending off</Badge>
-                    )}
+                  <div className="flex flex-col items-start gap-1.5">
+                    <p className="text-[13px] font-medium text-foreground">
+                      {broker.readiness.label}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
+                      {broker.productionSendingEnabled ? (
+                        <Badge>Sending enabled</Badge>
+                      ) : (
+                        <Badge variant="secondary">Sending off</Badge>
+                      )}
+                    </div>
+                    {broker.readiness.warnings.length ? (
+                      <p className="text-xs font-medium text-warning">
+                        Source review due
+                      </p>
+                    ) : null}
                   </div>
-                  {broker.readiness.warnings.length ? (
-                    <p className="mt-2 text-sm">Source review due</p>
-                  ) : null}
                 </TableCell>
               </TableRow>
             ))}
@@ -177,9 +195,6 @@ export default async function BrokersPage({
         nextCursor={page.nextCursor}
         label="Broker results"
       />
-      <Button asChild>
-        <Link href="/requests/new">Start new removal workflow</Link>
-      </Button>
     </div>
   );
 }

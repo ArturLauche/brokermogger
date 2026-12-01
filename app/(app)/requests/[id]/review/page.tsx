@@ -61,7 +61,7 @@ export default async function ReviewRequestPage({
     : "—";
 
   return (
-    <div className="flex w-full max-w-4xl min-w-0 flex-col gap-8">
+    <div className="flex w-full max-w-4xl min-w-0 flex-col gap-6">
       <PageHeader
         title="Review this request"
         description={
@@ -89,20 +89,28 @@ export default async function ReviewRequestPage({
       {canApprove &&
       request.manualReviewRequired &&
       request.manualReviewReasons.length ? (
-        <Alert>
-          <AlertTitle>Manual review required</AlertTitle>
+        <Alert className="border-warning/35 bg-warning/5">
+          <AlertTitle className="text-warning">Manual review required</AlertTitle>
           <AlertDescription>
-            <ul className="list-disc pl-5">
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-foreground/90">
               {request.manualReviewReasons.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
-            Check these points before confirming the message.
+            <p className="mt-2 text-muted-foreground">
+              Check these points before confirming the message.
+            </p>
           </AlertDescription>
         </Alert>
       ) : null}
-      <section aria-labelledby="request-summary" className="space-y-4">
-        <h2 id="request-summary" className="text-lg font-semibold">
+      <section
+        aria-labelledby="request-summary"
+        className="space-y-4 rounded-lg border border-border bg-card p-5"
+      >
+        <h2
+          id="request-summary"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Message summary
         </h2>
         <DefinitionList
@@ -149,45 +157,59 @@ export default async function ReviewRequestPage({
             },
           ]}
         />
-        <details open={canApprove}>
-          <summary className="w-fit cursor-pointer py-2 text-sm font-medium">
-            Legal basis and review requirements
+        <details
+          open={canApprove}
+          className="group rounded-md border border-border bg-background/60"
+        >
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+            <span>Legal basis and review requirements</span>
+            <span
+              aria-hidden="true"
+              className="text-xs text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+            >
+              ▾
+            </span>
           </summary>
-          <div className="max-w-prose space-y-4 py-3 text-sm leading-6 [overflow-wrap:anywhere]">
-            <p>{request.legalBasisText}</p>
-            {legalVersion ? (
-              <>
-                <p>
-                  <strong>Applicability and limits.</strong> {legalVersion.riskNotes}
-                </p>
-                {verificationNote ? (
+          <div className="border-t border-border px-4 py-4">
+            <div className="max-w-prose space-y-3.5 text-sm leading-6 [overflow-wrap:anywhere]">
+              <p>{request.legalBasisText}</p>
+              {legalVersion ? (
+                <>
                   <p>
-                    <strong>Identity verification.</strong> {verificationNote}
+                    <strong>Applicability and limits.</strong> {legalVersion.riskNotes}
                   </p>
-                ) : null}
-                <p>
-                  <ExternalLink href={legalVersion.sourceUrl}>
-                    {legalVersion.sourceTitle}
-                  </ExternalLink>
-                  {" · "}Version {legalVersion.version}, reviewed{" "}
-                  {formatIsoDate(legalVersion.lastReviewedAt)}. Confidence:{" "}
-                  {legalVersion.confidence.toLowerCase()}.
-                  {legalVersion.requiresLegalReview
-                    ? " Legal review is still required."
-                    : ""}
+                  {verificationNote ? (
+                    <p>
+                      <strong>Identity verification.</strong> {verificationNote}
+                    </p>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">
+                    <ExternalLink href={legalVersion.sourceUrl}>
+                      {legalVersion.sourceTitle}
+                    </ExternalLink>
+                    {" · "}Version {legalVersion.version}, reviewed{" "}
+                    {formatIsoDate(legalVersion.lastReviewedAt)}. Confidence:{" "}
+                    {legalVersion.confidence.toLowerCase()}.
+                    {legalVersion.requiresLegalReview
+                      ? " Legal review is still required."
+                      : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">
+                  This historical message has no linked legal version. Regenerate a draft
+                  using the current catalogue before approving a new message.
                 </p>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                This historical message has no linked legal version. Regenerate a draft
-                using the current catalogue before approving a new message.
-              </p>
-            )}
+              )}
+            </div>
           </div>
         </details>
       </section>
-      <section aria-labelledby="message-text" className="space-y-4">
-        <h2 id="message-text" className="text-lg font-semibold">
+      <section aria-labelledby="message-text" className="space-y-3">
+        <h2
+          id="message-text"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Exact message
         </h2>
         {snapshot ? (
@@ -203,8 +225,14 @@ export default async function ReviewRequestPage({
         )}
       </section>
       {canApprove && snapshot?.envelopeHash ? (
-        <section aria-labelledby="approve-title" className="space-y-4">
-          <h2 id="approve-title" className="text-lg font-semibold">
+        <section
+          aria-labelledby="approve-title"
+          className="space-y-4 rounded-lg border border-foreground/20 bg-card p-5"
+        >
+          <h2
+            id="approve-title"
+            className="font-heading text-base font-semibold tracking-[-0.01em]"
+          >
             Approve this message
           </h2>
           <ReviewApprovalForm
@@ -214,7 +242,7 @@ export default async function ReviewRequestPage({
           />
         </section>
       ) : (
-        <p className="border-t pt-6 text-sm leading-6 text-muted-foreground">
+        <p className="rounded-lg border border-border bg-card p-4 text-sm leading-6 text-muted-foreground">
           {canApprove
             ? "This message has no complete approval envelope. Regenerate a draft before approving."
             : "This request is not awaiting approval. Open its history to see submissions, replies, and available next actions."}
@@ -231,7 +259,7 @@ export default async function ReviewRequestPage({
         ) : null}
         <Link
           href={`/requests/${id}`}
-          className="inline-flex min-h-11 items-center text-sm underline md:min-h-10"
+          className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground md:min-h-9"
         >
           Return to request
         </Link>

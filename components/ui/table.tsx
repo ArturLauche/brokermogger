@@ -13,12 +13,12 @@ function Table({
       role="region"
       aria-label={scrollLabel ?? props["aria-label"] ?? "Table"}
       tabIndex={0}
-      className="relative w-full max-w-full min-w-0 overflow-x-auto"
+      className="relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-card"
     >
       <table
         data-slot="table"
         aria-label={props["aria-label"] ?? scrollLabel}
-        className={cn("w-full caption-bottom text-sm", className)}
+        className={cn("w-full caption-bottom text-[13.5px] tabular-nums", className)}
         {...props}
       />
     </div>
@@ -29,7 +29,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
+      className={cn("bg-muted/45 [&_tr]:border-b [&_tr]:hover:bg-transparent", className)}
       {...props}
     />
   );
@@ -60,7 +60,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        "border-b border-border/80 transition-colors duration-100 hover:bg-muted/40 has-aria-expanded:bg-muted/40 data-[state=selected]:bg-accent/60",
         className
       )}
       {...props}
@@ -74,7 +74,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
       data-slot="table-head"
       scope="col"
       className={cn(
-        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        "h-9 px-3.5 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -87,7 +87,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle whitespace-nowrap [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center md:[&_a]:min-h-10 [&:has([role=checkbox])]:pr-0",
+        "px-3.5 py-2.5 align-middle whitespace-nowrap [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center md:[&_a]:min-h-8 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

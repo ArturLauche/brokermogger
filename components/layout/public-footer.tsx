@@ -9,6 +9,7 @@
  */
 import Link from "next/link";
 
+import { BrandMark } from "@/components/common/brand-mark";
 import {
   DEFAULT_DOCUMENTATION_URL,
   DEFAULT_REPOSITORY_URL,
@@ -44,20 +45,23 @@ export function PublicFooter({
 }: PublicFooterProps) {
   const securityIsPlaceholder = isPlaceholderSecurityContact(securityContactEmail);
   return (
-    <footer className={cn("border-t bg-muted/40", className)}>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10">
+    <footer className={cn("border-t border-border bg-card", className)}>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-12 sm:px-6">
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex flex-col gap-2">
-            <p className="font-heading font-semibold">{instanceName}</p>
-            <p className="text-sm text-muted-foreground">
+          <div className="flex flex-col gap-2.5">
+            <p className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
+              <BrandMark className="size-4" />
+              {instanceName}
+            </p>
+            <p className="text-[13.5px] leading-6 text-muted-foreground">
               Free and open source software for preparing, approving and tracking your own
               privacy requests. You can run your own instance.
             </p>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">Project</h2>
-            <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[13px] font-semibold text-foreground">Project</h2>
+            <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
                 <ExternalLink href={documentationUrl}>Documentation</ExternalLink>
               </li>
@@ -65,7 +69,8 @@ export function PublicFooter({
                 <ExternalLink href={repositoryUrl}>Source code</ExternalLink>
               </li>
               <li>
-                Licence: <span className="font-medium">{licenseName}</span>
+                Licence:{" "}
+                <span className="font-mono text-xs text-foreground">{licenseName}</span>
               </li>
             </ul>
             <p className="text-xs text-muted-foreground">
@@ -74,9 +79,9 @@ export function PublicFooter({
             </p>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">Security</h2>
-            <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[13px] font-semibold text-foreground">Security</h2>
+            <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
                 Report a vulnerability:{" "}
                 {securityIsPlaceholder ? (
@@ -86,7 +91,7 @@ export function PublicFooter({
                 ) : (
                   <a
                     href={`mailto:${securityContactEmail}`}
-                    className="underline underline-offset-4 hover:text-primary"
+                    className="underline underline-offset-4 transition-colors hover:text-foreground"
                   >
                     {securityContactEmail}
                   </a>
@@ -95,7 +100,7 @@ export function PublicFooter({
               <li>
                 <Link
                   href="/#security"
-                  className="underline underline-offset-4 hover:text-primary"
+                  className="underline underline-offset-4 transition-colors hover:text-foreground"
                 >
                   Security principles
                 </Link>
@@ -103,13 +108,13 @@ export function PublicFooter({
             </ul>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">Account</h2>
-            <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[13px] font-semibold text-foreground">Account</h2>
+            <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
                 <Link
                   href="/login"
-                  className="underline underline-offset-4 hover:text-primary"
+                  className="underline underline-offset-4 transition-colors hover:text-foreground"
                 >
                   Log in
                 </Link>
@@ -117,7 +122,7 @@ export function PublicFooter({
               <li>
                 <Link
                   href="/login"
-                  className="underline underline-offset-4 hover:text-primary"
+                  className="underline underline-offset-4 transition-colors hover:text-foreground"
                 >
                   Create an account
                 </Link>
@@ -126,7 +131,7 @@ export function PublicFooter({
           </div>
         </div>
 
-        <p className="border-t pt-6 text-sm text-muted-foreground">
+        <p className="border-t border-border pt-6 text-xs leading-5 text-muted-foreground">
           {instanceName} is not a law firm and does not give legal advice. The information
           in this interface describes what the software does, not what the law requires in
           your situation.

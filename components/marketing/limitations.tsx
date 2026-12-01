@@ -41,11 +41,14 @@ export function Limitations() {
       id="limitations"
       title="What this product cannot do"
       description="The limits are part of the product. It is better to know them before you start than after a broker has answered."
+      className="bg-card"
     >
-      <ul className="grid gap-5 sm:grid-cols-2">
+      <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
         {LIMITATIONS.map((limitation) => (
-          <li key={limitation.title} className="flex flex-col gap-1">
-            <h3 className="font-heading font-semibold">{limitation.title}</h3>
+          <li key={limitation.title} className="flex flex-col gap-1.5 bg-background p-5">
+            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+              {limitation.title}
+            </h3>
             <p className="text-sm leading-6 text-pretty text-muted-foreground">
               {limitation.body}
             </p>

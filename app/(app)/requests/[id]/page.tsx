@@ -302,32 +302,41 @@ export default async function RequestDetailPage({
           <VerificationForm requestId={request.id} />
         </section>
       ) : null}
-      <DefinitionList
-        layout="inline"
-        items={[
-          { term: "Profile", description: request.profile.displayName },
-          {
-            term: "Channel",
-            description: request.channel.toLowerCase().replaceAll("_", " "),
-          },
-          { term: "Destination", description: request.destinationValue ?? "—" },
-          {
-            term: responseTargetLabel(request.deadlineIsEstimate),
-            description: request.deadlineOn
-              ? formatIsoDate(request.deadlineOn)
-              : request.sentAt
-                ? "No fixed date recorded"
-                : "Starts after submission or receipt",
-          },
-          { term: "Legal basis", description: request.legalBasisText },
-          { term: "Reference", description: request.externalReference ?? "—" },
-        ]}
-      />
-      {request.deadlineNote ? (
-        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-          {request.deadlineNote}
-        </p>
-      ) : null}
+      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <DefinitionList
+          layout="inline"
+          items={[
+            { term: "Profile", description: request.profile.displayName },
+            {
+              term: "Channel",
+              description: request.channel.toLowerCase().replaceAll("_", " "),
+            },
+            { term: "Destination", description: request.destinationValue ?? "—" },
+            {
+              term: responseTargetLabel(request.deadlineIsEstimate),
+              description: request.deadlineOn
+                ? formatIsoDate(request.deadlineOn)
+                : request.sentAt
+                  ? "No fixed date recorded"
+                  : "Starts after submission or receipt",
+            },
+            { term: "Legal basis", description: request.legalBasisText },
+            {
+              term: "Reference",
+              description: request.externalReference ? (
+                <code className="font-mono text-xs">{request.externalReference}</code>
+              ) : (
+                "—"
+              ),
+            },
+          ]}
+        />
+        {request.deadlineNote ? (
+          <p className="max-w-prose border-t border-border/80 pt-3 text-xs leading-5 text-muted-foreground">
+            {request.deadlineNote}
+          </p>
+        ) : null}
+      </section>
       {receipt ? (
         <details>
           <summary className="w-fit cursor-pointer py-2 text-sm font-medium">

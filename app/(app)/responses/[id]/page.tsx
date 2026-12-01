@@ -65,32 +65,35 @@ export default async function ResponsePage({
         }
       />
       {["recorded", "confirmed", "matched"].includes(query.saved ?? "") ? (
-        <p role="status" className="text-sm">
+        <p
+          role="status"
+          className="rounded-md border border-success/30 bg-success/8 px-3.5 py-2.5 text-sm"
+        >
           {query.saved === "recorded"
             ? "Reply saved. Review its content and confirm its meaning below."
             : "Your review has been saved."}
         </p>
       ) : null}
-      <dl className="grid gap-4 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-muted-foreground">Received</dt>
-          <dd>
+      <dl className="grid gap-4 rounded-lg border border-border bg-card p-5 text-sm sm:grid-cols-2">
+        <div className="space-y-1">
+          <dt className="text-xs font-medium text-muted-foreground">Received</dt>
+          <dd className="text-sm text-foreground">
             {response.receivedOn
               ? `${formatIsoDate(response.receivedOn)} (date recorded by you)`
               : formatStamp(response.receivedAt)}
           </dd>
         </div>
-        <div>
-          <dt className="text-muted-foreground">Classification</dt>
-          <dd>
+        <div className="space-y-1">
+          <dt className="text-xs font-medium text-muted-foreground">Classification</dt>
+          <dd className="text-sm font-medium text-foreground">
             {response.confirmedAt
               ? RESPONSE_LABELS[response.classification]
               : "Awaiting your confirmation"}
           </dd>
         </div>
         {request ? (
-          <div>
-            <dt className="text-muted-foreground">Request status</dt>
+          <div className="space-y-1">
+            <dt className="text-xs font-medium text-muted-foreground">Request status</dt>
             <dd>
               <StatusBadge kind="request" status={request.status} />
             </dd>
@@ -98,18 +101,27 @@ export default async function ResponsePage({
         ) : null}
       </dl>
       <section aria-labelledby="reply-content" className="space-y-3">
-        <h2 id="reply-content" className="text-xl font-semibold">
+        <h2
+          id="reply-content"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Reply content
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs leading-5 text-muted-foreground">
           Messages are displayed as text. HTML, remote images and tracking pixels do not
           run. Verify sender details and any instructions independently.
         </p>
-        <details className="border-y py-4">
-          <summary className="cursor-pointer text-sm font-medium">
-            Reveal reply (may contain personal data)
+        <details className="group rounded-lg border border-border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium transition-colors hover:bg-muted/40 md:min-h-10 [&::-webkit-details-marker]:hidden">
+            <span>Reveal reply (may contain personal data)</span>
+            <span
+              aria-hidden="true"
+              className="text-xs text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+            >
+              ▾
+            </span>
           </summary>
-          <div className="mt-4 space-y-4">
+          <div className="space-y-4 border-t border-border bg-background/60 p-5">
             <p className="text-sm break-words">
               From: {response.content.fromAddress || "Not recorded"}
             </p>

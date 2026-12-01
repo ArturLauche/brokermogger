@@ -37,14 +37,22 @@ export function EmptyState({
   return (
     <div
       data-slot="empty-state"
-      className={cn("flex flex-col items-start gap-4 border-t py-6", className)}
+      className={cn(
+        "flex flex-col items-start gap-4 rounded-lg border border-dashed border-border bg-card/60 p-6",
+        className
+      )}
     >
-      <div className="flex max-w-prose flex-col gap-2">
-        <div className="flex items-start gap-2">
-          <span aria-hidden="true" className="mt-0.5 shrink-0 text-muted-foreground">
-            <Icon className="size-5" />
+      <div className="flex max-w-prose flex-col gap-1.5">
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-muted-foreground"
+          >
+            <Icon className="size-4" />
           </span>
-          <Heading className="font-heading text-base font-semibold">{title}</Heading>
+          <Heading className="font-heading text-[15px] font-semibold tracking-[-0.01em]">
+            {title}
+          </Heading>
         </div>
         <p className="text-sm leading-6 text-pretty text-muted-foreground">
           {description}

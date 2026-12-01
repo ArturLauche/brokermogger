@@ -25,45 +25,60 @@ export default async function AccountExportsPage({
     row.status !== "READY" &&
     Boolean(row.job && ["PENDING", "RUNNING", "RETRYABLE"].includes(row.job.status));
   return (
-    <div className="flex max-w-4xl min-w-0 flex-col gap-8">
+    <div className="flex max-w-4xl min-w-0 flex-col gap-6">
+      <Link
+        href="/settings/privacy"
+        className="w-fit text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+      >
+        Back to privacy settings
+      </Link>
       <PageHeader
         title="Account exports"
         description="Make a private copy of your records across all profiles. Generated copies are encrypted on this instance and available for 24 hours after they are ready."
       />
-      <Link
-        href="/settings/privacy"
-        className="w-fit text-sm underline underline-offset-4"
-      >
-        Back to privacy settings
-      </Link>
       {query.queued ? (
-        <p role="status" className="text-sm">
+        <p
+          role="status"
+          className="rounded-md border border-success/30 bg-success/8 px-3.5 py-2.5 text-sm"
+        >
           Export queued. An existing export of the same type is reused while it is still
           in progress.
         </p>
       ) : null}
       {query.removed ? (
-        <p role="status" className="text-sm">
+        <p
+          role="status"
+          className="rounded-md border border-border bg-card px-3.5 py-2.5 text-sm"
+        >
           Download access is disabled. Any stored copy is scheduled for cleanup.
         </p>
       ) : null}
-      <section aria-labelledby="new-export" className="space-y-5">
-        <h2 id="new-export" className="text-xl font-semibold">
+      <section
+        aria-labelledby="new-export"
+        className="space-y-4 rounded-lg border border-border bg-card p-5 md:p-6"
+      >
+        <h2
+          id="new-export"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Create an export
         </h2>
         <ExportForm
           key={query.queued ?? query.removed ?? "new"}
           submissionKey={randomUUID()}
         />
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+        <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
           One export of each type can be generated at a time to share worker capacity
           fairly. You can leave this page; a notification appears when it is ready.
           Deleting source data also invalidates existing exports. Offline backups follow
           the instance operator’s retention policy.
         </p>
       </section>
-      <section aria-labelledby="export-copies" className="space-y-5 border-t pt-6">
-        <h2 id="export-copies" className="text-xl font-semibold">
+      <section aria-labelledby="export-copies" className="space-y-4">
+        <h2
+          id="export-copies"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Your copies
         </h2>
         <BackgroundRefresh
@@ -71,7 +86,10 @@ export default async function AccountExportsPage({
           message="Status refreshes every 10 seconds while a copy is being generated."
         />
         {page.items.length ? (
-          <ul aria-label="Account exports" className="divide-y border-y">
+          <ul
+            aria-label="Account exports"
+            className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+          >
             {page.items.map((row) => {
               const working = isWorking(row);
               const available =
@@ -92,17 +110,20 @@ export default async function AccountExportsPage({
                         : "Queued"
                     : "Could not finish";
               return (
-                <li key={row.id} id={`export-${row.id}`} className="space-y-4 py-5">
+                <li key={row.id} id={`export-${row.id}`} className="space-y-3 px-5 py-4">
                   <div className="flex flex-wrap justify-between gap-3">
-                    <div className="space-y-2">
-                      <h3 className="font-semibold">
+                    <div className="space-y-1">
+                      <h3 className="font-heading text-[15px] font-semibold">
                         {row.mode === "SENSITIVE" ? "Sensitive export" : "Masked export"}
                       </h3>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         Requested {formatStamp(row.createdAt)}
                       </p>
                     </div>
-                    <p role="status" className="text-sm font-medium">
+                    <p
+                      role="status"
+                      className="inline-flex h-6 items-center rounded-md border border-border bg-muted/60 px-2 text-xs font-medium"
+                    >
                       {status}
                     </p>
                   </div>
@@ -140,8 +161,8 @@ export default async function AccountExportsPage({
             })}
           </ul>
         ) : (
-          <div className="space-y-2 border-y py-8">
-            <h3 className="text-lg font-semibold">No exports yet</h3>
+          <div className="space-y-1.5 rounded-lg border border-dashed border-border bg-card/60 p-6">
+            <h3 className="font-heading text-[15px] font-semibold">No exports yet</h3>
             <p className="text-sm text-muted-foreground">
               Choose what to include above. Copies contain only records still available
               under the instance’s retention settings.

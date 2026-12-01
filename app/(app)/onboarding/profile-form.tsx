@@ -19,15 +19,19 @@ export function OnboardingForm({ initial }: { initial: OnboardingFields }) {
     initialActionState(initial)
   );
   return (
-    <form action={action} className="flex flex-col gap-8">
+    <form action={action} className="flex flex-col gap-5">
       <input name="profileId" type="hidden" value={state.values.profileId} />
       <FormFeedback state={state} />
-      <section className="space-y-5">
-        <h2 className="text-lg font-semibold">Profile details</h2>
+      <section className="space-y-5 rounded-lg border border-border bg-card p-5 md:p-6">
+        <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
+          Profile details
+        </h2>
         <ProfileFields values={state.values} errors={state.fieldErrors} />
       </section>
-      <section className="space-y-5 border-t pt-6">
-        <h2 className="text-lg font-semibold">Additional matching details</h2>
+      <section className="space-y-5 rounded-lg border border-border bg-card p-5 md:p-6">
+        <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
+          Additional matching details
+        </h2>
         <p className="text-sm text-muted-foreground">
           Optional. Add one value per line, up to {MAX_ONBOARDING_IDENTIFIERS} distinct
           details per save. Saved values remain in your data vault, where you can edit or
@@ -76,8 +80,10 @@ export function OnboardingForm({ initial }: { initial: OnboardingFields }) {
           </div>
         ))}
       </section>
-      <section className="space-y-4 border-t pt-6">
-        <h2 className="text-lg font-semibold">Review and save</h2>
+      <section className="space-y-4 rounded-lg border border-border bg-card p-5 md:p-6">
+        <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
+          Review and save
+        </h2>
         <p className="text-sm text-muted-foreground">
           Postal addresses can be added later when a broker needs them. Identity documents
           are optional and only available after a recorded broker verification request.

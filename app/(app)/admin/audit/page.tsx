@@ -171,9 +171,13 @@ export default async function AdminAuditPage({
         order="Newest sequence first"
       />
       {!page.items.length ? (
-        <section className="space-y-2 border-t py-6">
-          <h2 className="text-lg font-semibold">No matching audit entries</h2>
-          <p className="text-sm">Change the filters to review other events.</p>
+        <section className="space-y-1.5 rounded-lg border border-dashed border-border bg-card/60 p-6">
+          <h2 className="font-heading text-[15px] font-semibold">
+            No matching audit entries
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Change the filters to review other events.
+          </p>
         </section>
       ) : null}
 
@@ -189,13 +193,27 @@ export default async function AdminAuditPage({
         <TableBody>
           {page.items.map((row) => (
             <TableRow key={row.id}>
-              <TableCell>{formatStamp(row.createdAt)}</TableCell>
+              <TableCell className="font-mono text-xs text-muted-foreground">
+                {formatStamp(row.createdAt)}
+              </TableCell>
               <TableCell className="font-mono text-xs">{row.action}</TableCell>
-              <TableCell>
+              <TableCell className="font-mono text-xs text-muted-foreground">
                 {row.resourceType}
                 {row.resourceId ? ` ${row.resourceId.slice(0, 8)}` : ""}
               </TableCell>
-              <TableCell>{row.outcome}</TableCell>
+              <TableCell>
+                <span
+                  className={
+                    row.outcome === "SUCCESS"
+                      ? "inline-flex h-6 items-center rounded-md border border-success/25 bg-success/10 px-2 font-mono text-[11px] font-medium text-success"
+                      : row.outcome === "DENIED"
+                        ? "inline-flex h-6 items-center rounded-md border border-warning/30 bg-warning/10 px-2 font-mono text-[11px] font-medium text-warning"
+                        : "inline-flex h-6 items-center rounded-md border border-destructive/30 bg-destructive/10 px-2 font-mono text-[11px] font-medium text-destructive"
+                  }
+                >
+                  {row.outcome}
+                </span>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -208,11 +226,16 @@ export default async function AdminAuditPage({
         label="Audit results"
       />
 
-      <section className="flex max-w-[680px] flex-col gap-4 border-t pt-6">
-        <h2 className="font-heading text-base font-medium">Break-glass</h2>
-        <p className="text-sm text-muted-foreground">
-          Decrypting identifiers and downloading evidence stay blocked even with a grant.
-        </p>
+      <section className="flex max-w-[680px] flex-col gap-4 rounded-lg border border-border bg-card p-5">
+        <div className="space-y-1">
+          <h2 className="font-heading text-[15px] font-semibold tracking-[-0.01em]">
+            Break-glass
+          </h2>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Decrypting identifiers and downloading evidence stay blocked even with a
+            grant.
+          </p>
+        </div>
         <form action={grantBreakGlassAction} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="targetUserId">Target user id</Label>
@@ -239,7 +262,9 @@ export default async function AdminAuditPage({
               defaultValue={1}
             />
           </div>
-          <Button type="submit">Grant access</Button>
+          <Button type="submit" className="self-start">
+            Grant access
+          </Button>
         </form>
         {grants.map((grant) => (
           <form

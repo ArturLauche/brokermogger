@@ -30,18 +30,20 @@ export function PageHeader({
   headingId,
 }: PageHeaderProps) {
   return (
-    <div className={cn("flex flex-col gap-3", className)} data-slot="page-header">
-      {breadcrumb ? <div className="text-sm">{breadcrumb}</div> : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className={cn("flex flex-col gap-2.5", className)} data-slot="page-header">
+      {breadcrumb ? (
+        <div className="text-xs text-muted-foreground">{breadcrumb}</div>
+      ) : null}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
           <h1
             id={headingId}
-            className="font-heading text-2xl leading-tight font-semibold text-balance [overflow-wrap:anywhere] md:text-[1.75rem]"
+            className="font-heading text-2xl leading-tight font-semibold tracking-[-0.02em] text-balance [overflow-wrap:anywhere]"
           >
             {title}
           </h1>
           {description ? (
-            <p className="max-w-2xl text-sm leading-6 text-pretty text-muted-foreground">
+            <p className="max-w-2xl text-sm leading-relaxed text-pretty text-muted-foreground">
               {description}
             </p>
           ) : null}

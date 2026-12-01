@@ -35,7 +35,9 @@ import {
 } from "./navigation";
 import { ProfileSwitcher, type ProfileSummary } from "./profile-switcher";
 import { UserMenu } from "./user-menu";
+import { BrandMark } from "@/components/common/brand-mark";
 import { LinkPending } from "@/components/common/link-pending";
+import { ThemeToggle } from "@/components/common/theme-toggle";
 
 export interface AppShellUser {
   displayName: string;
@@ -66,10 +68,10 @@ export function AppShell({
   const groups = groupNavItems(items);
 
   const navigation = (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {groups.map((group) => (
-        <div key={group.group} className="flex flex-col gap-1">
-          <p className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <div key={group.group} className="flex flex-col gap-0.5">
+          <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
             {group.label}
           </p>
           <ul className="flex flex-col gap-0.5">
@@ -84,15 +86,23 @@ export function AppShell({
                     aria-current={active ? "page" : undefined}
                     onClick={() => setMobileNavOpen(false)}
                     className={cn(
-                      "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-10",
+                      "group flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] transition-colors duration-150 md:min-h-8",
                       "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                       active
                         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                        : "text-foreground"
+                        : "text-muted-foreground"
                     )}
                   >
-                    <Icon aria-hidden="true" className="size-4 shrink-0" />
-                    {item.label}
+                    <Icon
+                      aria-hidden="true"
+                      className={cn(
+                        "size-4 shrink-0 transition-colors",
+                        active
+                          ? "text-foreground"
+                          : "text-muted-foreground group-hover:text-foreground"
+                      )}
+                    />
+                    <span className="truncate">{item.label}</span>
                     <LinkPending />
                   </Link>
                 </li>
@@ -113,7 +123,7 @@ export function AppShell({
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 grid shrink-0 grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 border-b bg-background px-4 py-2 md:flex md:h-16 md:px-6 md:py-0">
+      <header className="sticky top-0 z-30 grid shrink-0 grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 border-b border-border bg-card/95 px-4 py-2 supports-[backdrop-filter]:bg-card/85 supports-[backdrop-filter]:backdrop-blur-sm md:flex md:h-13 md:px-5 md:py-0">
         <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
           <SheetTrigger asChild>
             <Button type="button" variant="ghost" size="icon" className="md:hidden">
@@ -132,11 +142,15 @@ export function AppShell({
           </SheetContent>
         </Sheet>
 
-        <Link href="/dashboard" className="min-w-0 truncate font-heading font-semibold">
-          Brokermogger
+        <Link
+          href="/dashboard"
+          className="inline-flex min-w-0 items-center gap-2 font-heading text-[15px] font-semibold tracking-[-0.02em] text-foreground"
+        >
+          <BrandMark className="size-[18px]" />
+          <span className="truncate">Brokermogger</span>
         </Link>
 
-        <div className="col-span-3 col-start-1 row-start-2 min-w-0 border-t pt-2 md:ml-auto md:border-0 md:pt-0">
+        <div className="col-span-3 col-start-1 row-start-2 min-w-0 border-t border-border pt-2 md:ml-auto md:border-0 md:pt-0">
           <ProfileSwitcher
             className="w-full max-w-none md:w-auto md:max-w-64"
             profiles={profiles}
@@ -144,16 +158,17 @@ export function AppShell({
             {...(onProfileChange ? { onProfileChange } : {})}
           />
         </div>
-        <div className="col-start-3 row-start-1 justify-self-end">
+        <div className="col-start-3 row-start-1 flex items-center gap-1 justify-self-end">
+          <ThemeToggle />
           <UserMenu displayName={user.displayName} email={user.email} role={user.role} />
         </div>
       </header>
 
       <div className="flex min-w-0 flex-1">
-        <aside className="hidden w-56 shrink-0 border-r bg-sidebar md:block">
+        <aside className="hidden w-54 shrink-0 border-r border-sidebar-border bg-sidebar md:block">
           <nav
             aria-label="Main"
-            className="sticky top-16 max-h-[calc(100dvh-4rem)] overflow-y-auto p-3"
+            className="sticky top-13 max-h-[calc(100dvh-3.25rem)] overflow-y-auto px-2.5 py-4"
           >
             {navigation}
           </nav>
@@ -162,7 +177,7 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 px-4 py-6 focus:outline-none md:px-6 md:py-8"
+          className="min-w-0 flex-1 px-4 py-6 focus:outline-none md:px-8 md:py-7"
         >
           <div className="mx-auto flex w-full max-w-[1200px] min-w-0 flex-col gap-6">
             {children}

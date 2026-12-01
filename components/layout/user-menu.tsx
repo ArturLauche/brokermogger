@@ -44,8 +44,13 @@ export function UserMenu({ displayName, email, role, className }: UserMenuProps)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" className={cn(className)}>
-          <UserIcon aria-hidden="true" />
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          className={cn("rounded-full", className)}
+        >
+          <UserIcon aria-hidden="true" className="size-4" />
           <span className="sr-only">Account menu for {label}</span>
         </Button>
       </DropdownMenuTrigger>

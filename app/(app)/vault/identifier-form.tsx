@@ -20,22 +20,25 @@ export function IdentifierForm({
   );
   const editing = Boolean(initial.identifierId);
   return (
-    <form action={action} className="max-w-2xl space-y-4 border-t pt-6">
+    <form
+      action={action}
+      className="max-w-2xl space-y-4 rounded-lg border border-border bg-card p-5"
+    >
       <input type="hidden" name="profileId" value={initial.profileId} />
       <input type="hidden" name="identifierId" value={initial.identifierId} />
       {!editing && (
-        <h2 className="text-lg font-semibold">
+        <h2 className="font-heading text-[15px] font-semibold tracking-[-0.01em]">
           {address ? "Add an address" : "Add an identifier"}
         </h2>
       )}
       <FormFeedback state={state} />
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label htmlFor="identifier-type">Type</Label>
         <select
           id="identifier-type"
           name="type"
           defaultValue={state.values.type}
-          className="h-11 w-full rounded-md border border-input bg-background px-3 md:h-10"
+          className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
           aria-describedby="identifier-type-error"
         >
           {Object.entries(IDENTIFIER_TYPE_LABELS)

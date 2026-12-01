@@ -23,13 +23,19 @@ export function ListFilters({
   hidden?: Record<string, string | undefined>;
 }) {
   return (
-    <form method="get" action={path} className="flex flex-wrap items-end gap-3">
+    <form
+      method="get"
+      action={path}
+      className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"
+    >
       {Object.entries(hidden).map(([name, value]) =>
         value ? <input key={name} type="hidden" name={name} value={value} /> : null
       )}
       {searchLabel ? (
-        <div className="min-w-0 flex-1 basis-52 space-y-2">
-          <Label htmlFor={`${prefix}-search`}>{searchLabel}</Label>
+        <div className="min-w-0 flex-1 basis-56 space-y-1.5">
+          <Label htmlFor={`${prefix}-search`} className="text-xs text-muted-foreground">
+            {searchLabel}
+          </Label>
           <Input
             id={`${prefix}-search`}
             name="search"
@@ -40,13 +46,18 @@ export function ListFilters({
         </div>
       ) : null}
       {selects.map((select) => (
-        <div key={select.name} className="min-w-0 space-y-2">
-          <Label htmlFor={`${prefix}-${select.name}`}>{select.label}</Label>
+        <div key={select.name} className="min-w-0 space-y-1.5">
+          <Label
+            htmlFor={`${prefix}-${select.name}`}
+            className="text-xs text-muted-foreground"
+          >
+            {select.label}
+          </Label>
           <select
             id={`${prefix}-${select.name}`}
             name={select.name}
             defaultValue={values[select.name] ?? "all"}
-            className="h-11 max-w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm md:h-10"
+            className="h-11 max-w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-150 hover:border-foreground/45 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 md:h-9"
           >
             {select.options.map((option) => (
               <option key={option.value} value={option.value}>
@@ -56,12 +67,14 @@ export function ListFilters({
           </select>
         </div>
       ))}
-      <Button type="submit" variant="outline">
-        Apply filters
-      </Button>
-      <Link className="inline-flex min-h-11 items-center text-sm underline" href={path}>
-        Reset
-      </Link>
+      <div className="flex items-center gap-2">
+        <Button type="submit" variant="secondary">
+          Apply filters
+        </Button>
+        <Button asChild variant="ghost" size="sm">
+          <Link href={path}>Reset</Link>
+        </Button>
+      </div>
     </form>
   );
 }
