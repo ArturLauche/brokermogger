@@ -45,6 +45,9 @@ export function addCalendarDays(day: string, amount: number): string {
 
 /** Inclusive dates become a half-open interval of real instants, not fixed 24-hour days. */
 export function calendarDateRange(from: string, to: string, timeZone: string) {
+  if (from > to) {
+    throw new ValidationError("The start date must be on or before the end date.");
+  }
   const rangeStartAt = startOfCalendarDay(from, timeZone);
   let next = addCalendarDays(to, 1);
   for (let skipped = 0; skipped < 3; skipped += 1) {

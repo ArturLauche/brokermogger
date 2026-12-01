@@ -39,23 +39,11 @@ export async function getAdminJobs(actor: ActorContext, raw: unknown = {}) {
 export async function retryAdminJob(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
   await retryJobRow(actor, jobId);
-  await recordAudit({
-    actor,
-    action: "admin.job_retried",
-    resourceType: "background_job",
-    resourceId: jobId,
-  });
 }
 
 export async function cancelAdminJob(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
   await cancelJobRow(actor, jobId);
-  await recordAudit({
-    actor,
-    action: "admin.job_cancelled",
-    resourceType: "background_job",
-    resourceId: jobId,
-  });
 }
 
 export async function getAdminAudit(actor: ActorContext, raw: unknown = {}) {
@@ -72,14 +60,7 @@ export async function requestAdminAuditVerification(
   actor: ActorContext,
   raw: unknown = {}
 ) {
-  const job = await requestAuditVerification(actor, raw);
-  await recordAudit({
-    actor,
-    action: "admin.audit_verification_requested",
-    resourceType: "background_job",
-    resourceId: job.id,
-  });
-  return job;
+  return requestAuditVerification(actor, raw, { recordAudit: true });
 }
 
 export async function getAdminOperationalMetrics(actor: ActorContext) {
@@ -92,25 +73,12 @@ export async function grantBreakGlass(
   input: { targetUserId: string; justification: string; durationHours: number }
 ) {
   requirePermission(actor, "admin:user:list");
-  const grant = await createBreakGlassGrant(actor, input);
-  await recordAudit({
-    actor,
-    action: "admin.break_glass_granted",
-    resourceType: "user",
-    resourceId: input.targetUserId,
-  });
-  return grant;
+  return createBreakGlassGrant(actor, input);
 }
 
 export async function revokeBreakGlass(actor: ActorContext, grantId: string) {
   requirePermission(actor, "admin:user:list");
   await revokeAdminAction(actor, grantId);
-  await recordAudit({
-    actor,
-    action: "admin.break_glass_revoked",
-    resourceType: "user",
-    resourceId: grantId,
-  });
 }
 
 export async function listBreakGlass(actor: ActorContext) {

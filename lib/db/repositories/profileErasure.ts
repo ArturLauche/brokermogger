@@ -163,6 +163,9 @@ export async function eraseProfileContent(
       data: {
         deletedAt: new Date(),
         currentSnapshotId: null,
+        approvedSnapshotId: null,
+        approvedEnvelopeHash: null,
+        approvalConsentRecordId: null,
         includedIdentifierIds: [],
         includedIdentifiers: [],
         metadata: {},

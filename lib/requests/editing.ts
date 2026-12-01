@@ -56,12 +56,20 @@ export async function regenerateRequestDraft(
         ? "FINAL_REMINDER"
         : "FOLLOW_UP"
     );
-    return replaceRequestDraft(actor, {
+    const result = await replaceRequestDraft(actor, {
       ...input,
       subject: regeneratedSnapshot.subject,
       body: regeneratedSnapshot.body,
       regeneratedSnapshot,
     });
+    await recordAudit({
+      actor,
+      action: "request.rendered",
+      resourceType: "removal_request",
+      resourceId: result.requestId,
+      metadata: { snapshotId: result.snapshotId, regenerated: true },
+    });
+    return result;
   }
   const {
     drafts: [draft],

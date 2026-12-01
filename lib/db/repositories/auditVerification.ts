@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { AuditChainVerifier } from "@/lib/audit/hash";
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { appendAuditLogInTransaction } from "./audit";
 import { prisma } from "@/lib/db/client";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
@@ -105,7 +107,11 @@ export async function getAuditVerificationStatus(actor: ActorContext) {
   return { last, job };
 }
 
-export async function requestAuditVerification(actor: ActorContext, raw: unknown = {}) {
+export async function requestAuditVerification(
+  actor: ActorContext,
+  raw: unknown = {},
+  options: { recordAudit?: boolean } = {}
+) {
   parseJobPayload("VERIFY_AUDIT_CHAIN", raw);
   requirePermission(actor, "admin:audit:read");
   return prisma.$transaction(async (tx) => {
@@ -114,44 +120,59 @@ export async function requestAuditVerification(actor: ActorContext, raw: unknown
       "SELECT pg_advisory_xact_lock(hashtext($1))",
       AUDIT_VERIFICATION_KEY
     );
+    await tx.$executeRaw`
+      SELECT 1 FROM "BackgroundJob" WHERE "idempotencyKey" = ${AUDIT_VERIFICATION_KEY} FOR UPDATE
+    `;
     const existing = await tx.backgroundJob.findUnique({
       where: { idempotencyKey: AUDIT_VERIFICATION_KEY },
     });
-    if (existing?.status === "RUNNING")
-      return { id: existing.id, status: existing.status };
-    // Repeated clicks reuse a pending pass, including requests from another operator.
-    if (
-      existing &&
-      ["PENDING", "RETRYABLE"].includes(existing.status) &&
-      existing.attemptCount < existing.maxAttempts &&
-      existing.runAt <= new Date()
-    )
-      return { id: existing.id, status: existing.status };
-    const data = {
-      type: "VERIFY_AUDIT_CHAIN" as const,
-      payloadJson: {},
-      status: "PENDING" as const,
-      runAt: new Date(),
-      attemptCount: 0,
-      maxAttempts: 5,
-      priority: 90,
-      lastError: null,
-      completedAt: null,
-      cancelledAt: null,
-      lockedAt: null,
-      lockedBy: null,
-      lockExpiresAt: null,
-      leaseToken: null,
-    };
-    return existing
-      ? tx.backgroundJob.update({
-          where: { id: existing.id },
-          data,
-          select: { id: true, status: true },
-        })
-      : tx.backgroundJob.create({
-          data: { ...data, idempotencyKey: AUDIT_VERIFICATION_KEY },
-          select: { id: true, status: true },
-        });
+    const job =
+      existing?.status === "RUNNING"
+        ? { id: existing.id, status: existing.status }
+        : existing &&
+            ["PENDING", "RETRYABLE"].includes(existing.status) &&
+            existing.attemptCount < existing.maxAttempts &&
+            existing.runAt <= new Date()
+          ? { id: existing.id, status: existing.status }
+          : await (async () => {
+              const data = {
+                type: "VERIFY_AUDIT_CHAIN" as const,
+                payloadJson: {},
+                status: "PENDING" as const,
+                runAt: new Date(),
+                attemptCount: 0,
+                maxAttempts: 5,
+                priority: 90,
+                lastError: null,
+                completedAt: null,
+                cancelledAt: null,
+                lockedAt: null,
+                lockedBy: null,
+                lockExpiresAt: null,
+                leaseToken: null,
+              };
+              return existing
+                ? tx.backgroundJob.update({
+                    where: { id: existing.id },
+                    data,
+                    select: { id: true, status: true },
+                  })
+                : tx.backgroundJob.create({
+                    data: { ...data, idempotencyKey: AUDIT_VERIFICATION_KEY },
+                    select: { id: true, status: true },
+                  });
+            })();
+    if (options.recordAudit) {
+      await recordAuditOrThrow(
+        {
+          actor,
+          action: "admin.audit_verification_requested",
+          resourceType: "background_job",
+          resourceId: job.id,
+        },
+        (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+      );
+    }
+    return job;
   });
 }

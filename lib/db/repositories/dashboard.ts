@@ -30,6 +30,16 @@ export async function getOwnedDashboard(
   requirePermission(actor, "request:read", { ownerUserId: actor.userId });
   return prisma.$transaction(
     async (tx) => {
+      const owner = await tx.user.findFirst({
+        where: {
+          id: actor.userId,
+          status: "ACTIVE",
+          deletionRequestedAt: null,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!owner) throw new NotFoundError("This account is not active.");
       if (
         profileId &&
         !(await tx.userProfile.findFirst({
@@ -50,36 +60,39 @@ export async function getOwnedDashboard(
         status: { in: [...WAITING_STATUSES] },
         deadlineAt: { gt: now },
       };
-      const [groups, brokers, upcomingCount, attention, upcoming, recent] =
-        await Promise.all([
-          tx.removalRequest.groupBy({ by: ["status"], where, _count: { _all: true } }),
-          tx.$queryRaw<{ count: number }[]>(Prisma.sql`
+      // Sequential inside an interactive transaction: Prisma's pg adapter shares
+      // one pg.Client per transaction, and concurrent client.query() is deprecated.
+      const groups = await tx.removalRequest.groupBy({
+        by: ["status"],
+        where,
+        _count: { _all: true },
+      });
+      const brokers = await tx.$queryRaw<{ count: number }[]>(Prisma.sql`
         SELECT COUNT(DISTINCT r."brokerId")::int AS count
         FROM "RemovalRequest" r
         JOIN "UserProfile" p ON p.id = r."profileId"
         WHERE r."userId" = ${actor.userId} AND r."deletedAt" IS NULL AND p."deletedAt" IS NULL
         ${profileId ? Prisma.sql`AND r."profileId" = ${profileId}` : Prisma.empty}
-      `),
-          tx.removalRequest.count({ where: waiting }),
-          tx.removalRequest.findMany({
-            where: { ...where, status: { in: [...NEEDS_USER_ACTION_STATUSES] } },
-            select: REQUEST_SUMMARY,
-            orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-            take: 5,
-          }),
-          tx.removalRequest.findMany({
-            where: waiting,
-            select: REQUEST_SUMMARY,
-            orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
-            take: 5,
-          }),
-          tx.removalRequest.findMany({
-            where,
-            select: REQUEST_SUMMARY,
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-            take: 8,
-          }),
-        ]);
+      `);
+      const upcomingCount = await tx.removalRequest.count({ where: waiting });
+      const attention = await tx.removalRequest.findMany({
+        where: { ...where, status: { in: [...NEEDS_USER_ACTION_STATUSES] } },
+        select: REQUEST_SUMMARY,
+        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+        take: 5,
+      });
+      const upcoming = await tx.removalRequest.findMany({
+        where: waiting,
+        select: REQUEST_SUMMARY,
+        orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
+        take: 5,
+      });
+      const recent = await tx.removalRequest.findMany({
+        where,
+        select: REQUEST_SUMMARY,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: 8,
+      });
       return {
         total: groups.reduce((total, group) => total + group._count._all, 0),
         byStatus: new Map<RequestStatus, number>(

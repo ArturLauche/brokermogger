@@ -211,6 +211,14 @@ export async function prepareRequestDrafts(
     });
 
     const delivery = selectRequestDelivery(broker);
+    const selectedContact = broker.contactMethods.find(
+      (method) =>
+        !method.deletedAt &&
+        method.isActive &&
+        method.type === delivery.destinationType &&
+        method.value.trim() === (delivery.destinationValue ?? "").trim()
+    );
+    const selectedContactVerified = Boolean(selectedContact?.isVerified);
     const rule = primaryRuleForType(resolved, input.requestType, delivery.channel);
     if (!rule)
       throw new AppError({
@@ -258,12 +266,12 @@ export async function prepareRequestDrafts(
       includesSensitiveIdentifiers: decryptedIdentifiers.some(
         (item) => item.sensitivity === "SENSITIVE"
       ),
-      hasVerifiedContactMethod: broker.contactMethods.some((method) => method.isVerified),
+      hasVerifiedContactMethod: selectedContactVerified,
       brokerPreviouslyRejected: rejectedBrokerIds.has(broker.id),
       hasCustomText: false,
       targetsRestrictedSource: broker.riskTier === "RESTRICTED",
       riskTier: broker.riskTier,
-      destinationUnverified: !broker.contactMethods.some((method) => method.isVerified),
+      destinationUnverified: !selectedContactVerified,
       unusualVolume,
     });
 

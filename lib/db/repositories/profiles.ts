@@ -30,7 +30,11 @@ import { entityIdSchema } from "@/lib/validation/ids";
 export async function listProfilesForActor(actor: ActorContext) {
   requirePermission(actor, "profile:read", { ownerUserId: actor.userId });
   return prisma.userProfile.findMany({
-    where: { ownerUserId: actor.userId, deletedAt: null },
+    where: {
+      ownerUserId: actor.userId,
+      deletedAt: null,
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
   });
 }

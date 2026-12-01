@@ -112,7 +112,7 @@ export const TEMPLATE_VARIABLES: readonly TemplateVariableDefinition[] = [
     required: true,
     description:
       "Bullet list of the identifiers the user approved for matching. One per line.",
-    maxLength: 1200,
+    maxLength: 8000,
     example: "- Full name: Alex Sample\n- Email address: alex.sample@example.org",
   },
   {

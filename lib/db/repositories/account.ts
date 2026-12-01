@@ -216,6 +216,9 @@ export async function anonymiseDeletedAccount(
         includedIdentifierIds: [],
         includedIdentifiers: [],
         currentSnapshotId: null,
+        approvedSnapshotId: null,
+        approvedEnvelopeHash: null,
+        approvalConsentRecordId: null,
         metadata: {},
         closureReason: null,
         externalReference: null,
@@ -285,13 +288,28 @@ export async function anonymiseDeletedAccount(
         email: `deleted-${userId}@anonymised.invalid`,
       },
     });
+    const userRequests = await tx.removalRequest.findMany({
+      where: { userId },
+      select: { id: true },
+    });
+    const requestIds = userRequests.map((r) => r.id);
     await tx.backgroundJob.updateMany({
       where: {
-        relatedUserId: userId,
+        OR: [
+          { relatedUserId: userId },
+          ...(requestIds.length ? [{ relatedRequestId: { in: requestIds } }] : []),
+        ],
         type: { not: "DELETE_ACCOUNT_DATA" },
         status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
       },
-      data: { status: "CANCELLED", cancelledAt: new Date() },
+      data: {
+        status: "CANCELLED",
+        cancelledAt: new Date(),
+        leaseToken: null,
+        lockedAt: null,
+        lockedBy: null,
+        lockExpiresAt: null,
+      },
     });
   });
 }

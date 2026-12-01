@@ -8,7 +8,12 @@ import { readFollowUpWork } from "@/lib/requests/followUpWork";
 /** Queue status for an owner's recovery controls; payloads and errors remain private. */
 export async function getRequestWork(actor: ActorContext, requestId: string) {
   const request = await prisma.removalRequest.findFirst({
-    where: { id: requestId, deletedAt: null },
+    where: {
+      id: requestId,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true, followUpCount: true, currentSnapshotId: true },
   });
   if (!request) throw new NotFoundError();

@@ -9,7 +9,9 @@ import { JobStatus, JobType, type Prisma } from "@prisma/client";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
 
 import { prisma } from "@/lib/db/client";
-import { AppError } from "@/lib/core/errors";
+import { AppError, NotFoundError } from "@/lib/core/errors";
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { appendAuditLogInTransaction } from "./audit";
 
 export async function countAdminOverview(actor: ActorContext) {
   requirePermission(actor, "admin:console:access");
@@ -171,7 +173,7 @@ export async function createBreakGlassGrant(actor: ActorContext, raw: unknown) {
         code: "NOT_FOUND",
         message: "This account is not available for emergency access.",
       });
-    return tx.adminAction.create({
+    const grant = await tx.adminAction.create({
       data: {
         adminUserId: actor.userId,
         type: "BREAK_GLASS_GRANT",
@@ -180,6 +182,16 @@ export async function createBreakGlassGrant(actor: ActorContext, raw: unknown) {
         grantExpiresAt: new Date(Date.now() + command.durationHours * 3_600_000),
       },
     });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.break_glass_granted",
+        resourceType: "user",
+        resourceId: command.targetUserId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+    return grant;
   });
 }
 
@@ -213,10 +225,27 @@ export async function revokeAdminAction(actor: ActorContext, id: string) {
   parseWithSchema(entityIdSchema, id);
   return prisma.$transaction(async (tx) => {
     await lockAuthorizedAccount(tx, actor, "admin:user:list");
-    return tx.adminAction.update({
-      where: { id },
+    const existing = await tx.adminAction.findFirst({
+      where: { id, type: "BREAK_GLASS_GRANT", revokedAt: null },
+    });
+    if (!existing)
+      throw new NotFoundError(
+        "This emergency access grant does not exist or is already revoked."
+      );
+    const updated = await tx.adminAction.update({
+      where: { id: existing.id },
       data: { revokedAt: new Date() },
     });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.break_glass_revoked",
+        resourceType: "user",
+        resourceId: existing.id,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+    return updated;
   });
 }
 
@@ -245,6 +274,15 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
         code: "CONFLICT",
         message: "Only failed or retryable jobs can be retried.",
       });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.job_retried",
+        resourceType: "background_job",
+        resourceId: jobId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
     return result;
   });
 }
@@ -272,6 +310,15 @@ export async function cancelJobRow(actor: ActorContext, jobId: string) {
         code: "CONFLICT",
         message: "This job is no longer eligible for cancellation.",
       });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.job_cancelled",
+        resourceType: "background_job",
+        resourceId: jobId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
     return result;
   });
 }

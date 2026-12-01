@@ -95,7 +95,11 @@ export async function listOwnedEvidence(
 
 export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) {
   const file = await prisma.evidenceFile.findFirst({
-    where: { id: evidenceId, deletedAt: null },
+    where: {
+      id: evidenceId,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
   });
   if (!file) {
     throw new NotFoundError("This file does not exist.");

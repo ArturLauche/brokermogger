@@ -20,29 +20,38 @@ const PROTECTED_TABLES = [
   "ConsentRecord",
 ];
 
+function targetSchema(): string {
+  const schema = new URL(TEST_DATABASE_URL).searchParams.get("schema") || "public";
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(schema)) {
+    throw new Error(`Refusing to reset database with invalid schema name: ${schema}`);
+  }
+  return schema;
+}
+
 /**
  * Truncates every application table. Append-only tables are protected by
  * database triggers, so the retention escape hatch is opened for the
  * truncating transaction only.
  */
 export async function resetDatabase(): Promise<void> {
+  const schema = targetSchema();
   const tables = await testPrisma.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables
-    WHERE schemaname = 'public' AND tablename NOT LIKE '_prisma%'
+    WHERE schemaname = ${schema} AND tablename NOT LIKE '_prisma%'
   `;
 
   if (tables.length === 0) {
     return;
   }
 
-  const quoted = tables.map((table) => `"public"."${table.tablename}"`).join(", ");
+  const quoted = tables.map((table) => `"${schema}"."${table.tablename}"`).join(", ");
 
-  await testPrisma.$transaction([
-    testPrisma.$executeRawUnsafe(
+  await testPrisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(
       `SELECT set_config('brokermogger.allow_append_only_delete', 'on', true)`
-    ),
-    testPrisma.$executeRawUnsafe(`TRUNCATE TABLE ${quoted} RESTART IDENTITY CASCADE`),
-  ]);
+    );
+    await tx.$executeRawUnsafe(`TRUNCATE TABLE ${quoted} RESTART IDENTITY CASCADE`);
+  });
 }
 
 export { PROTECTED_TABLES };

@@ -8,6 +8,7 @@ import {
   changeBrokerSending,
 } from "@/lib/db/repositories/adminBrokers";
 import type { ActorContext } from "@/lib/permissions/actor";
+import { requirePermission } from "@/lib/permissions/policy";
 import { brokerCommandSchema } from "./brokerCommands";
 import { parseWithSchema } from "@/lib/validation/form";
 
@@ -22,6 +23,7 @@ async function changed(
   return result;
 }
 export function saveBroker(actor: ActorContext, raw: unknown) {
+  requirePermission(actor, "admin:broker:manage");
   // Parse for the audit action; persistence independently validates its boundary.
   const command = parseWithSchema(brokerCommandSchema, raw);
   return changed(
@@ -36,8 +38,8 @@ export function saveContact(actor: ActorContext, raw: unknown) {
 export function saveCoverage(actor: ActorContext, raw: unknown) {
   return changed(actor, "admin.broker_updated", () => saveBrokerCoverage(actor, raw));
 }
-export function setBrokerSending(actor: ActorContext, raw: unknown) {
-  return changed(actor, "admin.broker_production_sending_changed", () =>
-    changeBrokerSending(actor, raw)
-  );
+export async function setBrokerSending(actor: ActorContext, raw: unknown) {
+  const result = await changeBrokerSending(actor, raw);
+  invalidateCatalogCache();
+  return result;
 }

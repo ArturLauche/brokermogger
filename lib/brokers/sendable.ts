@@ -10,6 +10,7 @@ import type {
   ContactMethodType,
   RequestChannel,
 } from "@prisma/client";
+import { publicUrlSchema } from "@/lib/validation/publicUrl";
 
 export const SENDABLE_VERIFICATION: readonly BrokerVerificationStatus[] = [
   "CONTACT_VERIFIED",
@@ -62,8 +63,10 @@ export function evaluateBrokerSendable(
   if (!broker.productionSendingEnabled) {
     reasons.push("Production sending is not enabled for this broker.");
   }
-  if (!broker.lastVerifiedAt) reasons.push("The broker has no last verified date.");
-  if (!broker.sourceUrl) reasons.push("The broker has no source URL.");
+  if (!broker.lastVerifiedAt || broker.lastVerifiedAt > new Date())
+    reasons.push("The broker has no valid last verified date.");
+  if (!broker.sourceUrl || !publicUrlSchema.safeParse(broker.sourceUrl).success)
+    reasons.push("The broker has no valid source URL.");
   if (!SENDABLE_VERIFICATION.includes(broker.verificationStatus)) {
     reasons.push(
       `Verification status is ${broker.verificationStatus}, which is below CONTACT_VERIFIED.`

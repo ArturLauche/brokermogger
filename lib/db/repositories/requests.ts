@@ -130,7 +130,12 @@ export async function getSnapshotForRequest(
   snapshotId: string
 ) {
   const request = await prisma.removalRequest.findFirst({
-    where: { id: removalRequestId, deletedAt: null },
+    where: {
+      id: removalRequestId,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true },
   });
   if (!request) throw new NotFoundError("This request does not exist.");

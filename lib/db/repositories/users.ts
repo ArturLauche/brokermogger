@@ -77,22 +77,23 @@ export async function initialiseNewAccount(input: {
 }): Promise<AccountSummary> {
   const email = input.email.trim().toLowerCase();
 
-  const [user] = await prisma.$transaction([
-    prisma.user.update({
+  const user = await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
       where: { id: input.userId },
       data: {
         ...encryptedAccountEmail(input.userId, email),
         ...(input.promoteToInstanceAdmin ? { role: "INSTANCE_ADMIN" as UserRole } : {}),
       },
       select: ACCOUNT_SELECT,
-    }),
-    prisma.userQuota.upsert({
+    });
+    await tx.userQuota.upsert({
       where: { userId: input.userId },
       create: { userId: input.userId },
       update: {},
       select: { id: true },
-    }),
-  ]);
+    });
+    return updated;
+  });
 
   return readAccountEmail(user);
 }

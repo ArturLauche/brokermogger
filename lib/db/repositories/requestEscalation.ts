@@ -110,68 +110,59 @@ export async function getEscalationSummary(actor: ActorContext, rawId: string) {
         code: "CONFLICT",
         message: "Prepare the escalation summary from the request first.",
       });
-    const [
-      rule,
-      originalStatus,
-      replies,
-      submissions,
-      snapshots,
-      files,
-      realEmails,
-      simulatedEmails,
-    ] = await Promise.all([
-      request.legalRuleVersionId
-        ? tx.legalRuleVersion.findUnique({
-            where: { id: request.legalRuleVersionId },
-            select: {
-              version: true,
-              sourceUrl: true,
-              sourceTitle: true,
-              escalationAuthority: true,
-              escalationPath: true,
-              escalationUrl: true,
-              confidence: true,
-              requiresLegalReview: true,
-              lastReviewedAt: true,
-            },
-          })
-        : null,
-      tx.removalRequestEvent.findFirst({
-        where: { removalRequestId: id, toStatus: "ESCALATION_RECOMMENDED" },
-        orderBy: { createdAt: "desc" },
-        select: { fromStatus: true },
-      }),
-      tx.brokerResponse.groupBy({
-        by: ["classification"],
-        where: { removalRequestId: id, deletedAt: null, confirmedAt: { not: null } },
-        _count: { _all: true },
-      }),
-      tx.manualSubmission.aggregate({
-        where: { removalRequestId: id },
-        _count: { _all: true },
-        _min: { submittedOn: true, receivedOn: true },
-        _max: { submittedOn: true },
-      }),
-      tx.requestSnapshot.count({ where: { removalRequestId: id, erasedAt: null } }),
-      tx.evidenceFile.count({
-        where: {
-          removalRequestId: id,
-          deletedAt: null,
-          storageState: "READY",
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-      }),
-      tx.outboundEmail.count({
-        where: { removalRequestId: id, dispatchState: "ACCEPTED", provider: "RESEND" },
-      }),
-      tx.outboundEmail.count({
-        where: {
-          removalRequestId: id,
-          dispatchState: "ACCEPTED",
-          provider: { in: ["MOCK", "SANDBOX"] },
-        },
-      }),
-    ]);
+    const rule = request.legalRuleVersionId
+      ? await tx.legalRuleVersion.findUnique({
+          where: { id: request.legalRuleVersionId },
+          select: {
+            version: true,
+            sourceUrl: true,
+            sourceTitle: true,
+            escalationAuthority: true,
+            escalationPath: true,
+            escalationUrl: true,
+            confidence: true,
+            requiresLegalReview: true,
+            lastReviewedAt: true,
+          },
+        })
+      : null;
+    const originalStatus = await tx.removalRequestEvent.findFirst({
+      where: { removalRequestId: id, toStatus: "ESCALATION_RECOMMENDED" },
+      orderBy: { createdAt: "desc" },
+      select: { fromStatus: true },
+    });
+    const replies = await tx.brokerResponse.groupBy({
+      by: ["classification"],
+      where: { removalRequestId: id, deletedAt: null, confirmedAt: { not: null } },
+      _count: { _all: true },
+    });
+    const submissions = await tx.manualSubmission.aggregate({
+      where: { removalRequestId: id },
+      _count: { _all: true },
+      _min: { submittedOn: true, receivedOn: true },
+      _max: { submittedOn: true },
+    });
+    const snapshots = await tx.requestSnapshot.count({
+      where: { removalRequestId: id, erasedAt: null },
+    });
+    const files = await tx.evidenceFile.count({
+      where: {
+        removalRequestId: id,
+        deletedAt: null,
+        storageState: "READY",
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+    });
+    const realEmails = await tx.outboundEmail.count({
+      where: { removalRequestId: id, dispatchState: "ACCEPTED", provider: "RESEND" },
+    });
+    const simulatedEmails = await tx.outboundEmail.count({
+      where: {
+        removalRequestId: id,
+        dispatchState: "ACCEPTED",
+        provider: { in: ["MOCK", "SANDBOX"] },
+      },
+    });
     return {
       requestId: id,
       reference: request.externalReference,

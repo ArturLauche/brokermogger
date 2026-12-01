@@ -184,16 +184,76 @@ export async function deleteConsentRecordsOlderThan(
   take: number
 ): Promise<number> {
   return withAppendOnlyDeletes(async (tx) => {
-    const rows = await tx.consentRecord.findMany({
+    // Group by profile and delete only a contiguous oldest prefix of
+    // unreferenced expired records under each profile lock so the per-profile
+    // consent hash chain stays contiguous and open requests retain their proof.
+    const candidateProfiles = await tx.consentRecord.findMany({
       where: { createdAt: { lt: cutoff } },
-      select: { id: true },
+      distinct: ["profileId"],
+      select: { profileId: true },
+      orderBy: { profileId: "asc" },
       take,
     });
-    if (rows.length === 0) return 0;
-    const result = await tx.consentRecord.deleteMany({
-      where: { id: { in: rows.map((row) => row.id) } },
-    });
-    return result.count;
+    if (candidateProfiles.length === 0) return 0;
+
+    let remaining = take;
+    let deletedTotal = 0;
+    for (const { profileId } of candidateProfiles) {
+      if (remaining <= 0) break;
+      await tx.$executeRaw`SELECT 1 FROM "UserProfile" WHERE id = ${profileId} FOR UPDATE`;
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_consent_${profileId}`}))
+      `;
+      const ordered = await tx.consentRecord.findMany({
+        where: { profileId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, createdAt: true },
+        take: remaining + 1,
+      });
+      if (ordered.length === 0) continue;
+      const candidateIds = ordered
+        .filter((row) => row.createdAt < cutoff)
+        .slice(0, remaining)
+        .map((row) => row.id);
+      if (candidateIds.length === 0) continue;
+
+      const activeRequestRefs = await tx.removalRequest.findMany({
+        where: {
+          deletedAt: null,
+          approvalConsentRecordId: { in: candidateIds },
+        },
+        select: { approvalConsentRecordId: true },
+      });
+      const activeEvidenceRefs = await tx.evidenceFile.findMany({
+        where: {
+          storageState: { not: "PURGED" },
+          identityConsentRecordId: { in: candidateIds },
+        },
+        select: { identityConsentRecordId: true },
+      });
+      const protectedIds = new Set<string>();
+      for (const r of activeRequestRefs) {
+        if (r.approvalConsentRecordId) protectedIds.add(r.approvalConsentRecordId);
+      }
+      for (const e of activeEvidenceRefs) {
+        if (e.identityConsentRecordId) protectedIds.add(e.identityConsentRecordId);
+      }
+
+      const prefixIds: string[] = [];
+      for (const row of ordered) {
+        if (prefixIds.length >= remaining) break;
+        if (row.createdAt >= cutoff || protectedIds.has(row.id)) break;
+        prefixIds.push(row.id);
+      }
+      if (prefixIds.length === 0) continue;
+
+      const result = await tx.consentRecord.deleteMany({
+        where: { id: { in: prefixIds } },
+      });
+      deletedTotal += result.count;
+      remaining -= result.count;
+    }
+    return deletedTotal;
   });
 }
 
@@ -208,9 +268,9 @@ export async function countConsentRecordsOlderThan(cutoff: Date): Promise<number
  */
 export async function deleteRequestHistoryForRetention(
   requestIds: readonly string[]
-): Promise<{ snapshots: number; events: number; responses: number }> {
+): Promise<{ snapshots: number; events: number; responses: number; requests: number }> {
   if (requestIds.length === 0) {
-    return { snapshots: 0, events: 0, responses: 0 };
+    return { snapshots: 0, events: 0, responses: 0, requests: 0 };
   }
   const ids = [...requestIds];
   return withAppendOnlyDeletes(async (tx) => {
@@ -223,10 +283,21 @@ export async function deleteRequestHistoryForRetention(
     const responses = await tx.brokerResponse.deleteMany({
       where: { removalRequestId: { in: ids } },
     });
+    const requests = await tx.removalRequest.updateMany({
+      where: { id: { in: ids }, deletedAt: null },
+      data: {
+        deletedAt: new Date(),
+        currentSnapshotId: null,
+        approvedSnapshotId: null,
+        approvedEnvelopeHash: null,
+        approvalConsentRecordId: null,
+      },
+    });
     return {
       snapshots: snapshots.count,
       events: events.count,
       responses: responses.count,
+      requests: requests.count,
     };
   });
 }

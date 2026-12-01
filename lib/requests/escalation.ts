@@ -40,7 +40,7 @@ export function escalationSummaryText(
     `Recorded manual receipt date: ${date(summary.recordedReceipt)}`,
     `Emails accepted by a real provider: ${summary.realAcceptedEmails} (acceptance does not prove receipt)`,
     `Simulated or sandbox emails: ${summary.simulatedEmails} (these did not contact the broker)`,
-    `Recorded response date: ${date(summary.deadlineAt)} (may be an estimate; verify the applicable rule and receipt date)`,
+    `Recorded response date: ${summary.deadlineOn ?? date(summary.deadlineAt)} (may be an estimate; verify the applicable rule and receipt date)`,
     "",
     `Legal basis recorded on the request: ${summary.legalBasis}`,
     `Source: ${summary.rule?.sourceTitle ?? "Not recorded"} ${summary.rule?.sourceUrl ?? ""}`,

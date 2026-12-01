@@ -96,6 +96,9 @@ export async function queueFollowUpInTx(
 ) {
   const followUpNumber = request.followUpCount + 1;
   const idempotencyKey = `follow-up:${request.id}:${followUpNumber}`;
+  await tx.$executeRaw`
+    SELECT 1 FROM "BackgroundJob" WHERE "idempotencyKey" = ${idempotencyKey} FOR UPDATE
+  `;
   const previous = await tx.backgroundJob.findUnique({ where: { idempotencyKey } });
   if (
     previous &&
@@ -392,12 +395,73 @@ export async function commitFollowUpDraft(
       ...delivery,
       legalRuleVersionId: input.snapshot.legalRuleVersionId,
     });
+    const selectedContact = request.broker.contactMethods.find(
+      (method) =>
+        !method.deletedAt &&
+        method.isActive &&
+        method.type === delivery.destinationType &&
+        method.value.trim() === (delivery.destinationValue ?? "").trim()
+    );
+    const selectedContactVerified = selectedContact
+      ? contactVerificationComplete(selectedContact) || selectedContact.isVerified
+      : false;
+    const ruleVersion = input.snapshot.legalRuleVersionId
+      ? await tx.legalRuleVersion.findUnique({
+          where: { id: input.snapshot.legalRuleVersionId },
+          select: {
+            confidence: true,
+            requiresLegalReview: true,
+            verificationRequirements: true,
+          },
+        })
+      : null;
+    const coverage = request.broker.jurisdictionCoverage.find(
+      (row) => row.jurisdictionId === request.jurisdictionId
+    );
+    const verification = (ruleVersion?.verificationRequirements ?? {}) as {
+      governmentIdExpected?: boolean;
+    };
+    const brokerRequiresId =
+      Boolean(verification.governmentIdExpected) ||
+      Boolean(
+        (request.broker.verificationRequirements as { identityDocument?: boolean } | null)
+          ?.identityDocument
+      );
+    const review = evaluateManualReview({
+      brokerManualReviewRequired: request.broker.manualReviewRequired,
+      coverageUnconfirmed: !confirmedRequestCoverage(coverage, request.requestType),
+      confidence: ruleVersion?.confidence ?? "LOW",
+      requiresLegalReview: ruleVersion?.requiresLegalReview ?? true,
+      brokerRequiresId,
+      profileIsOtherPerson: request.profile.kind !== "SELF",
+      consentStatus: request.profile.consentStatus,
+      includesSensitiveIdentifiers: false,
+      hasVerifiedContactMethod: selectedContactVerified,
+      brokerPreviouslyRejected: false,
+      hasCustomText: false,
+      targetsRestrictedSource: request.broker.riskTier === "RESTRICTED",
+      riskTier: request.broker.riskTier,
+      destinationUnverified: !selectedContactVerified,
+      unusualVolume: false,
+    });
+    const previouslyResolved = new Set(
+      request.manualReviewResolvedAt ? request.manualReviewReasons : []
+    );
+    const needsManualReview =
+      review.required &&
+      (!request.manualReviewResolvedAt ||
+        review.reasons.some((reason) => !previouslyResolved.has(reason)));
     await tx.removalRequest.update({
       where: { id: request.id },
       data: {
         ...delivery,
         ...legal,
         legalRuleVersionId: input.snapshot.legalRuleVersionId,
+        manualReviewRequired: review.required,
+        manualReviewReasons: review.reasons,
+        ...(needsManualReview
+          ? { manualReviewResolvedAt: null, manualReviewResolvedBy: null }
+          : {}),
       },
     });
     const snapshot = await insertSnapshot(
@@ -421,11 +485,12 @@ export async function commitFollowUpDraft(
     await applyRequestStatusInTx(tx, {
       requestId: request.id,
       from: "FOLLOW_UP_SCHEDULED",
-      to: "AWAITING_USER_APPROVAL",
+      to: needsManualReview ? "MANUAL_REVIEW_REQUIRED" : "AWAITING_USER_APPROVAL",
       actor: actor.isSystem ? "SYSTEM" : "USER",
       actorUserId: actor.isSystem ? null : actor.userId,
-      message:
-        "The follow-up draft is ready for review. Nothing will be sent without fresh approval.",
+      message: needsManualReview
+        ? "The follow-up draft needs manual review before approval. Nothing will be sent without fresh approval."
+        : "The follow-up draft is ready for review. Nothing will be sent without fresh approval.",
     });
     await createNotificationInTx(tx, {
       userId: request.userId,
@@ -447,3 +512,6 @@ export async function commitFollowUpDraft(
     return { created: true };
   });
 }
+import { evaluateManualReview } from "@/lib/requests/manualReview";
+import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
+import { contactVerificationComplete } from "@/lib/brokers/readiness";

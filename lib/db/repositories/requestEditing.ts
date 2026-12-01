@@ -19,19 +19,17 @@ async function assertCurrentMessageNotSubmitted(
   request: { id: string; currentSnapshotId: string | null }
 ) {
   if (!request.currentSnapshotId) return;
-  const [manual, accepted] = await Promise.all([
-    tx.manualSubmission.count({
-      where: { removalRequestId: request.id, snapshotId: request.currentSnapshotId },
-    }),
-    tx.outboundEmail.count({
-      where: {
-        removalRequestId: request.id,
-        snapshotId: request.currentSnapshotId,
-        dispatchState: "ACCEPTED",
-        status: { not: "BOUNCED" },
-      },
-    }),
-  ]);
+  const manual = await tx.manualSubmission.count({
+    where: { removalRequestId: request.id, snapshotId: request.currentSnapshotId },
+  });
+  const accepted = await tx.outboundEmail.count({
+    where: {
+      removalRequestId: request.id,
+      snapshotId: request.currentSnapshotId,
+      dispatchState: "ACCEPTED",
+      status: { not: "BOUNCED" },
+    },
+  });
   if (manual || accepted)
     throw new AppError({
       code: "CONFLICT",

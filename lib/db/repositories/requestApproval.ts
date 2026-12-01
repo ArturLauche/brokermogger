@@ -86,6 +86,19 @@ export async function commitRequestApproval(actor: ActorContext, input: Approval
           message:
             "This draft has no destination. Update the broker contact and regenerate the draft.",
         });
+      const matchingActiveContact = request.broker.contactMethods.find(
+        (method) =>
+          !method.deletedAt &&
+          method.isActive &&
+          method.type === request.destinationType &&
+          method.value.trim() === envelope.destination?.trim()
+      );
+      if (!matchingActiveContact)
+        throw new AppError({
+          code: "BROKER_NOT_SENDABLE",
+          message:
+            "The broker destination for this draft is no longer active. Regenerate the draft to use a current broker contact.",
+        });
       if (request.status === "MANUAL_REVIEW_REQUIRED") {
         await applyRequestStatusInTx(tx, {
           requestId: request.id,

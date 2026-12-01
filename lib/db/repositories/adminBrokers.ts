@@ -11,6 +11,8 @@ import { evaluateBrokerActivation } from "@/lib/brokers/readiness";
 import { BROKER_REVIEW_INTERVAL_DAYS, reviewCutoff } from "@/lib/catalogue/reviewAge";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
 import { AppError, NotFoundError } from "@/lib/core/errors";
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { appendAuditLogInTransaction } from "./audit";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
 import type { ActorContext } from "@/lib/permissions/actor";
@@ -300,21 +302,19 @@ export async function changeBrokerSending(actor: ActorContext, raw: unknown) {
   return prisma.$transaction(async (tx) => {
     const broker = await lockBroker(tx, actor, command);
     if (command.enabled) {
-      const [contactMethods, jurisdictionCoverage] = await Promise.all([
-        tx.brokerContactMethod.findMany({
-          where: { brokerId: broker.id, isActive: true, deletedAt: null },
-        }),
-        tx.brokerJurisdictionCoverage.findMany({
-          where: {
-            brokerId: broker.id,
-            isActive: true,
-            supportedRequestTypes: { isEmpty: false },
-            coverageType: { in: ["STATUTORY", "VOLUNTARY_OPT_OUT"] },
-            jurisdiction: { isActive: true },
-          },
-          include: { jurisdiction: { select: { isActive: true } } },
-        }),
-      ]);
+      const contactMethods = await tx.brokerContactMethod.findMany({
+        where: { brokerId: broker.id, isActive: true, deletedAt: null },
+      });
+      const jurisdictionCoverage = await tx.brokerJurisdictionCoverage.findMany({
+        where: {
+          brokerId: broker.id,
+          isActive: true,
+          supportedRequestTypes: { isEmpty: false },
+          coverageType: { in: ["STATUTORY", "VOLUNTARY_OPT_OUT"] },
+          jurisdiction: { isActive: true },
+        },
+        include: { jurisdiction: { select: { isActive: true } } },
+      });
       const decision = evaluateBrokerActivation({
         ...broker,
         contactMethods,
@@ -326,7 +326,7 @@ export async function changeBrokerSending(actor: ActorContext, raw: unknown) {
           message: decision.reasons.join(" "),
         });
     }
-    return tx.broker.update({
+    const updated = await tx.broker.update({
       where: { id: broker.id },
       data: {
         productionSendingEnabled: command.enabled,
@@ -335,6 +335,16 @@ export async function changeBrokerSending(actor: ActorContext, raw: unknown) {
       },
       select: { id: true, updatedAt: true },
     });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.broker_production_sending_changed",
+        resourceType: "broker",
+        resourceId: updated.id,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+    return updated;
   });
 }
 
