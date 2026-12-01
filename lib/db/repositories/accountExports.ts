@@ -131,6 +131,9 @@ export async function getExportForDownload(actor: ActorContext, rawId: unknown) 
     throw new NotFoundError(
       "This export is not ready, has expired or is no longer available."
     );
+  if (data.mode === "SENSITIVE") {
+    requirePermission(actor, "account:exportSensitive", { ownerUserId: actor.userId });
+  }
   return data;
 }
 

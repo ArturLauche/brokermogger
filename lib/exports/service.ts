@@ -60,7 +60,9 @@ export async function deleteAccountExport(actor: ActorContext, id: string) {
 }
 export async function downloadAccountExport(actor: ActorContext, id: string) {
   const data = await getExportForDownload(actor, id);
-  const { body } = await downloadEvidence(actor, data.evidenceFileId!);
+  const { body } = await downloadEvidence(actor, data.evidenceFileId!, {
+    allowAccountExport: true,
+  });
   await recordAudit({
     actor,
     action: "account.export_downloaded",

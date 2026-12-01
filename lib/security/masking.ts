@@ -45,9 +45,16 @@ export function maskPostalAddress(value: string): string {
   if (cleaned.length <= 6) {
     return "*".repeat(cleaned.length);
   }
-  const parts = cleaned.split(",");
-  const last = parts[parts.length - 1]?.trim() ?? "";
-  return `${"*".repeat(6)}${last ? `, ${last}` : ""}`;
+  const parts = cleaned
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length <= 1) {
+    return "*".repeat(6);
+  }
+  const last = parts[parts.length - 1] ?? "";
+  const safeSuffix = last.length <= 16 ? last.replace(/\d/g, "*") : "";
+  return safeSuffix ? `${"*".repeat(6)}, ${safeSuffix}` : "*".repeat(6);
 }
 
 export function maskGeneric(value: string): string {

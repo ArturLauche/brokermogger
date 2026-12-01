@@ -23,7 +23,24 @@ import { anonymousAuditActor, recordAudit } from "@/lib/audit/service";
 import { readRequestContext } from "@/lib/auth/requestContext";
 import { env } from "@/lib/config/env";
 import { isPlaceholderSecurityContact } from "@/lib/config/site";
+import { createLogger } from "@/lib/observability/logger";
 import { consumePolicy, loginErrorPerIp } from "@/lib/rateLimit";
+
+const log = createLogger("auth.login_error");
+const LOGIN_ERROR_AUDIT_WINDOW_MS = 60_000;
+const MAX_LOGIN_ERROR_AUDIT_KEYS = 1_000;
+const recentLoginErrorAudits = new Map<string, number>();
+
+function shouldAuditLoginErrorLimit(key: string, now = Date.now()): boolean {
+  const last = recentLoginErrorAudits.get(key);
+  if (last !== undefined && now - last < LOGIN_ERROR_AUDIT_WINDOW_MS) return false;
+  if (recentLoginErrorAudits.size >= MAX_LOGIN_ERROR_AUDIT_KEYS) {
+    const oldest = recentLoginErrorAudits.keys().next().value;
+    if (oldest !== undefined) recentLoginErrorAudits.delete(oldest);
+  }
+  recentLoginErrorAudits.set(key, now);
+  return true;
+}
 
 export const metadata: Metadata = {
   title: "Sign in did not work",
@@ -95,21 +112,28 @@ async function countFailedAttempt(code: string | undefined): Promise<boolean> {
     return false;
   }
 
-  await recordAudit({
-    actor: anonymousAuditActor(context.requestId, {
-      ipHash: context.ipHash,
-      userAgentHash: context.userAgentHash,
-    }),
-    action: "system.rate_limit_hit",
-    resourceType: "instance",
-    outcome: "DENIED",
-    reason: "Too many failed sign in attempts from one network.",
-    metadata: {
-      policy: loginErrorPerIp.name,
-      authErrorCode: code ?? "unknown",
-      retryAfterSeconds: decision.retryAfterSeconds,
-    },
-  });
+  const subject = context.ipHash ?? "unknown-network";
+  log.warn(
+    { policy: loginErrorPerIp.name, authErrorCode: code ?? "unknown" },
+    "Login error page rate limit exceeded"
+  );
+  if (shouldAuditLoginErrorLimit(subject)) {
+    await recordAudit({
+      actor: anonymousAuditActor(context.requestId, {
+        ipHash: context.ipHash,
+        userAgentHash: context.userAgentHash,
+      }),
+      action: "system.rate_limit_hit",
+      resourceType: "instance",
+      outcome: "DENIED",
+      reason: "Too many failed sign in attempts from one network.",
+      metadata: {
+        policy: loginErrorPerIp.name,
+        authErrorCode: code ?? "unknown",
+        retryAfterSeconds: decision.retryAfterSeconds,
+      },
+    });
+  }
 
   return true;
 }

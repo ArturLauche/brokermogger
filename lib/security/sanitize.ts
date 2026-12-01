@@ -11,10 +11,12 @@ import { AppError } from "@/lib/core/errors";
 
 /** Control characters except tab and newline. */
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-/** Bidi overrides, zero width characters, byte order mark. */
+/** Bidi overrides, zero width characters, soft hyphens, tag chars, byte order mark. */
 const INVISIBLE_CHARACTERS =
-  /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
-const NEWLINES = /[\r\n]/;
+  /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const NEWLINES = /[\r\n\u2028\u2029]/;
+/** RFC 2047 MIME encoded-word syntax can smuggle control chars or headers past filters. */
+const RFC2047_ENCODED_WORD = /=\?[^?\s]+\?[bBqQ]\?[^?\s]*\?=/;
 
 const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
@@ -32,11 +34,12 @@ const SUSPICIOUS_PATTERNS: { pattern: RegExp; label: string }[] = [
     pattern: /^\s*(bcc|cc|to|from|reply-to|content-type|mime-version)\s*:/im,
     label: "email_header",
   },
-  { pattern: /<\s*script/i, label: "script_tag" },
-  { pattern: /javascript\s*:/i, label: "javascript_url" },
+  { pattern: RFC2047_ENCODED_WORD, label: "encoded_header" },
+  { pattern: /<\s*(?:script|svg|object|embed|style|form)\b/i, label: "script_tag" },
+  { pattern: /(?:java|vb)script\s*:/i, label: "javascript_url" },
   { pattern: /data\s*:\s*text\/html/i, label: "data_url" },
-  { pattern: /<\s*iframe/i, label: "iframe_tag" },
-  { pattern: /\bon(?:error|load|click|mouseover)\s*=/i, label: "inline_event_handler" },
+  { pattern: /<\s*iframe\b/i, label: "iframe_tag" },
+  { pattern: /\bon[a-z]{2,24}\s*=/i, label: "inline_event_handler" },
 ];
 
 export function stripInvisible(value: string): string {
@@ -73,7 +76,9 @@ export function sanitiseText(value: string, options: SanitiseOptions = {}): stri
   const fieldName = options.fieldName ?? "value";
 
   let cleaned = stripInvisible(stripControlCharacters(value));
-  cleaned = multiline ? cleaned.replace(/\r\n?/g, "\n") : cleaned.replace(/[\r\n]/g, " ");
+  cleaned = multiline
+    ? cleaned.replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    : cleaned.replace(/[\r\n\u2028\u2029]/g, " ");
   cleaned = normaliseWhitespace(cleaned);
 
   if (cleaned.length === 0) {
@@ -97,9 +102,12 @@ export function sanitiseText(value: string, options: SanitiseOptions = {}): stri
 
 /** Returns the labels of all suspicious patterns found in a value. */
 export function detectSuspiciousContent(value: string): string[] {
-  return SUSPICIOUS_PATTERNS.filter(({ pattern }) => pattern.test(value)).map(
-    ({ label }) => label
-  );
+  // Check both raw and stripped forms so zero-width or control characters
+  // inserted inside forbidden tokens cannot evade detection.
+  const stripped = stripInvisible(stripControlCharacters(value));
+  return SUSPICIOUS_PATTERNS.filter(
+    ({ pattern }) => pattern.test(value) || pattern.test(stripped)
+  ).map(({ label }) => label);
 }
 
 /**
@@ -116,6 +124,13 @@ export function sanitiseHeaderValue(
       code: "UNSAFE_INPUT",
       message: `The field "${fieldName}" must not contain line breaks.`,
       details: { fieldName, reason: "newline_in_header" },
+    });
+  }
+  if (RFC2047_ENCODED_WORD.test(stripInvisible(stripControlCharacters(value)))) {
+    throw new AppError({
+      code: "UNSAFE_INPUT",
+      message: `The field "${fieldName}" contains unsupported encoded header syntax.`,
+      details: { fieldName, reason: "encoded_header" },
     });
   }
 
@@ -206,6 +221,13 @@ export function assertSafeHttpUrl(value: string, fieldName: string): string {
     throw new AppError({
       code: "UNSAFE_INPUT",
       message: `"${fieldName}" is not a valid URL.`,
+      details: { fieldName },
+    });
+  }
+  if (parsed.username || parsed.password) {
+    throw new AppError({
+      code: "UNSAFE_INPUT",
+      message: `"${fieldName}" must not contain embedded credentials.`,
       details: { fieldName },
     });
   }

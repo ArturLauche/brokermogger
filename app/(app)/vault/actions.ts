@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 
-import { exportAccountData, requestAccountDeletion } from "@/lib/account/service";
+import { requestAccountDeletion } from "@/lib/account/service";
 import { requireActor } from "@/lib/auth";
 import {
   addIdentifier,
@@ -95,5 +95,3 @@ export async function deleteAccountFromVaultAction(): Promise<void> {
 export async function downloadVaultExport(): Promise<void> {
   redirect("/settings/privacy");
 }
-
-export { exportAccountData };

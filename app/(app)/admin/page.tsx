@@ -27,7 +27,13 @@ export default async function AdminHomePage() {
         title="Admin"
         description="Instance operations. Sensitive user data needs a break-glass grant."
       />
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4">
+      <dl
+        className={
+          isAdmin
+            ? "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4"
+            : "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border"
+        }
+      >
         {[
           { label: "Unverified brokers", value: counts.unverifiedBrokers, warn: false },
           {
@@ -35,12 +41,24 @@ export default async function AdminHomePage() {
             value: counts.unpublishedRuleDrafts,
             warn: false,
           },
-          { label: "Failed jobs", value: counts.failedJobs, warn: counts.failedJobs > 0 },
-          {
-            label: "Pending manual reviews",
-            value: counts.pendingManualReviews,
-            warn: counts.pendingManualReviews > 0,
-          },
+          ...(counts.failedJobs !== null
+            ? [
+                {
+                  label: "Failed jobs",
+                  value: counts.failedJobs,
+                  warn: counts.failedJobs > 0,
+                },
+              ]
+            : []),
+          ...(counts.pendingManualReviews !== null
+            ? [
+                {
+                  label: "Pending manual reviews",
+                  value: counts.pendingManualReviews,
+                  warn: counts.pendingManualReviews > 0,
+                },
+              ]
+            : []),
         ].map((metric) => (
           <div key={metric.label} className="min-w-0 space-y-1.5 bg-card p-4">
             <dt className="text-xs font-medium text-muted-foreground">{metric.label}</dt>

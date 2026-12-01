@@ -116,9 +116,13 @@ export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) 
 
 export async function getOwnedEvidenceForDownload(
   actor: ActorContext,
-  evidenceId: string
+  evidenceId: string,
+  options: { allowAccountExport?: boolean } = {}
 ) {
   const file = await getOwnedEvidence(actor, evidenceId);
+  if (file.kind === "ACCOUNT_EXPORT" && !options.allowAccountExport) {
+    throw new NotFoundError("This file does not exist.");
+  }
   requirePermission(actor, "evidence:download", { ownerUserId: file.userId });
   if (
     file.storageState !== "READY" ||
@@ -150,6 +154,9 @@ export async function scheduleOwnedEvidencePurge(actor: ActorContext, id: string
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
     const file = await tx.evidenceFile.findUniqueOrThrow({ where: { id } });
+    if (file.deletedAt !== null || file.storageState === "PURGED") {
+      return file;
+    }
     if (file.kind !== "ACCOUNT_EXPORT")
       await invalidateAccountExportsInTx(tx, file.userId);
     return tx.evidenceFile.update({

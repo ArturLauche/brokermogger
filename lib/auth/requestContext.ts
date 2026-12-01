@@ -35,6 +35,19 @@ export interface HashedRequestContext {
  * The operator must prevent direct ingress and overwrite this header at the
  * trusted proxy; AUTH_TRUST_HOST does not establish that IP trust boundary.
  */
+function expandIpv6Groups(canonical: string): string[] | null {
+  const [leftRaw, rightRaw, extra] = canonical.split("::");
+  if (extra !== undefined) return null;
+  const left = leftRaw ? leftRaw.split(":") : [];
+  const right = rightRaw ? rightRaw.split(":") : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+  if (rightRaw === undefined && missing !== 0) return null;
+  return [...left, ...Array<string>(missing).fill("0"), ...right].map((g) =>
+    g.padStart(4, "0")
+  );
+}
+
 export function clientIpFromHeaders(
   headerList: Headers,
   trustedHeader = env.TRUSTED_PROXY_IP_HEADER
@@ -45,7 +58,19 @@ export function clientIpFromHeaders(
   if (isIP(value) === 4) return value;
   try {
     // URL parsing canonicalises equivalent IPv6 spellings before hashing.
-    return new URL(`http://[${value}]/`).hostname.slice(1, -1);
+    const canonical = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+    // Normalise IPv4-mapped IPv6 addresses (::ffff:a.b.c.d -> a.b.c.d) so both
+    // share one rate-limit bucket.
+    const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(canonical);
+    if (mapped) {
+      const hi = Number.parseInt(mapped[1]!, 16);
+      const lo = Number.parseInt(mapped[2]!, 16);
+      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+    // Bucket IPv6 callers by /64 prefix to prevent lower-64-bit address rotation.
+    const groups = expandIpv6Groups(canonical);
+    if (!groups) return canonical;
+    return `${groups.slice(0, 4).join(":")}::/64`;
   } catch {
     return null;
   }

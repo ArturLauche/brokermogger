@@ -36,16 +36,16 @@ export async function updateAccountAction(
 
 export async function revokeSessionAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
-  await revokeSession(
-    actor,
-    parseWithSchema(entityIdSchema, formString(formData, "sessionId"))
-  );
-  await recordAudit({
-    actor,
-    action: "auth.session.revoked",
-    resourceType: "session",
-    resourceId: actor.sessionId,
-  });
+  const sessionId = parseWithSchema(entityIdSchema, formString(formData, "sessionId"));
+  const result = await revokeSession(actor, sessionId);
+  if (result.count > 0) {
+    await recordAudit({
+      actor,
+      action: "auth.session.revoked",
+      resourceType: "session",
+      resourceId: sessionId,
+    });
+  }
   redirect("/settings/account");
 }
 

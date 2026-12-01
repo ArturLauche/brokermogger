@@ -49,6 +49,10 @@ export async function uploadEvidence(
   requirePermission(actor, "evidence:upload", { ownerUserId: actor.userId });
   parseWithSchema(evidenceUploadKindSchema, input.kind);
   validateEvidenceFile(input.body, input.contentType);
+  const filename = sanitiseText(input.filename, {
+    fieldName: "filename",
+    maxLength: 180,
+  });
   let identityConsentRecordId: string | null = null;
   let profileId: string | null = null;
   if (input.requestId) {
@@ -85,10 +89,6 @@ export async function uploadEvidence(
     );
   }
 
-  const filename = sanitiseText(input.filename, {
-    fieldName: "filename",
-    maxLength: 180,
-  });
   const temporaryIdDays = await getSetting("retentionTemporaryIdFileDays");
   const expiresAt =
     input.kind === "IDENTITY_DOCUMENT"
@@ -117,8 +117,12 @@ export async function uploadEvidence(
   return file;
 }
 
-export async function downloadEvidence(actor: ActorContext, evidenceId: string) {
-  const file = await getOwnedEvidenceForDownload(actor, evidenceId);
+export async function downloadEvidence(
+  actor: ActorContext,
+  evidenceId: string,
+  options: { allowAccountExport?: boolean } = {}
+) {
+  const file = await getOwnedEvidenceForDownload(actor, evidenceId, options);
   const stored = await getStorage(file.storageBackend).get(file.storageKey);
   const body =
     file.encryption === "APPLICATION_AES_GCM" ||

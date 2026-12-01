@@ -143,6 +143,15 @@ export function parseDatabaseConnectionSettings(
       "DATABASE_URL options must not set search_path. Schema selection is controlled by the schema parameter so generated SQL and raw SQL cannot diverge."
     );
 
+  const VALID_SSLMODES = new Set([
+    "disable",
+    "allow",
+    "prefer",
+    "require",
+    "verify-ca",
+    "verify-full",
+  ]);
+
   if (options.requireExplicitSsl) {
     const sslmode = url.searchParams.get("sslmode");
     const isLoopback = LOOPBACK_HOSTS.has(hostnameOf(url));
@@ -151,6 +160,10 @@ export function parseDatabaseConnectionSettings(
       throw new ConfigurationError(
         "DATABASE_URL must set an explicit sslmode for a non-loopback host in production. " +
           "Use sslmode=verify-full with sslrootcert where possible, or sslmode=disable only for a trusted private network such as Docker Compose."
+      );
+    if (sslmode && !VALID_SSLMODES.has(sslmode))
+      throw new ConfigurationError(
+        `DATABASE_URL sslmode "${sslmode}" is not a valid PostgreSQL SSL mode.`
       );
   }
 

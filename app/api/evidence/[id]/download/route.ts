@@ -4,9 +4,12 @@ import { requireActor } from "@/lib/auth";
 import { downloadEvidence } from "@/lib/evidence/service";
 import { isAppError } from "@/lib/core/errors";
 import { attachmentDisposition } from "@/lib/evidence/files";
+import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 
 export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export async function GET(
   _request: NextRequest,
@@ -15,12 +18,15 @@ export async function GET(
   try {
     const actor = await requireActor();
     const { id } = await context.params;
-    const { file, body } = await downloadEvidence(actor, entityIdSchema.parse(id));
+    const { file, body } = await downloadEvidence(
+      actor,
+      parseWithSchema(entityIdSchema, id)
+    );
     return new Response(Uint8Array.from(body), {
       headers: {
         "Content-Type": file.contentType,
         "Content-Disposition": attachmentDisposition(file.filenameMasked ?? "evidence"),
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -28,9 +34,12 @@ export async function GET(
     if (isAppError(error)) {
       return Response.json(
         { error: error.code, message: error.message },
-        { status: error.status }
+        { status: error.status, headers: NO_STORE_HEADERS }
       );
     }
-    return Response.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return Response.json(
+      { error: "INTERNAL_ERROR" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

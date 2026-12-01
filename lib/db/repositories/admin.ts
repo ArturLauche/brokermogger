@@ -2,7 +2,7 @@ import { lockAuthorizedAccount } from "./access";
 /** Authorized catalogue and operations reads. Private job payloads are never listed. */
 import { z } from "zod";
 import type { ActorContext } from "@/lib/permissions/actor";
-import { requirePermission } from "@/lib/permissions/policy";
+import { can, requirePermission } from "@/lib/permissions/policy";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { parseWithSchema } from "@/lib/validation/form";
 import { JobStatus, JobType, type Prisma } from "@prisma/client";
@@ -13,6 +13,8 @@ import { AppError } from "@/lib/core/errors";
 
 export async function countAdminOverview(actor: ActorContext) {
   requirePermission(actor, "admin:console:access");
+  const canReadJobs = can(actor, "admin:job:read").allowed;
+  const canReadManualReviews = can(actor, "admin:manualReview:read").allowed;
   const [unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews] =
     await Promise.all([
       prisma.broker.count({
@@ -22,10 +24,14 @@ export async function countAdminOverview(actor: ActorContext) {
         },
       }),
       prisma.legalRuleVersion.count({ where: { status: "DRAFT" } }),
-      prisma.backgroundJob.count({ where: { status: "FAILED" } }),
-      prisma.removalRequest.count({
-        where: { status: "MANUAL_REVIEW_REQUIRED", deletedAt: null },
-      }),
+      canReadJobs
+        ? prisma.backgroundJob.count({ where: { status: "FAILED" } })
+        : Promise.resolve(null),
+      canReadManualReviews
+        ? prisma.removalRequest.count({
+            where: { status: "MANUAL_REVIEW_REQUIRED", deletedAt: null },
+          })
+        : Promise.resolve(null),
     ]);
 
   return { unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews };
