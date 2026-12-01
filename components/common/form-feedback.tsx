@@ -9,7 +9,11 @@ export function FormFeedback<T extends Record<string, string>>({
   return (
     <p
       role={state.status === "error" ? "alert" : "status"}
-      className={state.status === "error" ? "text-sm text-destructive" : "text-sm"}
+      className={
+        state.status === "error"
+          ? "rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm text-destructive"
+          : "rounded-md border border-success/30 bg-success/8 px-3 py-2 text-sm text-foreground"
+      }
     >
       {state.message}
     </p>

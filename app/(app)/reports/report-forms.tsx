@@ -26,7 +26,11 @@ export function ReportForm({
     initialActionState(initial)
   );
   return (
-    <form action={action} className="max-w-2xl space-y-5" aria-busy={pending}>
+    <form
+      action={action}
+      className="max-w-2xl space-y-5 rounded-lg border border-border bg-card p-5"
+      aria-busy={pending}
+    >
       <FormFeedback state={state} />
       <input type="hidden" name="submissionKey" value={state.values.submissionKey} />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -58,7 +62,7 @@ export function ReportForm({
           <select
             id="report-profile"
             name="profileId"
-            className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
             defaultValue={state.values.profileId}
             aria-invalid={Boolean(state.fieldErrors.profileId)}
             aria-describedby="profileId-error report-profile-help"
@@ -77,7 +81,7 @@ export function ReportForm({
           <select
             id="report-format"
             name="format"
-            className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
             defaultValue={state.values.format}
             aria-invalid={Boolean(state.fieldErrors.format)}
             aria-describedby="format-error"

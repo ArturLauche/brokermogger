@@ -29,22 +29,26 @@ export function Section({
   const headingId = `${id}-heading`;
 
   return (
-    <section id={id} aria-labelledby={headingId} className={cn("border-t", className)}>
-      <div className="mx-auto w-full max-w-6xl px-4 py-12 md:py-16">
-        <div className="flex flex-col gap-3">
+    <section
+      id={id}
+      aria-labelledby={headingId}
+      className={cn("border-t border-border", className)}
+    >
+      <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 md:py-20">
+        <div className="flex max-w-2xl flex-col gap-2.5">
           <h2
             id={headingId}
-            className="font-heading text-xl font-semibold text-balance md:text-2xl"
+            className="font-heading text-2xl leading-tight font-semibold tracking-[-0.025em] text-balance md:text-[2rem]"
           >
             {title}
           </h2>
           {description ? (
-            <p className="max-w-3xl text-base leading-7 text-pretty text-muted-foreground">
+            <p className="text-[15.5px] leading-7 text-pretty text-muted-foreground">
               {description}
             </p>
           ) : null}
         </div>
-        <div className={cn("mt-8", contentClassName)}>{children}</div>
+        <div className={cn("mt-9", contentClassName)}>{children}</div>
       </div>
     </section>
   );

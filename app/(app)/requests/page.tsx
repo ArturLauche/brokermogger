@@ -50,7 +50,7 @@ export default async function RequestsPage({
   const { created } = params;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title="Requests"
         description="Prepared, approved and sent privacy requests for the active profile."
@@ -61,7 +61,7 @@ export default async function RequestsPage({
         }
       />
       {created ? (
-        <Alert>
+        <Alert className="border-success/30 bg-success/8">
           <AlertDescription>
             {created} draft{created === "1" ? "" : "s"} prepared. Nothing has been sent.
           </AlertDescription>
@@ -131,17 +131,20 @@ export default async function RequestsPage({
             {page.items.map((request) => (
               <TableRow key={request.id}>
                 <TableCell>
-                  <Link className="underline" href={`/requests/${request.id}`}>
+                  <Link
+                    className="font-medium text-foreground underline underline-offset-4"
+                    href={`/requests/${request.id}`}
+                  >
                     {request.broker.legalName}
                   </Link>
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-muted-foreground">
                   {request.requestType.toLowerCase().replaceAll("_", " ")}
                 </TableCell>
                 <TableCell>
                   <StatusBadge kind="request" status={request.status} />
                 </TableCell>
-                <TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
                   {request.deadlineOn
                     ? `${request.deadlineOn.toISOString().slice(0, 10)}${request.deadlineIsEstimate ? " (estimate)" : ""}`
                     : "—"}
@@ -149,11 +152,17 @@ export default async function RequestsPage({
                 <TableCell>
                   {request.status === "AWAITING_USER_APPROVAL" ||
                   request.status === "MANUAL_REVIEW_REQUIRED" ? (
-                    <Link className="underline" href={`/requests/${request.id}/review`}>
+                    <Link
+                      className="font-medium text-foreground underline underline-offset-4"
+                      href={`/requests/${request.id}/review`}
+                    >
                       Review
                     </Link>
                   ) : (
-                    <Link className="underline" href={`/requests/${request.id}`}>
+                    <Link
+                      className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                      href={`/requests/${request.id}`}
+                    >
                       Open
                     </Link>
                   )}

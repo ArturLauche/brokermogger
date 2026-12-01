@@ -29,12 +29,12 @@ export function ReviewApprovalForm({
     >
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="envelopeHash" value={envelopeHash} />
-      <div className="flex items-start gap-3">
+      <div className="flex w-full items-start gap-3 rounded-md border border-border bg-background/70 p-3.5">
         <input
           id="confirmationAccepted"
           name="confirmationAccepted"
           type="checkbox"
-          className="mt-1.5 size-4 shrink-0 accent-primary"
+          className="mt-1 size-4 shrink-0 accent-primary"
           value="on"
           checked={checked}
           onChange={(event) => setChecked(event.target.checked)}
@@ -42,12 +42,12 @@ export function ReviewApprovalForm({
         />
         <Label
           htmlFor="confirmationAccepted"
-          className="min-h-11 cursor-pointer items-start text-sm leading-6"
+          className="min-h-11 cursor-pointer items-start text-sm leading-6 font-normal text-foreground"
         >
           {label}
         </Label>
       </div>
-      <p id={hintId} className="text-sm text-muted-foreground">
+      <p id={hintId} className="text-sm leading-6 text-muted-foreground">
         Approval covers this exact text, destination, channel, reply address, and selected
         identifiers. Check the confirmation to enable approval.
       </p>

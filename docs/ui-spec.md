@@ -1,21 +1,65 @@
 # Brokermogger interface conventions
 
-The product is a privacy request desk. Keep the existing blue/slate identity,
-system typography, navigation and calm language. Make the next useful action
-clear; avoid giving every statistic or piece of explanatory text a separate card.
+The product is a privacy request desk styled around the **Brokermogger Privacy
+Workspace** visual direction: a calm, monochromatic neutral interface with
+precise typography, compact desktop geometry, hairline separators and
+restrained semantic status indicators. Make the next useful action clear; avoid
+wrapping every piece of content inside redundant nested cards or decorative
+chrome.
 
-## Layout and visual tokens
+## Visual direction, palette and themes
 
-- Use the shared `AppShell`, `PublicHeader`, `PageHeader` and shadcn primitives.
-  Each rendered screen, including empty and error states, has one meaningful H1.
-- Space on a 4px scale. Control corners are 6px and distinct surfaces are 8px.
-  Prefer borders and section dividers; shadows communicate floating elevation.
-- The workspace content grid has a 1200px maximum. Ordinary forms use an
-  approximately 680px column. Letters use the available width with a readable
-  text measure. Body text is 16px; dense desktop controls can use 14px.
-- Controls are 40px high on desktop and at least 44px on small screens and
-  coarse pointers. Checkbox labels provide the touch target without enlarging
-  the checkbox itself.
+- Ordinary application chrome (backgrounds, surfaces, navigation, primary
+  actions, tabs, inputs, tables and borders) uses strictly achromatic neutral
+  OKLCH tokens defined once with `light-dark()` in `app/globals.css`, with
+  inverted black-and-white primary actions (`#171717` on `#FAFAFA`/`#FFFFFF`
+  in light mode; `#EDEDED` on `#000000`/`#0A0A0A` in dark mode) and dedicated
+  high-contrast `--scrollbar-thumb` / `--scrollbar-track` tokens (reverting to
+  system defaults in `forced-colors: active`).
+- Semantic colors (restrained green, amber, red and informational blue) are
+  reserved exclusively for genuine operational status, legal uncertainty,
+  verification requirements, failures, sending restrictions and destructive
+  actions. Status is never communicated by color alone: `StatusBadge` always
+  pairs text labels with distinct icon shapes.
+- Light, dark and system themes are supported via a non-sensitive `bm_theme`
+  cookie rendered on the server in `app/layout.tsx` (including server-resolved
+  `generateViewport()` `themeColor`), paired with a CSS `prefers-color-scheme`
+  fallback for no-JavaScript rendering, a per-request CSP-nonced pre-paint
+  initializer, and a document-level controller in `instrumentation-client.ts`
+  for OS changes and cross-tab sync. `ThemeToggle` renders only after client
+  hydration so JavaScript-disabled pages never display an inert button.
+- Typography uses locally bundled SIL OFL 1.1 Geist Sans and Geist Mono
+  variable fonts (`app/fonts/`) loaded via `next/font/local` with system font
+  fallbacks. Zero external build-time or runtime font requests are made,
+  preserving offline and air-gapped self-hosting. Tabular numerals
+  (`tabular-nums`) are used for counts, dates, tables and operational metrics;
+  monospace is reserved for identifiers, hashes, references and technical
+  metadata.
+
+## Layout, geometry and motion
+
+- Use the shared `AppShell`, `PublicHeader`, `PageHeader`, `BrandMark`,
+  `ThemeToggle` and shadcn primitives. Each rendered screen, including empty
+  and error states, has one meaningful H1.
+- Space on a 4px scale. Radii follow hierarchy: 4px for small internal
+  indicators, 6px for controls and badges, 8px for structured surfaces, and
+  10–12px for dialogs and sheets. Prefer thin 1px hairline borders and
+  `gap-px bg-border` structural grids over heavy drop shadows.
+- Desktop shell geometry: 52px application header (`h-13`), 56px public header
+  (`h-14`), 216px sidebar (`w-54`) with sentence-case section headings
+  (`Workspace`, `Settings`, `Administration`), and a 1200px maximum workspace
+  width. Ordinary forms use an approximately 680px–768px column. Letters and
+  correspondence preserve a comfortable `max-w-prose` reading measure.
+- Compact desktop dimensions (`pointer-fine:md:h-9`, `pointer-fine:md:h-8`,
+  `pointer-fine:md:size-8`, `pointer-fine:md:min-h-8`) apply only on fine
+  pointers, preserving at least 44×44px (`h-11` / `size-11` / `2.75rem`) touch
+  targets on phones, touch tablets and coarse pointers. Keyboard focus uses an
+  opaque 2px offset outline (`outline-ring`, or `outline-destructive` on
+  destructive buttons) so focus stays >= 3:1 across all variants, themes and
+  forced-colors mode. Approval-critical, consent and legal-limitation copy
+  remains at least 14px (`text-sm`).
+- Transitions animate explicit visual properties over ~150ms (never
+  `transition: all`) and respect `prefers-reduced-motion`.
 - Mobile navigation is a sheet. Profile selection occupies its own header row.
   Main content and grid children permit shrinking; wide tables and tabs scroll
   inside named, keyboard-focusable regions.

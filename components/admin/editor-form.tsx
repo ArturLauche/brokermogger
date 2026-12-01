@@ -116,11 +116,11 @@ export function EditorForm({
       ) => setValues((current) => ({ ...current, [field.name]: event.target.value })),
     };
     return (
-      <div key={field.name} className="space-y-2">
+      <div key={field.name} className="space-y-1.5">
         <Label htmlFor={id}>{field.label}</Label>
         <p
           id={`${id}-help`}
-          className="text-sm text-muted-foreground"
+          className="text-xs leading-5 text-muted-foreground"
           hidden={!field.description}
         >
           {field.description}
@@ -128,7 +128,7 @@ export function EditorForm({
         {field.kind === "select" ? (
           <select
             {...props}
-            className="h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:h-10 md:text-sm"
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-base transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:text-sm pointer-fine:md:h-9"
           >
             {field.options?.map((option) => (
               <option key={option.value} value={option.value}>
@@ -143,7 +143,7 @@ export function EditorForm({
             {...props}
             type={field.kind ?? "text"}
             maxLength={field.maxLength}
-            className="h-11 md:h-10"
+            className="h-11 md:h-9"
           />
         )}
         <FieldError id={`${id}-error`} message={error} />
@@ -166,9 +166,13 @@ export function EditorForm({
         <Fragment key={field.name}>
           {field.section ? (
             sectionHeadingLevel === 2 ? (
-              <h2 className="border-t pt-6 text-lg font-semibold">{field.section}</h2>
+              <h2 className="border-t border-border pt-5 font-heading text-base font-semibold tracking-[-0.01em]">
+                {field.section}
+              </h2>
             ) : (
-              <h3 className="border-t pt-6 text-base font-semibold">{field.section}</h3>
+              <h3 className="border-t border-border pt-5 font-heading text-[15px] font-semibold tracking-[-0.01em]">
+                {field.section}
+              </h3>
             )
           ) : null}
           {renderField(field)}

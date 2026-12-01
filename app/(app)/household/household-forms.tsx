@@ -23,21 +23,26 @@ export function InvitationForm() {
     initialActionState(initial)
   );
   return (
-    <form action={action} className="max-w-2xl space-y-5 border-t pt-6">
-      <h2 className="text-lg font-semibold">Invite an adult</h2>
+    <form
+      action={action}
+      className="max-w-2xl space-y-5 rounded-lg border border-border bg-card p-5 md:p-6"
+    >
+      <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
+        Invite an adult
+      </h2>
       <p className="text-sm text-muted-foreground">
         Only invite someone who asked you to manage their requests. The contact email
         receives a consent link; no broker is contacted by this step.
       </p>
       <FormFeedback state={state} />
       <ProfileFields values={state.values} errors={state.fieldErrors} />
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label htmlFor="relationship">Relationship</Label>
         <select
           id="relationship"
           name="relationship"
           defaultValue={state.values.relationship}
-          className="h-11 w-full rounded-md border border-input bg-background px-3 md:h-10"
+          className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
           aria-describedby="relationship-hint relationship-error"
         >
           <option value="SPOUSE_OR_PARTNER">Spouse or partner</option>

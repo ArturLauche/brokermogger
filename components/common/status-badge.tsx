@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import type { HouseholdInvitationUiState } from "@/lib/household/status";
 import { cn } from "@/lib/utils";
 
 /** Broker or request risk shown next to a broker entry. */
@@ -38,9 +39,9 @@ export const STATUS_TONE_ICONS: Record<StatusTone, LucideIcon> = {
 };
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  neutral: "border-foreground/20 bg-foreground/5 text-foreground",
-  progress: "border-info/30 bg-info/10 text-info",
-  success: "border-success/30 bg-success/10 text-success",
+  neutral: "border-border bg-muted/70 text-foreground",
+  progress: "border-info/25 bg-info/10 text-info",
+  success: "border-success/25 bg-success/10 text-success",
   warning: "border-warning/30 bg-warning/10 text-warning",
   danger: "border-destructive/30 bg-destructive/10 text-destructive",
 };
@@ -143,11 +144,38 @@ export const RISK_LEVEL_TONES: Record<RiskLevel, StatusTone> = {
   UNKNOWN: "neutral",
 };
 
+export const HOUSEHOLD_INVITATION_STATUS_LABELS: Record<
+  HouseholdInvitationUiState,
+  string
+> = {
+  VERIFIED: "Permission granted",
+  PENDING: "Waiting for consent",
+  EXPIRED: "Invitation expired",
+  REVOKED: "Permission withdrawn",
+  DECLINED: "Invitation declined",
+  IDENTITY_CHANGED: "New invitation required",
+  NEW_INVITATION_REQUIRED: "New invitation required",
+};
+
+export const HOUSEHOLD_INVITATION_STATUS_TONES: Record<
+  HouseholdInvitationUiState,
+  StatusTone
+> = {
+  VERIFIED: "success",
+  PENDING: "warning",
+  EXPIRED: "neutral",
+  REVOKED: "danger",
+  DECLINED: "danger",
+  IDENTITY_CHANGED: "warning",
+  NEW_INVITATION_REQUIRED: "warning",
+};
+
 type StatusBadgeVariant =
   | { kind: "request"; status: RequestStatus }
   | { kind: "consent"; status: ConsentStatus }
   | { kind: "brokerVerification"; status: BrokerVerificationStatus }
-  | { kind: "risk"; status: RiskLevel };
+  | { kind: "risk"; status: RiskLevel }
+  | { kind: "householdInvitation"; status: HouseholdInvitationUiState };
 
 export type StatusBadgeProps = StatusBadgeVariant & {
   /** Prefix read before the label, for example "Request status". */
@@ -177,6 +205,11 @@ function resolve(variant: StatusBadgeVariant): { label: string; tone: StatusTone
         label: RISK_LEVEL_LABELS[variant.status],
         tone: RISK_LEVEL_TONES[variant.status],
       };
+    case "householdInvitation":
+      return {
+        label: HOUSEHOLD_INVITATION_STATUS_LABELS[variant.status],
+        tone: HOUSEHOLD_INVITATION_STATUS_TONES[variant.status],
+      };
   }
 }
 
@@ -189,7 +222,11 @@ export function StatusBadge({ srPrefix, className, ...variant }: StatusBadgeProp
       variant="outline"
       data-status={variant.status}
       data-tone={tone}
-      className={cn("h-6 gap-1.5 px-2", TONE_CLASSES[tone], className)}
+      className={cn(
+        "h-6 gap-1.5 rounded-md px-2 text-xs font-medium",
+        TONE_CLASSES[tone],
+        className
+      )}
     >
       <Icon aria-hidden="true" />
       {srPrefix ? <span className="sr-only">{srPrefix}: </span> : null}

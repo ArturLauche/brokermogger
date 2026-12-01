@@ -82,7 +82,7 @@ export function MaskedValue({
       <span
         data-slot="masked-value"
         data-revealed={revealed}
-        className="font-mono text-sm break-all"
+        className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[13px] break-all text-foreground"
       >
         {shown}
       </span>

@@ -7,6 +7,8 @@
  */
 import Link from "next/link";
 
+import { BrandMark } from "@/components/common/brand-mark";
+import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -33,26 +35,35 @@ export function PublicHeader({
   className,
 }: PublicHeaderProps) {
   return (
-    <header className={cn("sticky top-0 z-30 border-b bg-background", className)}>
+    <header
+      className={cn(
+        "sticky top-0 z-30 border-b border-border bg-background/95 supports-[backdrop-filter]:bg-background/85 supports-[backdrop-filter]:backdrop-blur-sm",
+        className
+      )}
+    >
       <a
         href="#main-content"
         className="sr-only rounded-lg bg-background px-3 py-2 text-sm font-medium ring-2 ring-ring focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
       >
         Skip to main content
       </a>
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:gap-4">
-        <Link href="/" className="font-heading text-base font-semibold">
-          Brokermogger
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1.5 px-3 sm:gap-5 sm:px-6">
+        <Link
+          href="/"
+          className="inline-flex min-w-0 shrink items-center gap-1.5 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground sm:gap-2 sm:text-[15px]"
+        >
+          <BrandMark className="size-4 sm:size-[18px]" />
+          <span className="truncate">Brokermogger</span>
         </Link>
 
         {links.length > 0 ? (
           <nav aria-label="Page sections" className="hidden lg:block">
-            <ul className="flex items-center gap-1">
+            <ul className="flex items-center gap-0.5">
               {links.map((link) => (
                 <li key={link.href}>
                   <Link
                     href={link.href}
-                    className="inline-flex min-h-10 items-center rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="inline-flex h-8 items-center rounded-md px-2.5 text-[13.5px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
                   >
                     {link.label}
                   </Link>
@@ -62,11 +73,12 @@ export function PublicHeader({
           </nav>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          <Button asChild variant="ghost" className="px-3">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          <ThemeToggle />
+          <Button asChild variant="ghost" size="sm" className="px-2 sm:px-3">
             <Link href="/login">Log in</Link>
           </Button>
-          <Button asChild className="px-3">
+          <Button asChild size="sm" className="px-2.5 sm:px-3">
             <Link href="/login">Sign up</Link>
           </Button>
         </div>

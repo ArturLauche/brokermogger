@@ -12,11 +12,14 @@ export default function Icon() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#1c1917",
-        color: "#f5f5f4",
-        fontSize: 20,
-        fontWeight: 700,
-        fontFamily: "Georgia, serif",
+        background: "#0a0a0a",
+        color: "#fafafa",
+        borderRadius: 6,
+        border: "1px solid #262626",
+        fontSize: 18,
+        fontWeight: 600,
+        fontFamily: "ui-sans-serif, system-ui, -apple-system, sans-serif",
+        letterSpacing: "-0.04em",
       }}
     >
       B

@@ -29,7 +29,7 @@ export function EvidenceUploadForm({
     <form
       action={action}
       aria-busy={pending}
-      className="max-w-[680px] space-y-5"
+      className="max-w-[680px] space-y-5 rounded-lg border border-border bg-card p-5"
       onSubmit={(event) => {
         // Keep the selected file and other controls intact when validation fails.
         // Native action submission would reset an uncontrolled file input.
@@ -49,7 +49,7 @@ export function EvidenceUploadForm({
             disabled={pending}
             aria-invalid={Boolean(state.fieldErrors.kind)}
             aria-describedby="kind-hint kind-error"
-            className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm md:h-10"
+            className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm md:h-9"
           >
             <option value="SCREENSHOT">Screenshot</option>
             <option value="BROKER_RESPONSE">Broker response</option>
@@ -70,7 +70,7 @@ export function EvidenceUploadForm({
             disabled={pending}
             aria-invalid={Boolean(state.fieldErrors.requestId)}
             aria-describedby="requestId-hint requestId-error"
-            className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm md:h-10"
+            className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm md:h-9"
           >
             <option value="">No linked request</option>
             {requests.map((request) => (

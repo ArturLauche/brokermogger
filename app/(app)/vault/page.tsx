@@ -86,7 +86,10 @@ export default async function VaultPage({
         description={`Stored identifiers for ${profile.displayName}. Values stay masked until you choose Show.`}
       />
       {saved && (
-        <p role="status" className="text-sm">
+        <p
+          role="status"
+          className="rounded-md border border-success/30 bg-success/8 px-3.5 py-2.5 text-sm text-foreground"
+        >
           Changes saved. Regenerate any affected request drafts before approving them.
         </p>
       )}
@@ -140,16 +143,25 @@ export default async function VaultPage({
             }}
           />
         </TabsContent>
-        <TabsContent value="household">
-          <p className="text-sm text-muted-foreground">
+        <TabsContent
+          value="household"
+          className="rounded-lg border border-border bg-card p-5"
+        >
+          <p className="text-sm leading-6 text-muted-foreground">
             Household adults are managed on the{" "}
-            <Link className="underline" href="/household">
+            <Link
+              className="font-medium text-foreground underline underline-offset-4"
+              href="/household"
+            >
               household
             </Link>{" "}
             screen. Consent must be explicit before requests can be generated.
           </p>
         </TabsContent>
-        <TabsContent value="consent">
+        <TabsContent
+          value="consent"
+          className="rounded-lg border border-border bg-card p-5"
+        >
           {consents.length === 0 ? (
             <p className="text-sm text-muted-foreground">No consent records yet.</p>
           ) : (
@@ -165,34 +177,56 @@ export default async function VaultPage({
             />
           )}
         </TabsContent>
-        <TabsContent value="export" className="flex flex-col gap-4">
-          <Button asChild>
-            <a href="/api/account/export">Download a copy of my data</a>
-          </Button>
-          <ConfirmSubmitButton
-            action={deleteProfileAction}
-            hidden={{ profileId: profile.id }}
-            label="Delete this profile"
-            title="Delete this profile"
-            description="Identifiers and related message content will be erased, and queued requests cancelled. Attached files and reports are scheduled for cleanup. Minimal consent and audit proof is retained."
-            consequences={["The profile can no longer be used for new requests."]}
-            confirmationPhrase="DELETE"
-            destructive
-          />
-          <ConfirmSubmitButton
-            action={deleteAccountFromVaultAction}
-            hidden={{}}
-            label="Delete my account"
-            title="Delete my account"
-            description="This immediately blocks account access and queues permanent cleanup of personal data. It cannot be undone."
-            consequences={[
-              "Active sessions are revoked and queued work is cancelled immediately.",
-              "Messages already accepted by an email provider cannot be recalled.",
-              "Minimal audit and consent proof is retained for the disclosed periods. Instance backups follow the operator’s retention policy.",
-            ]}
-            confirmationPhrase="DELETE"
-            destructive
-          />
+        <TabsContent value="export" className="flex flex-col gap-5">
+          <section className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-5">
+            <div className="space-y-1">
+              <h2 className="font-heading text-[15px] font-semibold">Data export</h2>
+              <p className="max-w-prose text-sm text-muted-foreground">
+                Download a masked JSON copy of your account records. For queued or
+                explicitly confirmed sensitive exports, use Privacy settings.
+              </p>
+            </div>
+            <Button asChild variant="outline">
+              <a href="/api/account/export">Download a copy of my data</a>
+            </Button>
+          </section>
+          <section className="flex flex-col items-start gap-4 rounded-lg border border-destructive/30 bg-card p-5">
+            <div className="space-y-1">
+              <h2 className="font-heading text-[15px] font-semibold text-destructive">
+                Delete data
+              </h2>
+              <p className="max-w-prose text-sm text-muted-foreground">
+                Erase this profile’s identifiers and related message content, or
+                permanently block and clean up the entire account.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <ConfirmSubmitButton
+                action={deleteProfileAction}
+                hidden={{ profileId: profile.id }}
+                label="Delete this profile"
+                title="Delete this profile"
+                description="Identifiers and related message content will be erased, and queued requests cancelled. Attached files and reports are scheduled for cleanup. Minimal consent and audit proof is retained."
+                consequences={["The profile can no longer be used for new requests."]}
+                confirmationPhrase="DELETE"
+                destructive
+              />
+              <ConfirmSubmitButton
+                action={deleteAccountFromVaultAction}
+                hidden={{}}
+                label="Delete my account"
+                title="Delete my account"
+                description="This immediately blocks account access and queues permanent cleanup of personal data. It cannot be undone."
+                consequences={[
+                  "Active sessions are revoked and queued work is cancelled immediately.",
+                  "Messages already accepted by an email provider cannot be recalled.",
+                  "Minimal audit and consent proof is retained for the disclosed periods. Instance backups follow the operator’s retention policy.",
+                ]}
+                confirmationPhrase="DELETE"
+                destructive
+              />
+            </div>
+          </section>
         </TabsContent>
       </Tabs>
     </div>

@@ -47,26 +47,31 @@ export default async function ResponsesPage({
         }
       />
       {params.deleted === "1" ? (
-        <p role="status" className="text-sm">
+        <p
+          role="status"
+          className="rounded-md border border-border bg-card px-3.5 py-2.5 text-sm"
+        >
           The reply’s content was erased. Linked request history and separately uploaded
           files remain.
         </p>
       ) : null}
-      <form className="flex flex-wrap items-end gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="filter">Show</Label>
+      <form className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor="filter" className="text-xs text-muted-foreground">
+            Show
+          </Label>
           <select
             id="filter"
             name="filter"
             defaultValue={filter}
-            className="min-h-11 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-11 rounded-md border border-input bg-card px-3 text-sm md:h-9"
           >
             <option value="all">All correspondence</option>
             <option value="review">Awaiting review</option>
             <option value="unmatched">Unmatched replies</option>
           </select>
         </div>
-        <Button variant="outline">Apply filter</Button>
+        <Button variant="secondary">Apply filter</Button>
       </form>
       {page.items.length ? (
         <Table scrollLabel="Broker correspondence">
@@ -81,8 +86,10 @@ export default async function ResponsesPage({
           <TableBody>
             {page.items.map((row) => (
               <TableRow key={row.id}>
-                <TableCell>{row.broker?.legalName ?? "Unmatched reply"}</TableCell>
-                <TableCell>
+                <TableCell className="font-medium">
+                  {row.broker?.legalName ?? "Unmatched reply"}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
                   {row.receivedOn
                     ? formatIsoDate(row.receivedOn)
                     : formatStamp(row.receivedAt)}
@@ -94,7 +101,7 @@ export default async function ResponsesPage({
                 </TableCell>
                 <TableCell>
                   <Link
-                    className="underline underline-offset-4"
+                    className="font-medium text-foreground underline underline-offset-4"
                     href={`/responses/${row.id}`}
                   >
                     Review
@@ -109,8 +116,10 @@ export default async function ResponsesPage({
           </TableBody>
         </Table>
       ) : (
-        <div className="space-y-2 border-y py-8">
-          <h2 className="text-lg font-semibold">No replies in this view</h2>
+        <div className="space-y-1.5 rounded-lg border border-dashed border-border bg-card/60 p-6">
+          <h2 className="font-heading text-[15px] font-semibold">
+            No replies in this view
+          </h2>
           <p className="text-sm text-muted-foreground">
             Record a reply from its request page. When receiving is configured, replies to
             your private address also appear here.

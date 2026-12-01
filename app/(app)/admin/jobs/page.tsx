@@ -58,50 +58,69 @@ export default async function AdminJobsPage({
           </AlertDescription>
         </Alert>
       ) : null}
-      <section className="space-y-4 border-b pb-6" aria-labelledby="queue-health-heading">
-        <h2 id="queue-health-heading" className="text-lg font-semibold">
+      <section className="space-y-3" aria-labelledby="queue-health-heading">
+        <h2
+          id="queue-health-heading"
+          className="font-heading text-[15px] font-semibold tracking-[-0.01em]"
+        >
           Queue health
         </h2>
-        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <dt className="text-sm text-muted-foreground">Worker heartbeats</dt>
-            <dd className="mt-1 text-lg font-semibold">{metrics.workersActive} recent</dd>
-            <dd className="text-sm text-muted-foreground">
+        <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1 bg-card p-4">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Worker heartbeats
+            </dt>
+            <dd className="font-heading text-lg font-semibold tracking-tight tabular-nums">
+              {metrics.workersActive} recent
+            </dd>
+            <dd className="text-xs text-muted-foreground">
               {metrics.workerLastSeenAt
                 ? `Last seen ${formatStamp(metrics.workerLastSeenAt)}`
                 : "No process has reported yet"}
             </dd>
           </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Work due now</dt>
-            <dd className="mt-1 text-lg font-semibold">{metrics.jobsDue} jobs</dd>
-            <dd className="text-sm text-muted-foreground">
+          <div className="space-y-1 bg-card p-4">
+            <dt className="text-xs font-medium text-muted-foreground">Work due now</dt>
+            <dd className="font-heading text-lg font-semibold tracking-tight tabular-nums">
+              {metrics.jobsDue} jobs
+            </dd>
+            <dd className="text-xs text-muted-foreground tabular-nums">
               Oldest waiting: {metrics.oldestDueAgeSeconds}s · {metrics.expiredJobLeases}{" "}
               expired leases
             </dd>
           </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Uncertain delivery</dt>
-            <dd className="mt-1 text-lg font-semibold">
+          <div className="space-y-1 bg-card p-4">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Uncertain delivery
+            </dt>
+            <dd
+              className={
+                metrics.ambiguousDeliveries > 0
+                  ? "font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
+                  : "font-heading text-lg font-semibold tracking-tight tabular-nums"
+              }
+            >
               {metrics.ambiguousDeliveries} broker messages
             </dd>
-            <dd className="text-sm text-muted-foreground">
+            <dd className="text-xs text-muted-foreground tabular-nums">
               {metrics.ambiguousNotifications} notification emails · reconcile before
               retrying
             </dd>
           </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Deletion cleanup</dt>
-            <dd className="mt-1 text-lg font-semibold">
+          <div className="space-y-1 bg-card p-4">
+            <dt className="text-xs font-medium text-muted-foreground">
+              Deletion cleanup
+            </dt>
+            <dd className="font-heading text-lg font-semibold tracking-tight tabular-nums">
               {metrics.deletionBacklog} accounts pending
             </dd>
-            <dd className="text-sm text-muted-foreground">
+            <dd className="text-xs text-muted-foreground tabular-nums">
               Oldest: {metrics.oldestDeletionAgeSeconds}s · {metrics.filesPendingPurge}{" "}
               file purges pending
             </dd>
           </div>
         </dl>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           A recent heartbeat is at most 60 seconds old. External cron runs are monitored
           by their scheduler; they do not register a persistent worker process.
         </p>
@@ -138,9 +157,11 @@ export default async function AdminJobsPage({
       />
       <ListResultSummary shown={page.items.length} total={page.total} noun="job" />
       {!page.items.length ? (
-        <section className="space-y-2 border-t py-6">
-          <h2 className="text-lg font-semibold">No matching jobs</h2>
-          <p className="text-sm">Change the filters to see other background work.</p>
+        <section className="space-y-1.5 rounded-lg border border-dashed border-border bg-card/60 p-6">
+          <h2 className="font-heading text-[15px] font-semibold">No matching jobs</h2>
+          <p className="text-sm text-muted-foreground">
+            Change the filters to see other background work.
+          </p>
         </section>
       ) : null}
       <Table scrollLabel="Background jobs">
@@ -158,10 +179,16 @@ export default async function AdminJobsPage({
         <TableBody>
           {page.items.map((job) => (
             <TableRow key={job.id}>
-              <TableCell>{job.type}</TableCell>
-              <TableCell>{job.status}</TableCell>
-              <TableCell>{formatStamp(job.runAt)}</TableCell>
+              <TableCell className="font-mono text-xs">{job.type}</TableCell>
               <TableCell>
+                <span className="inline-flex h-6 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-medium text-foreground">
+                  {job.status}
+                </span>
+              </TableCell>
+              <TableCell className="font-mono text-xs text-muted-foreground">
+                {formatStamp(job.runAt)}
+              </TableCell>
+              <TableCell className="font-mono text-xs tabular-nums">
                 {job.attemptCount}/{job.maxAttempts}
               </TableCell>
               <TableCell className="max-w-xs text-sm [overflow-wrap:anywhere] whitespace-normal">

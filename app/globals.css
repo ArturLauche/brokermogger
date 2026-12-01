@@ -2,18 +2,29 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark {
+  &:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  /* System font stack: no build time font download, works offline and in
+  /* Locally bundled Geist Sans and Geist Mono with system fallbacks:
+     no build time or runtime network font requests, works offline and in
      air gapped self hosted builds. */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    "Noto Sans", sans-serif;
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font-mono:
-    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -63,95 +74,81 @@
 }
 
 /*
- * Calm, high contrast slate and blue palette.
+ * Brokermogger Privacy Workspace — monochromatic neutral design tokens.
  *
- * Every combination below was checked against WCAG 2.2 AA:
- *   body text, muted text, button labels and badge labels reach at least
- *   4.5:1 against the surface they sit on; input borders and the focus ring
- *   reach at least 3:1 against their background. Status tones are only ever
- *   used together with a label and an icon.
+ * Ordinary application chrome is strictly achromatic (zero chroma) with
+ * inverted black-and-white primary actions. Restrained semantic tones are
+ * reserved for genuine status, operational warnings, and destructive actions,
+ * always paired with text labels and distinct icon shapes.
+ *
+ * Every color token is defined once with `light-dark()` so explicit `.dark` /
+ * `data-theme="dark"` and the no-JS `prefers-color-scheme: dark` fallback share
+ * one authoritative palette and cannot drift.
+ *
+ * Contrast targets (WCAG 2.2 AA):
+ *   - Primary and muted text reach >= 4.5:1 on background, card, and muted surfaces.
+ *   - Interactive control borders (--input), scrollbars (--scrollbar-thumb) and
+ *     opaque offset focus outlines (--ring) reach >= 3:1.
  */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.22 0.02 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.02 250);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.02 250);
-  --primary: oklch(0.42 0.1 245);
-  --primary-foreground: oklch(0.99 0.005 250);
-  --secondary: oklch(0.96 0.008 250);
-  --secondary-foreground: oklch(0.28 0.02 250);
-  --muted: oklch(0.968 0.005 250);
-  --muted-foreground: oklch(0.47 0.02 250);
-  --accent: oklch(0.95 0.015 245);
-  --accent-foreground: oklch(0.3 0.03 245);
-  --destructive: oklch(0.505 0.19 27);
-  --destructive-foreground: oklch(0.99 0.005 250);
-  --success: oklch(0.44 0.11 155);
-  --success-foreground: oklch(0.99 0.005 250);
-  --warning: oklch(0.47 0.1 75);
-  --warning-foreground: oklch(0.99 0.005 250);
-  --info: oklch(0.45 0.11 240);
-  --info-foreground: oklch(0.99 0.005 250);
-  --border: oklch(0.89 0.008 250);
-  --input: oklch(0.65 0.012 250);
-  --ring: oklch(0.55 0.1 245);
-  --chart-1: oklch(0.42 0.1 245);
-  --chart-2: oklch(0.55 0.09 205);
-  --chart-3: oklch(0.44 0.11 155);
-  --chart-4: oklch(0.47 0.1 75);
-  --chart-5: oklch(0.47 0.02 250);
+  color-scheme: light;
+  --background: light-dark(oklch(0.985 0 0), oklch(0.115 0 0));
+  --foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --card: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --card-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.175 0 0));
+  --popover-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --primary: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --secondary: light-dark(oklch(0.955 0 0), oklch(0.21 0 0));
+  --secondary-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --muted: light-dark(oklch(0.96 0 0), oklch(0.195 0 0));
+  --muted-foreground: light-dark(oklch(0.455 0 0), oklch(0.72 0 0));
+  --accent: light-dark(oklch(0.94 0 0), oklch(0.245 0 0));
+  --accent-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --destructive: light-dark(oklch(0.495 0.19 25), oklch(0.74 0.16 24));
+  --destructive-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --success: light-dark(oklch(0.43 0.12 152), oklch(0.78 0.14 155));
+  --success-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --warning: light-dark(oklch(0.46 0.12 72), oklch(0.83 0.13 80));
+  --warning-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --info: light-dark(oklch(0.44 0.11 245), oklch(0.78 0.11 242));
+  --info-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --border: light-dark(oklch(0.905 0 0), oklch(0.27 0 0));
+  --input: light-dark(oklch(0.635 0 0), oklch(0.49 0 0));
+  --ring: light-dark(oklch(0.205 0 0), oklch(0.87 0 0));
+  --scrollbar-thumb: light-dark(oklch(0.455 0 0), oklch(0.68 0 0));
+  --scrollbar-track: light-dark(oklch(0.955 0 0), oklch(0.195 0 0));
+  --chart-1: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --chart-2: light-dark(oklch(0.455 0 0), oklch(0.72 0 0));
+  --chart-3: light-dark(oklch(0.43 0.12 152), oklch(0.78 0.14 155));
+  --chart-4: light-dark(oklch(0.46 0.12 72), oklch(0.83 0.13 80));
+  --chart-5: light-dark(oklch(0.635 0 0), oklch(0.49 0 0));
   --radius: 0.5rem;
-  --sidebar: oklch(0.982 0.004 250);
-  --sidebar-foreground: oklch(0.22 0.02 250);
-  --sidebar-primary: oklch(0.42 0.1 245);
-  --sidebar-primary-foreground: oklch(0.99 0.005 250);
-  --sidebar-accent: oklch(0.94 0.012 245);
-  --sidebar-accent-foreground: oklch(0.28 0.03 245);
-  --sidebar-border: oklch(0.89 0.008 250);
-  --sidebar-ring: oklch(0.55 0.1 245);
+  --sidebar: light-dark(oklch(0.975 0 0), oklch(0.13 0 0));
+  --sidebar-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --sidebar-primary: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --sidebar-primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.145 0 0));
+  --sidebar-accent: light-dark(oklch(0.932 0 0), oklch(0.235 0 0));
+  --sidebar-accent-foreground: light-dark(oklch(0.205 0 0), oklch(0.945 0 0));
+  --sidebar-border: light-dark(oklch(0.905 0 0), oklch(0.255 0 0));
+  --sidebar-ring: light-dark(oklch(0.205 0 0), oklch(0.87 0 0));
 }
 
-.dark {
-  --background: oklch(0.17 0.015 250);
-  --foreground: oklch(0.97 0.005 250);
-  --card: oklch(0.21 0.017 250);
-  --card-foreground: oklch(0.97 0.005 250);
-  --popover: oklch(0.23 0.017 250);
-  --popover-foreground: oklch(0.97 0.005 250);
-  --primary: oklch(0.76 0.1 240);
-  --primary-foreground: oklch(0.19 0.03 245);
-  --secondary: oklch(0.28 0.02 250);
-  --secondary-foreground: oklch(0.96 0.005 250);
-  --muted: oklch(0.27 0.018 250);
-  --muted-foreground: oklch(0.74 0.02 250);
-  --accent: oklch(0.3 0.025 245);
-  --accent-foreground: oklch(0.97 0.005 250);
-  --destructive: oklch(0.78 0.15 25);
-  --destructive-foreground: oklch(0.19 0.03 25);
-  --success: oklch(0.8 0.14 158);
-  --success-foreground: oklch(0.19 0.03 158);
-  --warning: oklch(0.85 0.13 85);
-  --warning-foreground: oklch(0.19 0.03 85);
-  --info: oklch(0.8 0.11 240);
-  --info-foreground: oklch(0.19 0.03 240);
-  --border: oklch(0.35 0.02 250);
-  --input: oklch(0.52 0.02 250);
-  --ring: oklch(0.65 0.1 245);
-  --chart-1: oklch(0.76 0.1 240);
-  --chart-2: oklch(0.78 0.09 205);
-  --chart-3: oklch(0.8 0.14 158);
-  --chart-4: oklch(0.85 0.13 85);
-  --chart-5: oklch(0.74 0.02 250);
-  --sidebar: oklch(0.19 0.016 250);
-  --sidebar-foreground: oklch(0.97 0.005 250);
-  --sidebar-primary: oklch(0.76 0.1 240);
-  --sidebar-primary-foreground: oklch(0.19 0.03 245);
-  --sidebar-accent: oklch(0.28 0.025 245);
-  --sidebar-accent-foreground: oklch(0.97 0.005 250);
-  --sidebar-border: oklch(0.35 0.02 250);
-  --sidebar-ring: oklch(0.65 0.1 245);
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Pure CSS system-preference dark fallback so no-JavaScript rendering respects OS dark mode. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+  }
 }
 
 @layer base {
@@ -162,26 +159,51 @@
     @apply bg-background text-foreground;
     min-width: 0;
     caret-color: var(--primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
   ::selection {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
   a {
     text-underline-offset: 0.2em;
+  }
+  button,
+  a,
+  summary,
+  select {
+    touch-action: manipulation;
+  }
+  select {
+    background-color: var(--card);
+    color: var(--foreground);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
   }
   fieldset {
     min-inline-size: 0;
   }
   * {
-    scrollbar-color: var(--muted-foreground) var(--muted);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+  @media (forced-colors: active) {
+    * {
+      scrollbar-color: auto;
+    }
   }
   html {
     @apply font-sans;
   }
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
   /* Anchor targets on the landing page sit below a sticky header. */
   :target {
-    scroll-margin-top: 5rem;
+    scroll-margin-top: 4.5rem;
   }
   /* Keyboard focus stays visible on every interactive element, including the
      ones that only ship a ring utility. */
@@ -209,7 +231,12 @@
   [data-slot="tabs-trigger"],
   [data-slot="dropdown-menu-item"],
   [data-slot="select-item"],
-  select:not([multiple]) {
+  select:not([multiple]),
+  nav a {
+    min-height: 2.75rem;
+  }
+  [data-slot="button"][data-size^="icon"] {
+    min-width: 2.75rem;
     min-height: 2.75rem;
   }
   [data-slot="table-cell"] a {

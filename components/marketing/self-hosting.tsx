@@ -29,11 +29,14 @@ export function SelfHosting() {
       id="self-hosting"
       title="Run your own instance"
       description="The hosted setup and the self hosted setup are the same software. Nothing is held back for an operator who runs it themselves."
+      className="bg-card"
     >
-      <ul className="grid gap-5 sm:grid-cols-2">
+      <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
         {REQUIREMENTS.map((requirement) => (
-          <li key={requirement.title} className="flex flex-col gap-1">
-            <h3 className="font-heading font-semibold">{requirement.title}</h3>
+          <li key={requirement.title} className="flex flex-col gap-1.5 bg-background p-5">
+            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+              {requirement.title}
+            </h3>
             <p className="text-sm leading-6 text-pretty text-muted-foreground">
               {requirement.body}
             </p>

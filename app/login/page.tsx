@@ -9,6 +9,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { BrandMark } from "@/components/common/brand-mark";
+import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -50,18 +52,32 @@ export default async function LoginPage({
   const linkMinutes = Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60);
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-12">
-      <div className="space-y-2">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
+    <main
+      id="main-content"
+      className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-6 px-4 py-12"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground"
+        >
+          <BrandMark className="size-[18px]" />
+          Brokermogger
+        </Link>
+        <ThemeToggle />
+      </div>
+
+      <div className="space-y-1.5">
+        <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">
           Sign in to Brokermogger
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm leading-6 text-muted-foreground">
           We send a one time link to your email address. There is no password to remember
           and nothing to install.
         </p>
       </div>
 
-      <Card>
+      <Card className="shadow-[0_1px_3px_0_rgb(0_0_0_/_0.04)] dark:shadow-none">
         <CardHeader>
           <CardTitle>Email address</CardTitle>
           <CardDescription>
@@ -103,7 +119,10 @@ export default async function LoginPage({
       </Card>
 
       <p className="text-sm text-muted-foreground">
-        <Link href="/" className="underline underline-offset-4">
+        <Link
+          href="/"
+          className="underline underline-offset-4 transition-colors hover:text-foreground"
+        >
           Back to the start page
         </Link>
       </p>

@@ -41,16 +41,18 @@ export default async function HouseholdConsentPage({
       <PublicHeader links={[]} />
       <main
         id="main-content"
-        className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-12"
+        className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6"
       >
         <PageHeader
           title="Household privacy requests"
           description="An account holder asked to manage privacy requests on your behalf."
         />
         {!consent ? (
-          <section className="space-y-2">
-            <h2 className="text-lg font-semibold">Invitation unavailable</h2>
-            <p>
+          <section className="space-y-2 rounded-lg border border-border bg-card p-6">
+            <h2 className="font-heading text-base font-semibold">
+              Invitation unavailable
+            </h2>
+            <p className="text-sm leading-6 text-muted-foreground">
               This invitation does not exist or its account is no longer active. Ask the
               account holder for a new link.
             </p>
@@ -58,21 +60,30 @@ export default async function HouseholdConsentPage({
         ) : (
           <>
             {info && (
-              <section className="space-y-2" role="status">
-                <h2 className="text-lg font-semibold">{info[0]}</h2>
-                <p className="leading-7">{info[1]}</p>
+              <section
+                className="space-y-2 rounded-lg border border-border bg-card p-6"
+                role="status"
+              >
+                <h2 className="font-heading text-base font-semibold">{info[0]}</h2>
+                <p className="text-sm leading-6 text-muted-foreground">{info[1]}</p>
               </section>
             )}
             {consent.status === "PENDING" && (
-              <>
-                <dl className="space-y-3 border-y py-4">
-                  <div>
-                    <dt className="text-sm text-muted-foreground">Invited email</dt>
-                    <dd>{consent.contactEmailMasked}</dd>
+              <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-6">
+                <dl className="grid gap-4 border-b border-border pb-5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Invited email
+                    </dt>
+                    <dd className="font-mono text-sm text-foreground">
+                      {consent.contactEmailMasked}
+                    </dd>
                   </div>
-                  <div>
-                    <dt className="text-sm text-muted-foreground">Residence</dt>
-                    <dd>
+                  <div className="space-y-1">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Residence
+                    </dt>
+                    <dd className="text-sm text-foreground">
                       {COUNTRY_NAMES[consent.countryCode] ?? consent.countryCode}
                       {consent.region
                         ? ` · ${consent.countryCode === "US" ? (US_STATES[consent.region as keyof typeof US_STATES] ?? consent.region) : consent.region}`
@@ -80,11 +91,17 @@ export default async function HouseholdConsentPage({
                     </dd>
                   </div>
                 </dl>
-                <p className="leading-7">{consent.statementText}</p>
+                <p className="text-sm leading-7 text-foreground/95">
+                  {consent.statementText}
+                </p>
                 <ConsentForm token={token} />
-              </>
+              </section>
             )}
-            {consent.status === "VERIFIED" && <ConsentForm token={token} withdraw />}
+            {consent.status === "VERIFIED" && (
+              <section className="rounded-lg border border-border bg-card p-6">
+                <ConsentForm token={token} withdraw />
+              </section>
+            )}
           </>
         )}
       </main>

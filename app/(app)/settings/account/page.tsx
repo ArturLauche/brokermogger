@@ -34,13 +34,13 @@ export default async function AccountSettingsPage({
   const params = await searchParams;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
         title="Account settings"
         description="Sign in details, sessions and account deletion."
       />
       {params.saved ? (
-        <Alert>
+        <Alert className="border-success/30 bg-success/8">
           <AlertTitle>Account updated.</AlertTitle>
         </Alert>
       ) : null}
@@ -49,26 +49,27 @@ export default async function AccountSettingsPage({
           <AlertTitle>Display name must be between 1 and 80 characters.</AlertTitle>
         </Alert>
       ) : null}
-      <AccountForm
-        initial={{ name: account.name ?? "", timezone: account.timezone }}
-        maskedEmail={user ? maskEmail(user.email) : "—"}
-      />
+      <section className="rounded-lg border border-border bg-card p-5 md:p-6">
+        <AccountForm
+          initial={{ name: account.name ?? "", timezone: account.timezone }}
+          maskedEmail={user ? maskEmail(user.email) : "—"}
+        />
+      </section>
 
-      <section className="space-y-3 border-t pt-6">
-        <h2 className="text-lg font-semibold">Notifications</h2>
-        <p className="text-sm text-muted-foreground">
-          Review in-app updates and choose whether to receive optional email reminders.
-        </p>
-        <Link
-          className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-          href="/notifications#preferences"
-        >
-          Manage notification preferences
-        </Link>
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-5">
+        <div className="space-y-1">
+          <h2 className="font-heading text-[15px] font-semibold">Notifications</h2>
+          <p className="text-sm text-muted-foreground">
+            Review in-app updates and choose whether to receive optional email reminders.
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/notifications#preferences">Manage notification preferences</Link>
+        </Button>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-heading text-base font-medium">Sessions</h2>
+        <h2 className="font-heading text-[15px] font-semibold">Sessions</h2>
         <Table scrollLabel="Active sessions">
           <TableHeader>
             <TableRow>
@@ -94,8 +95,16 @@ export default async function AccountSettingsPage({
         </Table>
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="font-heading text-base font-medium">Danger zone</h2>
+      <section className="flex flex-col items-start gap-3 rounded-lg border border-destructive/30 bg-card p-5">
+        <div className="space-y-1">
+          <h2 className="font-heading text-[15px] font-semibold text-destructive">
+            Danger zone
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Deleting your account blocks access immediately, revokes active sessions, and
+            queues resumable cleanup of personal content and stored files.
+          </p>
+        </div>
         <ConfirmSubmitButton
           action={deleteAccountAction}
           hidden={{}}

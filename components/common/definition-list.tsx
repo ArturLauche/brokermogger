@@ -30,18 +30,25 @@ export function DefinitionList({
     <dl
       data-slot="definition-list"
       data-layout={layout}
-      className={cn("flex flex-col gap-3", className)}
+      className={cn(
+        "divide-y divide-border/70",
+        layout === "stacked" && "flex flex-col gap-3.5 divide-y-0",
+        className
+      )}
     >
       {items.map((item) => (
         <div
           key={item.term}
           className={cn(
             "flex flex-col gap-0.5",
-            layout === "inline" && "sm:grid sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
+            layout === "inline" &&
+              "py-2.5 first:pt-0 last:pb-0 sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-baseline sm:gap-4"
           )}
         >
-          <dt className="text-sm text-muted-foreground">{item.term}</dt>
-          <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">{item.description}</dd>
+          <dt className="text-[13px] font-medium text-muted-foreground">{item.term}</dt>
+          <dd className="min-w-0 text-sm [overflow-wrap:anywhere] text-foreground">
+            {item.description}
+          </dd>
         </div>
       ))}
     </dl>

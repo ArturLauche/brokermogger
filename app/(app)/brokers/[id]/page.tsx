@@ -27,8 +27,11 @@ export default async function BrokerInstructionsPage({
   if (!broker) notFound();
   const requirements = brokerRequirements(broker.verificationRequirements);
   return (
-    <div className="mx-auto flex w-full max-w-[680px] flex-col gap-8">
-      <Link href="/brokers" className="text-sm underline">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <Link
+        href="/brokers"
+        className="w-fit text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+      >
         Broker directory
       </Link>
       <PageHeader
@@ -37,31 +40,54 @@ export default async function BrokerInstructionsPage({
           broker.tradingNames.join(" · ") ||
           "Sourced contact methods and request instructions."
         }
+        actions={
+          broker.readiness.canPrepare ? (
+            <Button asChild>
+              <Link href={`/requests/new?brokers=${broker.id}`}>
+                {broker.isDemoData ? "Practise with a draft" : "Prepare a request"}
+              </Link>
+            </Button>
+          ) : undefined
+        }
       />
-      <div className="space-y-3 text-sm">
-        <StatusBadge kind="brokerVerification" status={broker.verificationStatus} />
-        <p>
+      <section className="space-y-3 rounded-lg border border-border bg-card p-5 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge kind="brokerVerification" status={broker.verificationStatus} />
+          <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            {broker.isActive ? "Active" : "Inactive"}
+          </span>
+          <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            Broker sending {broker.productionSendingEnabled ? "enabled" : "disabled"}
+          </span>
+        </div>
+        <p className="leading-6 text-foreground/95">
           {broker.isDemoData
             ? "Fictional demo entry. It cannot be used for real broker sending."
             : "Operator-maintained entry. Verify the current official instructions before sharing information."}
         </p>
-        <p>
-          {broker.isActive ? "Active" : "Inactive"} · Broker sending{" "}
-          {broker.productionSendingEnabled ? "enabled" : "disabled"} · Last reviewed{" "}
-          {formatIsoDate(broker.lastVerifiedAt)}
+        <p className="text-xs text-muted-foreground tabular-nums">
+          Last reviewed {formatIsoDate(broker.lastVerifiedAt)}
         </p>
         {broker.sourceUrl ? (
-          <ExternalLink href={broker.sourceUrl}>Read the primary source</ExternalLink>
+          <div>
+            <ExternalLink href={broker.sourceUrl}>Read the primary source</ExternalLink>
+          </div>
         ) : (
-          <p>No primary source recorded.</p>
+          <p className="text-xs text-muted-foreground">No primary source recorded.</p>
         )}
-      </div>
+      </section>
       <BrokerReadinessSummary readiness={broker.readiness} />
-      <section className="space-y-4 border-t pt-6" aria-labelledby="broker-instructions">
-        <h2 id="broker-instructions" className="text-xl font-semibold">
+      <section
+        className="space-y-3 rounded-lg border border-border bg-card p-5"
+        aria-labelledby="broker-instructions"
+      >
+        <h2
+          id="broker-instructions"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Instructions and limitations
         </h2>
-        <p className="text-sm leading-6 whitespace-pre-wrap">
+        <p className="text-sm leading-6 whitespace-pre-wrap text-foreground/95">
           {broker.notes || "No additional operator instructions recorded."}
         </p>
         {requirements.notes ? (
@@ -91,76 +117,100 @@ export default async function BrokerInstructionsPage({
           an account or all records.
         </p>
       </section>
-      <section className="space-y-5 border-t pt-6" aria-labelledby="broker-methods">
-        <h2 id="broker-methods" className="text-xl font-semibold">
+      <section
+        className="space-y-4 rounded-lg border border-border bg-card p-5"
+        aria-labelledby="broker-methods"
+      >
+        <h2
+          id="broker-methods"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Active methods
         </h2>
         {!broker.contactMethods.length ? (
-          <p className="text-sm">
+          <p className="text-sm text-muted-foreground">
             No active methods are recorded. Ask the instance maintainer to review the
             entry.
           </p>
         ) : null}
-        {broker.contactMethods.map((method) => (
-          <div key={method.id} className="space-y-2 border-t pt-4 text-sm">
-            <h3 className="font-semibold">
-              {method.label || method.type.toLowerCase().replaceAll("_", " ")}
-            </h3>
-            <p>
-              {method.isVerified
-                ? `Verification recorded ${formatIsoDate(method.verifiedAt)} · ${reviewAge(method.verifiedAt, BROKER_REVIEW_INTERVAL_DAYS).label}`
-                : "Not verified"}
-            </p>
-            {method.type === "EMAIL" || method.type === "POSTAL" ? (
-              <p className="break-words whitespace-pre-wrap">{method.value}</p>
-            ) : (
-              <ExternalLink href={method.value}>Open the published method</ExternalLink>
-            )}
-            {method.sourceUrl ? (
-              <ExternalLink href={method.sourceUrl}>
-                Method verification source
-              </ExternalLink>
-            ) : null}
-          </div>
-        ))}
+        <div className="divide-y divide-border/80">
+          {broker.contactMethods.map((method) => (
+            <div key={method.id} className="space-y-2 py-4 text-sm first:pt-0 last:pb-0">
+              <h3 className="font-medium text-foreground">
+                {method.label || method.type.toLowerCase().replaceAll("_", " ")}
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {method.isVerified
+                  ? `Verification recorded ${formatIsoDate(method.verifiedAt)} · ${reviewAge(method.verifiedAt, BROKER_REVIEW_INTERVAL_DAYS).label}`
+                  : "Not verified"}
+              </p>
+              {method.type === "EMAIL" || method.type === "POSTAL" ? (
+                <p className="font-mono text-[13px] break-words whitespace-pre-wrap text-foreground">
+                  {method.value}
+                </p>
+              ) : (
+                <ExternalLink href={method.value}>Open the published method</ExternalLink>
+              )}
+              {method.sourceUrl ? (
+                <div>
+                  <ExternalLink href={method.sourceUrl}>
+                    Method verification source
+                  </ExternalLink>
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
       </section>
-      <section className="space-y-4 border-t pt-6" aria-labelledby="broker-coverage">
-        <h2 id="broker-coverage" className="text-xl font-semibold">
+      <section
+        className="space-y-4 rounded-lg border border-border bg-card p-5"
+        aria-labelledby="broker-coverage"
+      >
+        <h2
+          id="broker-coverage"
+          className="font-heading text-base font-semibold tracking-[-0.01em]"
+        >
           Recorded coverage
         </h2>
         {!broker.jurisdictionCoverage.length ? (
-          <p className="text-sm">
+          <p className="text-sm text-muted-foreground">
             No jurisdiction coverage is confirmed. Preparing a draft does not establish
             that a legal right applies to this broker.
           </p>
         ) : null}
-        {broker.jurisdictionCoverage.map((row) => (
-          <div key={row.id} className="space-y-2 text-sm">
-            <h3 className="font-semibold">{row.jurisdiction.name}</h3>
-            <p>
-              {row.coverageType.toLowerCase().replaceAll("_", " ")} · Confidence:{" "}
-              {row.confidence.toLowerCase()}
-            </p>
-            <p>
-              {row.supportedRequestTypes.length
-                ? row.supportedRequestTypes
-                    .map((type) => REQUEST_TYPE_LABELS[type])
-                    .join(" · ")
-                : "Supported request types have not been confirmed."}
-            </p>
-            {row.notes ? (
-              <p className="leading-6 whitespace-pre-wrap">{row.notes}</p>
-            ) : null}
-          </div>
-        ))}
+        <div className="divide-y divide-border/80">
+          {broker.jurisdictionCoverage.map((row) => (
+            <div key={row.id} className="space-y-1.5 py-3.5 text-sm first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-medium text-foreground">{row.jurisdiction.name}</h3>
+                <span className="text-xs text-muted-foreground">
+                  {row.coverageType.toLowerCase().replaceAll("_", " ")} · Confidence:{" "}
+                  {row.confidence.toLowerCase()}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {row.supportedRequestTypes.length
+                  ? row.supportedRequestTypes
+                      .map((type) => REQUEST_TYPE_LABELS[type])
+                      .join(" · ")
+                  : "Supported request types have not been confirmed."}
+              </p>
+              {row.notes ? (
+                <p className="pt-1 text-sm leading-6 whitespace-pre-wrap text-foreground/90">
+                  {row.notes}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </div>
       </section>
-      {broker.isActive ? (
-        <Button asChild className="self-start">
-          <Link href={`/requests/new?brokers=${broker.id}`}>Prepare a request</Link>
-        </Button>
-      ) : (
-        <p className="text-sm">New requests are disabled for this inactive entry.</p>
-      )}
+      {!broker.readiness.canPrepare ? (
+        <p className="text-sm text-muted-foreground">
+          {!broker.isActive
+            ? "New requests are disabled for this inactive entry."
+            : "Operator review is required before preparing a request."}
+        </p>
+      ) : null}
     </div>
   );
 }

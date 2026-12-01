@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   BROKER_VERIFICATION_STATUS_LABELS,
   CONSENT_STATUS_LABELS,
+  HOUSEHOLD_INVITATION_STATUS_LABELS,
   REQUEST_STATUS_LABELS,
   RISK_LEVEL_LABELS,
   StatusBadge,
@@ -55,6 +56,16 @@ const BROKER_VERIFICATION_STATUSES = [
 
 const RISK_LEVELS = ["LOW", "MEDIUM", "HIGH", "UNKNOWN"] as const;
 
+const HOUSEHOLD_INVITATION_STATUSES = [
+  "VERIFIED",
+  "PENDING",
+  "EXPIRED",
+  "REVOKED",
+  "DECLINED",
+  "IDENTITY_CHANGED",
+  "NEW_INVITATION_REQUIRED",
+] as const;
+
 describe("StatusBadge", () => {
   it("covers every status of every mapped enum", () => {
     expect(Object.keys(REQUEST_STATUS_LABELS).sort()).toEqual(
@@ -67,6 +78,9 @@ describe("StatusBadge", () => {
       [...BROKER_VERIFICATION_STATUSES].sort()
     );
     expect(Object.keys(RISK_LEVEL_LABELS).sort()).toEqual([...RISK_LEVELS].sort());
+    expect(Object.keys(HOUSEHOLD_INVITATION_STATUS_LABELS).sort()).toEqual(
+      [...HOUSEHOLD_INVITATION_STATUSES].sort()
+    );
   });
 
   it.each(REQUEST_STATUSES)(
@@ -106,6 +120,18 @@ describe("StatusBadge", () => {
     expect(screen.getByText(RISK_LEVEL_LABELS[level])).toBeInTheDocument();
   });
 
+  it.each(HOUSEHOLD_INVITATION_STATUSES)(
+    "renders readable text for the household invitation status %s",
+    (status) => {
+      const { container } = render(
+        <StatusBadge kind="householdInvitation" status={status} />
+      );
+      expect(
+        screen.getByText(HOUSEHOLD_INVITATION_STATUS_LABELS[status])
+      ).toBeInTheDocument();
+      expect(container.querySelector("svg")).not.toBeNull();
+    }
+  );
   it("gives each tone its own icon", () => {
     const draft = render(<StatusBadge kind="request" status="DRAFT" />);
     const draftIcon = draft.container.querySelector("svg")?.getAttribute("class");
