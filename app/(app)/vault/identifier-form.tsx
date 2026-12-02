@@ -1,5 +1,5 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ export function IdentifierForm({
     saveIdentifierAction,
     initialActionState(initial)
   );
+  const [type, setType] = useState(state.values.type);
   const editing = Boolean(initial.identifierId);
   return (
     <form
@@ -37,7 +38,8 @@ export function IdentifierForm({
         <select
           id="identifier-type"
           name="type"
-          defaultValue={state.values.type}
+          value={type}
+          onChange={(event) => setType(event.target.value)}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
           aria-describedby="identifier-type-error"
         >

@@ -1,11 +1,9 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { isAppError } from "@/lib/core/errors";
 import { Button } from "@/components/ui/button";
 import { returnToDraftAction } from "../../actions";
 import { PageHeader } from "@/components/common/page-header";
+import { loadPrivateRequest } from "@/app/_lib/private-request";
 import { requireActorOrRedirect } from "@/lib/auth";
-import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { requirePermission } from "@/lib/permissions/policy";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { DraftForm } from "./draft-form";
@@ -18,10 +16,7 @@ export default async function EditDraftPage({
   params: Promise<{ id: string }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const request = await getOwnedRequest(actor, (await params).id).catch((error) => {
-    if (isAppError(error) && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) notFound();
-    throw error;
-  });
+  const request = await loadPrivateRequest(actor, (await params).id);
   requirePermission(actor, "request:update", { ownerUserId: request.userId });
   const snapshot = request.snapshots[0];
   const editable =

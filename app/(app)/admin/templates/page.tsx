@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { readListResult } from "@/app/_lib/list-result";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +25,11 @@ export default async function AdminTemplatesPage({
 }) {
   const actor = await requireRole("MAINTAINER");
   const filters = await searchParams;
-  const page = await listTemplateAdministration(actor, filters);
+  const result = await readListResult(listTemplateAdministration(actor, filters));
+  if (!result.ok) {
+    return <ListInputErrorPage title="Request templates" path="/admin/templates" />;
+  }
+  const page = result.value;
   const query = new URLSearchParams({
     search: filters.search ?? "",
     status: filters.status ?? "all",
@@ -41,7 +47,11 @@ export default async function AdminTemplatesPage({
           </Button>
         }
       />
-      <form method="get" className="flex flex-wrap items-end gap-3">
+      <form
+        key={JSON.stringify(filters)}
+        method="get"
+        className="flex flex-wrap items-end gap-3"
+      >
         <div className="min-w-0 flex-1 space-y-2">
           <Label htmlFor="template-search">Search templates</Label>
           <Input
