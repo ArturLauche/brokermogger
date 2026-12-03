@@ -25,6 +25,10 @@ export async function commitReceivedEmail(
       return { message: "Received email already processed or erased." };
     if (!ref.ownerUserId) return { message: "The message has no account recipient." };
     await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${ref.ownerUserId} FOR UPDATE`;
+    // Re-read after the account lock: erasure may have removed the original event.
+    const event = await tx.emailWebhookEvent.findUnique({ where: { id: webhookId } });
+    if (!event || event.processedAt)
+      return { message: "Received email already processed or erased." };
     const owner = await tx.user.findFirst({
       where: { id: ref.ownerUserId, status: "ACTIVE", deletionRequestedAt: null },
       select: { id: true },
@@ -47,10 +51,6 @@ export async function commitReceivedEmail(
       }
       return { message: "The receiving account is no longer active." };
     }
-    // Re-read after the account lock: erasure may have removed the original event.
-    const event = await tx.emailWebhookEvent.findUnique({ where: { id: webhookId } });
-    if (!event || event.processedAt)
-      return { message: "Received email already processed or erased." };
     const source = receivedWebhookSchema.parse(getWebhookPayload(event));
     const recipients = mail.available ? mail.to : source.data.to;
     const recipientOwner = await receivingOwner(recipients, tx);

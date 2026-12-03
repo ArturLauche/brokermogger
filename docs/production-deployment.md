@@ -93,6 +93,11 @@ relative paths can otherwise select different directories in the two processes.
 Follow the [backup and restore procedure](backup-and-recovery.md) and rehearse it
 on disposable infrastructure before relying on a backup.
 
+For deployments with multiple app replicas, rate-limit requests to
+`/api/webhooks/resend` at the ingress. Each replica limits its own audit writes
+for rejected webhooks to 60 per minute. Size the ingress limit for legitimate
+provider bursts and retries.
+
 ## Disposable smoke test
 
 `npm run test:docker` needs Docker Engine and Compose. It creates a uniquely named

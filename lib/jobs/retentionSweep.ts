@@ -87,6 +87,7 @@ export async function runRetentionSweep(
 
   const counts = {
     evidence: 0,
+    filePurgeFailures: 0,
     unfinishedFilePurgesRemaining: 0,
     temporaryIdentity: 0,
     closedRequests: 0,
@@ -153,7 +154,6 @@ export async function runRetentionSweep(
     };
   }
 
-  let filePurgeFailures = 0;
   const purgeFilesSafely = async (
     files: Parameters<typeof purgePrivateFile>[0][]
   ): Promise<number> => {
@@ -163,7 +163,7 @@ export async function runRetentionSweep(
         await purgePrivateFile(file);
         succeeded += 1;
       } catch (error) {
-        filePurgeFailures += 1;
+        counts.filePurgeFailures += 1;
         log.error(
           { fileId: file.id, err: error },
           "Storage purge failed during retention sweep; continuing other categories"
@@ -198,7 +198,7 @@ export async function runRetentionSweep(
         () => listClosedRequestsDueForRetention(closedCutoff, BATCH),
         async (rows) => {
           const ids = rows.map((row) => row.id);
-          const history = await deleteRequestHistoryForRetention(ids);
+          const history = await deleteRequestHistoryForRetention(ids, closedCutoff);
           counts.closedRequestSnapshots += history.snapshots;
           counts.closedRequestEvents += history.events;
           return history.requests;
@@ -254,9 +254,18 @@ export async function runRetentionSweep(
   await recordAudit({
     actor: systemActor("retention-sweep"),
     action: "system.retention_sweep",
+    outcome: counts.filePurgeFailures > 0 ? "ERROR" : "SUCCESS",
     resourceType: "instance",
     metadata: counts,
   });
+
+  if (counts.filePurgeFailures > 0) {
+    return {
+      message: "Retention sweep partially completed. Some file deletions failed.",
+      metadata: counts,
+      retryAfterSeconds: 60,
+    };
+  }
 
   const saturatedCategory =
     counts.expiredUnmatchedDelivery >= MAX_PER_RUN ||
@@ -271,9 +280,7 @@ export async function runRetentionSweep(
     counts.auditLogs >= MAX_PER_RUN ||
     counts.auditVerifications >= MAX_PER_RUN ||
     counts.consentRecords >= MAX_PER_RUN;
-  const needsContinuation =
-    (counts.unfinishedFilePurgesRemaining > 0 && filePurgeFailures === 0) ||
-    saturatedCategory;
+  const needsContinuation = counts.unfinishedFilePurgesRemaining > 0 || saturatedCategory;
 
   const message =
     counts.unfinishedFilePurgesRemaining > 0

@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { deleteConsentRecordsOlderThan } from "@/lib/db/repositories/retention";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  deleteRequestHistoryForRetention,
+  deleteConsentRecordsOlderThan,
+} from "@/lib/db/repositories/retention";
 import { runRetentionSweep } from "@/lib/jobs/retentionSweep";
 import { encryptBytes, sha256Hex } from "@/lib/security/crypto";
 import { MemoryStorageAdapter, setStorageForTests } from "@/lib/storage";
-import { testPrisma } from "../../helpers/db";
+import { generateRequests } from "@/lib/requests/lifecycle";
+import { workflowFixture } from "../../helpers/workflow";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 
 afterEach(() => setStorageForTests());
 
@@ -147,4 +152,66 @@ it("purges later consent prefixes when the oldest profile retains protected proo
       orderBy: { id: "asc" },
     })
   ).toEqual([{ id: "after-in-use" }, { id: "in-use" }]);
+});
+
+it("retries an ad hoc sweep after storage fails and reports remaining files", async () => {
+  const { storage } = await pendingFiles(2);
+  const remove = storage.delete.bind(storage);
+  const failure = vi.spyOn(storage, "delete").mockImplementation(async (key) => {
+    if (key.endsWith("/0")) throw new Error("Synthetic storage outage");
+    await remove(key);
+  });
+  const result = await runRetentionSweep({ dryRun: false });
+  expect(result).toMatchObject({
+    retryAfterSeconds: 60,
+    metadata: { unfinishedFilePurgesRemaining: 1, evidence: 1 },
+  });
+  expect(result.metadata?.filePurgeFailures).toBeGreaterThan(0);
+  expect(
+    await testPrisma.auditLog.findFirst({ where: { action: "system.retention_sweep" } })
+  ).toMatchObject({
+    outcome: "ERROR",
+    metadata: {
+      filePurgeFailures: result.metadata?.filePurgeFailures,
+      unfinishedFilePurgesRemaining: 1,
+    },
+  });
+  failure.mockRestore();
+  expect((await runRetentionSweep({ dryRun: false })).metadata).toMatchObject({
+    unfinishedFilePurgesRemaining: 0,
+    evidence: 1,
+  });
+});
+
+it("erases history committed by a callback holding the closed request lock", async () => {
+  const fixture = await workflowFixture();
+  const generated = await generateRequests(fixture.actor, fixture.input);
+  const id = generated.requestIds[0]!;
+  const closedAt = new Date("2020-01-01");
+  await testPrisma.removalRequest.update({
+    where: { id },
+    data: { status: "CLOSED", closedAt },
+  });
+  let cleanup: ReturnType<typeof deleteRequestHistoryForRetention> | undefined;
+  try {
+    await testPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "RemovalRequest" WHERE id = ${id} FOR UPDATE`;
+      cleanup = deleteRequestHistoryForRetention([id], new Date("2021-01-01"));
+      await waitForBlockedTransaction(tx);
+      await tx.removalRequestEvent.create({
+        data: {
+          removalRequestId: id,
+          type: "EMAIL_DELIVERED",
+          actorType: "SYSTEM",
+          hash: "late-delivery-fixture",
+        },
+      });
+    });
+    expect(await cleanup).toMatchObject({ requests: 1 });
+    expect(
+      await testPrisma.removalRequestEvent.count({ where: { removalRequestId: id } })
+    ).toBe(0);
+  } finally {
+    await cleanup;
+  }
 });

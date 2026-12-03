@@ -14,7 +14,7 @@ import { getAdminAuditVerification } from "@/lib/admin/service";
 import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { deleteAuditLogsOlderThan } from "@/lib/db/repositories/retention";
 import { testActor } from "../../helpers/actor";
-import { testPrisma } from "../../helpers/db";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 import type { ClaimedJob } from "@/lib/jobs/types";
 
 async function operator() {
@@ -229,3 +229,29 @@ describe("background audit verification", () => {
     expect(verifier.problemSequence).toBe(9007199254740993n);
   });
 });
+
+it("reserves time for a slow audit snapshot before blocking the scan connection", async () => {
+  await entries(1);
+  const job = await claimed();
+  await testPrisma.$executeRaw`
+    UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() + interval '2 seconds'
+    WHERE id = ${job.id}
+  `;
+  let scan: ReturnType<typeof scanAuditChain> | undefined;
+  try {
+    await testPrisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "AuditLog" IN ACCESS EXCLUSIVE MODE`;
+        scan = scanAuditChain(job);
+        await waitForBlockedTransaction(tx);
+        await tx.$executeRaw`SELECT pg_sleep(2.1)`;
+      },
+      { timeout: 8000 }
+    );
+    const result = await scan;
+    expect(result).toMatchObject({ checkedCount: 1, isValid: true });
+    expect(await publishAuditVerification(job, result!)).toBe(true);
+  } finally {
+    await scan;
+  }
+}, 15000);

@@ -27,24 +27,24 @@ export const dynamic = "force-dynamic";
  * contend on the global `brokermogger_audit_chain` advisory lock.
  */
 const SUSPICIOUS_AUDIT_WINDOW_MS = 60_000;
-const MAX_SUSPICIOUS_AUDIT_KEYS = 1_000;
+const MAX_SUSPICIOUS_AUDITS_PER_WINDOW = 60;
 const recentSuspiciousAudits = new Map<string, number>();
+let auditWindowStartedAt = 0;
+let auditsInWindow = 0;
 
 function shouldRecordSuspiciousAudit(key: string, now = Date.now()): boolean {
-  const last = recentSuspiciousAudits.get(key);
-  if (last !== undefined && now - last < SUSPICIOUS_AUDIT_WINDOW_MS) {
-    return false;
-  }
-  if (recentSuspiciousAudits.size >= MAX_SUSPICIOUS_AUDIT_KEYS) {
+  if (now - auditWindowStartedAt >= SUSPICIOUS_AUDIT_WINDOW_MS) {
+    auditWindowStartedAt = now;
+    auditsInWindow = 0;
     for (const [entryKey, ts] of recentSuspiciousAudits) {
       if (now - ts >= SUSPICIOUS_AUDIT_WINDOW_MS) recentSuspiciousAudits.delete(entryKey);
     }
-    if (recentSuspiciousAudits.size >= MAX_SUSPICIOUS_AUDIT_KEYS) {
-      const oldest = recentSuspiciousAudits.keys().next().value;
-      if (oldest !== undefined) recentSuspiciousAudits.delete(oldest);
-    }
   }
+  if (auditsInWindow >= MAX_SUSPICIOUS_AUDITS_PER_WINDOW) return false;
+  const last = recentSuspiciousAudits.get(key);
+  if (last !== undefined && now - last < SUSPICIOUS_AUDIT_WINDOW_MS) return false;
   recentSuspiciousAudits.set(key, now);
+  auditsInWindow += 1;
   return true;
 }
 

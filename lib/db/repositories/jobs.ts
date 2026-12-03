@@ -138,9 +138,12 @@ export async function claimDueJobs(
 }
 
 /** Database time is authoritative for lease expiry. Never revive an expired lease. */
-export async function heartbeatJob(job: JobLease): Promise<boolean> {
+export async function heartbeatJob(job: JobLease, minimumSeconds = 0): Promise<boolean> {
+  const lockSeconds = Math.max(env.JOB_LOCK_SECONDS, minimumSeconds);
   const changed = await prisma.$executeRaw`
-    UPDATE "BackgroundJob" SET "lockExpiresAt" = NOW() + (${env.JOB_LOCK_SECONDS}::text || ' seconds')::interval,
+    UPDATE "BackgroundJob" SET "lockExpiresAt" = GREATEST(
+      "lockExpiresAt", NOW() + (${lockSeconds}::text || ' seconds')::interval
+    ),
       "updatedAt" = NOW()
     WHERE id = ${job.id} AND "leaseToken" = ${job.leaseToken}
       AND status = 'RUNNING' AND "lockExpiresAt" > NOW()

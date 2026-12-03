@@ -1,4 +1,5 @@
-import { type PrismaClient } from "@prisma/client";
+import { expect, vi } from "vitest";
+import { type Prisma, type PrismaClient } from "@prisma/client";
 
 import { TEST_DATABASE_URL } from "../setup/integration-env";
 import {
@@ -51,3 +52,18 @@ export async function resetDatabase(): Promise<void> {
 }
 
 export { PROTECTED_TABLES };
+
+/** Wait until the other connection reaches the lock held by this fixture. */
+export async function waitForBlockedTransaction(tx: Prisma.TransactionClient) {
+  await vi.waitFor(
+    async () => {
+      const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+      ) AS blocked
+    `;
+      expect(row?.blocked).toBe(true);
+    },
+    { timeout: 3000 }
+  );
+}

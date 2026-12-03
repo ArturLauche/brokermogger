@@ -31,7 +31,8 @@ import { confirmResponse, deleteResponse, linkResponse } from "@/lib/responses/s
 import { systemActor } from "@/lib/permissions/actor";
 import { decryptField } from "@/lib/security/crypto";
 import type { ClaimedJob } from "@/lib/jobs/types";
-import { testPrisma } from "../../helpers/db";
+import { commitReceivedEmail } from "@/lib/db/repositories/receiving";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
 
 beforeEach(() => {
@@ -415,4 +416,42 @@ describe("optional Resend receiving adapter", () => {
       })
     ).rejects.toMatchObject({ code: "CONFLICT" });
   });
+});
+
+it("finishes an unowned job when account erasure removes the webhook while it waits", async () => {
+  const f = await fixture();
+  const event = await received(f.envelope.replyTo, "Synthetic reply");
+  const job = await claim();
+  await testPrisma.backgroundJob.update({
+    where: { id: job.id },
+    data: { relatedUserId: null },
+  });
+  let processing: ReturnType<typeof commitReceivedEmail> | undefined;
+  try {
+    await testPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${f.actor.userId} FOR UPDATE`;
+      processing = commitReceivedEmail(
+        event.stored.id,
+        { available: false, reason: "too_large" },
+        job
+      );
+      await waitForBlockedTransaction(tx);
+      await tx.emailWebhookEvent.delete({ where: { id: event.stored.id } });
+      await tx.user.update({
+        where: { id: f.actor.userId! },
+        data: { status: "DELETED" },
+      });
+    });
+    expect(await processing).toEqual({
+      message: "Received email already processed or erased.",
+    });
+    expect(
+      await testPrisma.backgroundJob.findUnique({ where: { id: job.id } })
+    ).toMatchObject({
+      relatedUserId: null,
+      leaseToken: job.leaseToken,
+    });
+  } finally {
+    await processing;
+  }
 });

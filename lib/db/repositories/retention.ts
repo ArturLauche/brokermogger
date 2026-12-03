@@ -284,13 +284,25 @@ export async function countConsentRecordsOlderThan(cutoff: Date): Promise<number
  * events are append-only; this must run inside the hatch.
  */
 export async function deleteRequestHistoryForRetention(
-  requestIds: readonly string[]
+  requestIds: readonly string[],
+  cutoff: Date
 ): Promise<{ snapshots: number; events: number; responses: number; requests: number }> {
   if (requestIds.length === 0) {
     return { snapshots: 0, events: 0, responses: 0, requests: 0 };
   }
-  const ids = [...requestIds];
   return withAppendOnlyDeletes(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "RemovalRequest"
+      WHERE id IN (${Prisma.join(requestIds)})
+        AND status = 'CLOSED' AND "deletedAt" IS NULL
+        AND COALESCE("closedAt", "updatedAt") <= ${cutoff}
+      ORDER BY id
+      FOR UPDATE
+    `;
+    const ids = locked.map(({ id }) => id);
+    if (ids.length === 0) {
+      return { snapshots: 0, events: 0, responses: 0, requests: 0 };
+    }
     const snapshots = await tx.requestSnapshot.deleteMany({
       where: { removalRequestId: { in: ids } },
     });

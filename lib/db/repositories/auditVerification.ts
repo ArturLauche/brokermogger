@@ -9,17 +9,20 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { CHAIN_SELECT } from "./audit";
 import { lockAuthorizedAccount } from "./access";
-import { hasCurrentLease } from "./jobs";
+import { hasCurrentLease, heartbeatJob } from "./jobs";
 import { lockJobLeaseInTx } from "./jobLease";
 
 export const AUDIT_VERIFICATION_PAGE_SIZE = 250;
 export const AUDIT_VERIFICATION_KEY = "recurring:VERIFY_AUDIT_CHAIN";
+const SCAN_TIMEOUT_MS = 120_000;
+const SCAN_LEASE_SECONDS = SCAN_TIMEOUT_MS / 1000 + 15;
 type VerificationJob = ClaimedJob<"VERIFY_AUDIT_CHAIN">;
 
 /** One stable MVCC snapshot allows appends and retention to continue without a global writer lock. */
 export async function scanAuditChain(job: VerificationJob) {
   parseJobPayload("VERIFY_AUDIT_CHAIN", job.payload);
-  if (!(await hasCurrentLease(job))) return null;
+  // Reserve enough lease time before occupying the only connection in a small pool.
+  if (!(await heartbeatJob(job, SCAN_LEASE_SECONDS))) return null;
   const startedAt = new Date();
   const result = await prisma.$transaction(
     async (tx) => {
@@ -66,7 +69,7 @@ export async function scanAuditChain(job: VerificationJob) {
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-      timeout: 120_000,
+      timeout: SCAN_TIMEOUT_MS,
       maxWait: 5000,
     }
   );
