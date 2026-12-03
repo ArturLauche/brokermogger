@@ -143,6 +143,11 @@ export async function runClaimedJob(
           attemptCount: job.attemptCount,
           errorMessage: result.message,
           durationMs,
+          ...(job.idempotencyKey.startsWith("recurring:") &&
+          result.repeatAfterSeconds &&
+          result.repeatAfterSeconds > 0
+            ? { runAt: new Date(Date.now() + result.repeatAfterSeconds * 1000) }
+            : {}),
         });
         if (!saved) {
           log.warn(

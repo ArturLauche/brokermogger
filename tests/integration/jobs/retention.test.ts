@@ -3,6 +3,10 @@ import {
   deleteRequestHistoryForRetention,
   deleteConsentRecordsOlderThan,
 } from "@/lib/db/repositories/retention";
+import { claimDueJobs } from "@/lib/db/repositories/jobs";
+import { createJobHandlers } from "@/lib/jobs/handlers";
+import { runClaimedJob } from "@/lib/jobs/queue";
+import { ensureRecurringJobs, RECURRING_INTERVAL_SECONDS } from "@/lib/jobs/recurring";
 import { runRetentionSweep } from "@/lib/jobs/retentionSweep";
 import { encryptBytes, sha256Hex } from "@/lib/security/crypto";
 import { MemoryStorageAdapter, setStorageForTests } from "@/lib/storage";
@@ -67,6 +71,7 @@ describe("resumable retention cleanup", () => {
   it("includes unfinished purges in a dry run without deleting any object", async () => {
     const { rows, storage } = await pendingFiles(3);
     const result = await runRetentionSweep({ dryRun: true });
+    expect(result.message).toMatch(/consent count includes all age-eligible records/);
     expect(result.metadata).toMatchObject({
       unfinishedFilePurgesRemaining: 3,
       evidence: 0,
@@ -214,4 +219,57 @@ it("erases history committed by a callback holding the closed request lock", asy
   } finally {
     await cleanup;
   }
+});
+
+it("defers recurring retention after a storage outage exhausts its retries", async () => {
+  const { storage } = await pendingFiles(1);
+  vi.spyOn(storage, "delete").mockRejectedValue(new Error("Synthetic storage outage"));
+  await ensureRecurringJobs();
+  const idempotencyKey = "recurring:RETENTION_SWEEP";
+  const { id } = await testPrisma.backgroundJob.update({
+    where: { idempotencyKey },
+    data: { priority: 0, maxAttempts: 2 },
+  });
+  const handlers = createJobHandlers();
+  const [first] = await claimDueJobs("retention-worker", 1);
+  expect(first?.id).toBe(id);
+  const started = Date.now();
+  await runClaimedJob(first!, handlers);
+  const retry = await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } });
+  expect(retry).toMatchObject({ status: "RETRYABLE", attemptCount: 1 });
+  expect(retry.runAt.getTime()).toBeGreaterThanOrEqual(started + 60_000);
+
+  const due = new Date(Date.now() - 1000);
+  await testPrisma.backgroundJob.update({ where: { id }, data: { runAt: due } });
+  const [last] = await claimDueJobs("retention-worker", 1);
+  expect(last?.id).toBe(id);
+  const lastStarted = Date.now();
+  await runClaimedJob(last!, handlers);
+  const failed = await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } });
+  expect(failed).toMatchObject({ status: "FAILED", attemptCount: 2 });
+  expect(failed.runAt.getTime()).toBeGreaterThanOrEqual(
+    lastStarted + RECURRING_INTERVAL_SECONDS.RETENTION_SWEEP * 1000
+  );
+
+  await ensureRecurringJobs();
+  expect(
+    await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } })
+  ).toMatchObject({
+    status: "FAILED",
+    attemptCount: 2,
+    runAt: failed.runAt,
+  });
+  expect((await claimDueJobs("restart-worker", 10)).map((job) => job.id)).not.toContain(
+    id
+  );
+
+  await testPrisma.backgroundJob.update({ where: { id }, data: { runAt: due } });
+  await ensureRecurringJobs();
+  expect(
+    await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } })
+  ).toMatchObject({
+    status: "PENDING",
+    attemptCount: 0,
+  });
+  expect((await claimDueJobs("restart-worker", 10)).map((job) => job.id)).toContain(id);
 });

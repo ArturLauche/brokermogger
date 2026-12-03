@@ -79,8 +79,8 @@ export interface JobResult {
   retryAfterSeconds?: number;
   /**
    * Successful recurring pass: keep the same job row, reset attempts, and run
-   * again after this many seconds. Distinct from `retryAfterSeconds`, which
-   * counts as a failed attempt.
+   * again after this many seconds. For a recurring job that exhausts
+   * `retryAfterSeconds` attempts, this delays reconciliation of its failed row.
    */
   repeatAfterSeconds?: number;
 }

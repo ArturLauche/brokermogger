@@ -253,10 +253,15 @@ export async function markJobFailed(input: {
   attemptCount: number;
   errorMessage: string;
   durationMs: number;
+  runAt?: Date;
 }): Promise<boolean> {
   return finishAttempt(
     input.job,
-    { status: "FAILED", lastError: input.errorMessage.slice(0, 2000) },
+    {
+      status: "FAILED",
+      lastError: input.errorMessage.slice(0, 2000),
+      ...(input.runAt ? { runAt: input.runAt } : {}),
+    },
     { level: "ERROR", message: input.errorMessage, durationMs: input.durationMs }
   );
 }
@@ -317,7 +322,8 @@ export async function findJobByIdempotency(
  * Enqueue a recurring job, or revive it when the previous pass completed,
  * failed, was cancelled, or exhausted its retries. Pending and running rows,
  * and retryable rows that still have attempts left, are left alone so two
- * workers starting at once cannot double-schedule.
+ * workers starting at once cannot double-schedule. A failed row can defer
+ * reconciliation until its recorded next run.
  */
 export async function ensureRecurringJob<T extends JobType>(
   options: EnqueueOptions<T>
@@ -346,6 +352,7 @@ export async function ensureRecurringJob<T extends JobType>(
       id: existing.id,
       status: existing.status,
       attemptCount: existing.attemptCount,
+      ...(existing.status === "FAILED" ? { runAt: { lte: new Date() } } : {}),
     },
     data: {
       type: options.type,

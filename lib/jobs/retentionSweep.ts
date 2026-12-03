@@ -149,7 +149,8 @@ export async function runRetentionSweep(
     });
     log.info({ dryRun: true, ...counts }, "Retention dry run");
     return {
-      message: "Retention dry run.",
+      message:
+        "Retention dry run. The consent count includes all age-eligible records, including protected records.",
       metadata: counts,
     };
   }
