@@ -49,3 +49,15 @@ it("cannot declare a public deployment ready with abuse protection disabled", ()
     ).ready
   ).toBe(false);
 });
+it("warns and refuses readiness when APP_ENV is not production", () => {
+  const result = deploymentPreflight(
+    {
+      APP_ENV: "staging",
+      TRUSTED_PROXY_IP_HEADER: "x-real-ip",
+      RATE_LIMIT_ENABLED: true,
+    },
+    true
+  );
+  expect(result.ready).toBe(false);
+  expect(result.warnings.join(" ")).toContain("APP_ENV");
+});

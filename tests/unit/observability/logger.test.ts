@@ -50,5 +50,6 @@ describe("safeMeta", () => {
   it("truncates long strings so an identifier cannot fill the log", () => {
     const value = "a".repeat(250);
     expect(safeMeta({ value }, ["value"]).value).toBe(`${"a".repeat(200)}...`);
+    expect(safeMeta({ tags: [value] }, ["tags"]).tags).toEqual([`${"a".repeat(200)}...`]);
   });
 });

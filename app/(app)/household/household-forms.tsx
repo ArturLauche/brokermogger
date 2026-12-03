@@ -23,6 +23,12 @@ export function InvitationForm() {
     initialActionState(initial)
   );
   const [relationship, setRelationship] = useState(state.values.relationship);
+  const [prevRelationship, setPrevRelationship] = useState(state.values.relationship);
+
+  if (prevRelationship !== state.values.relationship) {
+    setPrevRelationship(state.values.relationship);
+    setRelationship(state.values.relationship);
+  }
   return (
     <form
       action={action}

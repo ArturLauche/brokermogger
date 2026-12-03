@@ -17,7 +17,17 @@ export function LocationFields({
   error?: string | undefined;
 }) {
   const [country, setCountry] = useState(countryCode);
-  const [selectedState, setSelectedState] = useState(() => normalizeUsState(region) ?? "");
+  const [selectedState, setSelectedState] = useState(
+    () => normalizeUsState(region) ?? ""
+  );
+  const [prevProps, setPrevProps] = useState({ countryCode, region });
+
+  if (prevProps.countryCode !== countryCode || prevProps.region !== region) {
+    setPrevProps({ countryCode, region });
+    setCountry(countryCode);
+    setSelectedState(normalizeUsState(region) ?? "");
+  }
+
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
@@ -26,7 +36,15 @@ export function LocationFields({
           id="countryCode"
           name="countryCode"
           value={country}
-          onChange={(event) => setCountry(event.target.value)}
+          onChange={(event) => {
+            const nextCountry = event.target.value;
+            setCountry(nextCountry);
+            if (nextCountry === "US") {
+              setSelectedState(
+                nextCountry === countryCode ? (normalizeUsState(region) ?? "") : ""
+              );
+            }
+          }}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
         >
           {Object.entries(COUNTRY_NAMES)

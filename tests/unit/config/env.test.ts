@@ -127,3 +127,39 @@ it("never permits disabled production abuse controls, including private instance
   vi.stubEnv("RATE_LIMIT_ENABLED", "false");
   expect(() => getEnv()).toThrow(/RATE_LIMIT_ENABLED/);
 });
+
+it("trims trailing slashes from APP_BASE_URL and rejects embedded credentials", () => {
+  productionConfiguration();
+  vi.stubEnv("TRUSTED_PROXY_IP_HEADER", "x-real-ip");
+  vi.stubEnv("APP_BASE_URL", "https://privacy.example.org///");
+  expect(getEnv().APP_BASE_URL).toBe("https://privacy.example.org");
+
+  vi.stubEnv("APP_BASE_URL", "https://user:pass@privacy.example.org");
+  resetEnvCacheForTests();
+  expect(() => getEnv()).toThrow(/embedded credentials/i);
+});
+
+it("rejects short or placeholder CRON_SECRET and METRICS_TOKEN in production", () => {
+  productionConfiguration();
+  vi.stubEnv("TRUSTED_PROXY_IP_HEADER", "x-real-ip");
+  vi.stubEnv("CRON_SECRET", "short-secret");
+  expect(() => getEnv()).toThrow(/CRON_SECRET/);
+
+  productionConfiguration();
+  vi.stubEnv("TRUSTED_PROXY_IP_HEADER", "x-real-ip");
+  vi.stubEnv("METRICS_TOKEN", "replace-me-with-something-over-32-chars!!");
+  expect(() => getEnv()).toThrow(/METRICS_TOKEN/);
+});
+
+it("enforces HTTPS, rate limits and strong secrets in staging when live email sending is enabled", () => {
+  vi.stubEnv("APP_ENV", "staging");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("APP_BASE_URL", "http://staging.example.org");
+  vi.stubEnv("AUTH_SECRET", "short");
+  vi.stubEnv("EMAIL_PROVIDER", "resend");
+  vi.stubEnv("RESEND_API_KEY", "re_test_key");
+  vi.stubEnv("ALLOW_EXTERNAL_SENDING", "true");
+  vi.stubEnv("RATE_LIMIT_ENABLED", "false");
+  resetEnvCacheForTests();
+  expect(() => getEnv()).toThrow(/RATE_LIMIT_ENABLED|https|AUTH_SECRET/);
+});

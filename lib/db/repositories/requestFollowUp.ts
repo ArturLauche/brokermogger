@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
 import { AppError } from "@/lib/core/errors";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
 import { followUpKindSchema, type FollowUpKind } from "@/lib/requests/followUpKind";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
+import { evaluateManualReview } from "@/lib/requests/manualReview";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import type { JobLease } from "@/lib/jobs/types";
@@ -402,9 +404,27 @@ export async function commitFollowUpDraft(
         method.type === delivery.destinationType &&
         method.value.trim() === (delivery.destinationValue ?? "").trim()
     );
-    const selectedContactVerified = selectedContact
-      ? contactVerificationComplete(selectedContact) || selectedContact.isVerified
-      : false;
+    const selectedContactVerified = Boolean(selectedContact?.isVerified);
+    const hasSensitiveIdentifier =
+      request.includedIdentifierIds.length > 0 &&
+      (await tx.profileIdentifier.count({
+        where: {
+          profileId: request.profileId,
+          id: { in: request.includedIdentifierIds },
+          sensitivity: "SENSITIVE",
+          deletedAt: null,
+        },
+      })) > 0;
+    const previouslyRejected =
+      (await tx.removalRequest.count({
+        where: {
+          userId: request.userId,
+          brokerId: request.brokerId,
+          id: { not: request.id },
+          status: "REJECTED",
+          deletedAt: null,
+        },
+      })) > 0;
     const ruleVersion = input.snapshot.legalRuleVersionId
       ? await tx.legalRuleVersion.findUnique({
           where: { id: input.snapshot.legalRuleVersionId },
@@ -435,9 +455,9 @@ export async function commitFollowUpDraft(
       brokerRequiresId,
       profileIsOtherPerson: request.profile.kind !== "SELF",
       consentStatus: request.profile.consentStatus,
-      includesSensitiveIdentifiers: false,
+      includesSensitiveIdentifiers: hasSensitiveIdentifier,
       hasVerifiedContactMethod: selectedContactVerified,
-      brokerPreviouslyRejected: false,
+      brokerPreviouslyRejected: previouslyRejected,
       hasCustomText: false,
       targetsRestrictedSource: request.broker.riskTier === "RESTRICTED",
       riskTier: request.broker.riskTier,
@@ -512,6 +532,3 @@ export async function commitFollowUpDraft(
     return { created: true };
   });
 }
-import { evaluateManualReview } from "@/lib/requests/manualReview";
-import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
-import { contactVerificationComplete } from "@/lib/brokers/readiness";

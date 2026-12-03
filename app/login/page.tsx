@@ -22,6 +22,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { env } from "@/lib/config/env";
+import { safeNextPath } from "@/lib/auth/redirect";
 
 import { requestMagicLink } from "./actions";
 
@@ -39,13 +40,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_email: "Enter an email address in the format name@example.org.",
   missing_email: "Enter the email address you want to sign in with.",
 };
-
-function safeNextPath(raw: string | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login")) {
-    return "";
-  }
-  return raw.slice(0, 500);
-}
 
 export default async function LoginPage({
   searchParams,

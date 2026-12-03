@@ -19,3 +19,18 @@ export function magicLinkUrlForInstance(url: string, applicationUrl: string): st
   link.search = callback.search;
   return link.href;
 }
+
+/** Ensures relative post-login redirects stay inside the application. */
+export function safeNextPath(raw: string | undefined, fallback = ""): string {
+  const candidate = raw?.trim() ?? "";
+  if (
+    !candidate ||
+    !candidate.startsWith("/") ||
+    candidate.startsWith("//") ||
+    candidate.startsWith("/login") ||
+    /[\r\n\\]/.test(candidate)
+  ) {
+    return fallback;
+  }
+  return candidate.slice(0, 500);
+}

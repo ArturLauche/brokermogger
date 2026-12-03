@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { signIn } from "@/lib/auth";
 import { withMagicLinkContext } from "@/lib/auth/magicLinkContext";
+import { safeNextPath } from "@/lib/auth/redirect";
 import { readRequestContext } from "@/lib/auth/requestContext";
 import { createLogger } from "@/lib/observability/logger";
 
@@ -29,21 +30,8 @@ const requestSchema = z.object({
   email: z.email().max(254),
 });
 
-function safeRedirectTarget(raw: string): string {
-  if (
-    !raw ||
-    !raw.startsWith("/") ||
-    raw.startsWith("//") ||
-    raw.startsWith("/login") ||
-    /[\r\n\\]/.test(raw)
-  ) {
-    return "/dashboard";
-  }
-  return raw.slice(0, 500);
-}
-
 export async function requestMagicLink(formData: FormData): Promise<void> {
-  const redirectTo = safeRedirectTarget(String(formData.get("next") ?? "").trim());
+  const redirectTo = safeNextPath(String(formData.get("next") ?? ""), "/dashboard");
   const parsed = requestSchema.safeParse({
     email: String(formData.get("email") ?? "")
       .trim()

@@ -143,4 +143,20 @@ describe("parseDatabaseConnectionSettings", () => {
       expect((error as Error).message).not.toContain("secret-value");
     }
   });
+
+  it("rejects unsupported sslmode values without echoing the raw value", () => {
+    for (const requireExplicitSsl of [false, true]) {
+      let error: unknown;
+      try {
+        parseDatabaseConnectionSettings(withParams("sslmode=secret-bad-mode"), {
+          requireExplicitSsl,
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConfigurationError);
+      expect((error as Error).message).toMatch(/sslmode/i);
+      expect((error as Error).message).not.toContain("secret-bad-mode");
+    }
+  });
 });

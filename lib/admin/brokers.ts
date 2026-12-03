@@ -39,6 +39,7 @@ export function saveCoverage(actor: ActorContext, raw: unknown) {
   return changed(actor, "admin.broker_updated", () => saveBrokerCoverage(actor, raw));
 }
 export async function setBrokerSending(actor: ActorContext, raw: unknown) {
+  requirePermission(actor, "admin:broker:manage");
   const result = await changeBrokerSending(actor, raw);
   invalidateCatalogCache();
   return result;

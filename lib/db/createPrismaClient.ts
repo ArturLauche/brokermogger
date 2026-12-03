@@ -151,19 +151,19 @@ export function parseDatabaseConnectionSettings(
     "verify-ca",
     "verify-full",
   ]);
+  const sslmode = url.searchParams.get("sslmode");
+  if (sslmode !== null && !VALID_SSLMODES.has(sslmode))
+    throw new ConfigurationError(
+      "DATABASE_URL sslmode must be one of disable, allow, prefer, require, verify-ca or verify-full."
+    );
 
   if (options.requireExplicitSsl) {
-    const sslmode = url.searchParams.get("sslmode");
     const isLoopback = LOOPBACK_HOSTS.has(hostnameOf(url));
     const isSocket = url.hostname === "" && url.searchParams.has("host");
     if (!isLoopback && !isSocket && !sslmode)
       throw new ConfigurationError(
         "DATABASE_URL must set an explicit sslmode for a non-loopback host in production. " +
           "Use sslmode=verify-full with sslrootcert where possible, or sslmode=disable only for a trusted private network such as Docker Compose."
-      );
-    if (sslmode && !VALID_SSLMODES.has(sslmode))
-      throw new ConfigurationError(
-        `DATABASE_URL sslmode "${sslmode}" is not a valid PostgreSQL SSL mode.`
       );
   }
 
