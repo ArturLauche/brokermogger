@@ -128,6 +128,8 @@ record categories. See [export contents, exclusions and recovery](account-export
 Run the new migrations with app and workers stopped before restarting both
 runtimes. Callback ownership now depends on a provider-issued receipt. The
 migration detaches pending events attributed solely through a manually
-reconciled ID. Existing manually reconciled IDs remain available in full account
-exports as historical references. If an earlier version already recorded delivery
-based on one of those IDs, verify that history against the provider records.
+reconciled ID and clears the ownership of their queued jobs in the same statement.
+For a large delivery ledger, rehearse the migration on a restored copy to size
+the maintenance window. Existing manually reconciled IDs remain available in full
+account exports as historical references. If an earlier version already recorded
+delivery based on one of those IDs, verify that history against the provider records.
