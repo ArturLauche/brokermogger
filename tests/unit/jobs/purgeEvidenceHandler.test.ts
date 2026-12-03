@@ -62,6 +62,7 @@ describe("PURGE_EVIDENCE job handler", () => {
         relatedUserId: "user-1",
       })
     );
+    expect(mocks.listUnfinishedFilePurges).toHaveBeenCalledWith(100, "user-1");
     expect(mocks.listRetentionDueEvidence).not.toHaveBeenCalled();
     expect(mocks.purgePrivateFile).toHaveBeenCalledTimes(1);
     expect(mocks.purgePrivateFile).toHaveBeenCalledWith(unfinished);
@@ -77,6 +78,7 @@ describe("PURGE_EVIDENCE job handler", () => {
         relatedUserId: "user-1",
       })
     );
+    expect(mocks.listUnfinishedFilePurges).toHaveBeenCalledWith(100, "user-1");
     expect(mocks.listRetentionDueEvidence).not.toHaveBeenCalled();
     expect(mocks.purgePrivateFile).toHaveBeenCalledTimes(1);
   });

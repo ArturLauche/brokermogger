@@ -1,7 +1,10 @@
 import { type PrismaClient } from "@prisma/client";
 
 import { TEST_DATABASE_URL } from "../setup/integration-env";
-import { createPrismaClient } from "@/lib/db/createPrismaClient";
+import {
+  createPrismaClient,
+  parseDatabaseConnectionSettings,
+} from "@/lib/db/createPrismaClient";
 
 /**
  * Prisma client for integration tests. Always bound to TEST_DATABASE_URL by
@@ -20,31 +23,24 @@ const PROTECTED_TABLES = [
   "ConsentRecord",
 ];
 
-function targetSchema(): string {
-  const schema = new URL(TEST_DATABASE_URL).searchParams.get("schema") || "public";
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(schema)) {
-    throw new Error(`Refusing to reset database with invalid schema name: ${schema}`);
-  }
-  return schema;
-}
-
 /**
  * Truncates every application table. Append-only tables are protected by
  * database triggers, so the retention escape hatch is opened for the
  * truncating transaction only.
  */
 export async function resetDatabase(): Promise<void> {
-  const schema = targetSchema();
-  const tables = await testPrisma.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables
-    WHERE schemaname = ${schema} AND tablename NOT LIKE '_prisma%'
+  const { schema } = parseDatabaseConnectionSettings(TEST_DATABASE_URL);
+  const tables = await testPrisma.$queryRaw<{ qualifiedName: string }[]>`
+    SELECT format('%I.%I', schemaname, tablename) AS "qualifiedName"
+    FROM pg_tables
+    WHERE schemaname = ${schema} AND tablename <> '_prisma_migrations'
   `;
 
   if (tables.length === 0) {
     return;
   }
 
-  const quoted = tables.map((table) => `"${schema}"."${table.tablename}"`).join(", ");
+  const quoted = tables.map((table) => table.qualifiedName).join(", ");
 
   await testPrisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(

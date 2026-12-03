@@ -160,3 +160,22 @@ describe("parseDatabaseConnectionSettings", () => {
     }
   });
 });
+
+it("validates the effective PostgreSQL host and rejects ambiguous SSL modes", () => {
+  expect(() =>
+    parseDatabaseConnectionSettings(
+      "postgresql://fixture@localhost/db?host=remote.example",
+      {
+        requireExplicitSsl: true,
+      }
+    )
+  ).toThrow(/explicit sslmode/);
+  expect(() =>
+    parseDatabaseConnectionSettings(
+      "postgresql://fixture@remote.example/db?sslmode=verify-full&sslmode=disable",
+      {
+        requireExplicitSsl: true,
+      }
+    )
+  ).toThrow(/at most one sslmode/);
+});

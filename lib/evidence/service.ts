@@ -138,7 +138,7 @@ export async function downloadEvidence(
       code: "STORAGE_FAILED",
       message: "The downloaded file does not match its stored integrity checksum.",
     });
-  await markEvidenceAccessed(file.id);
+  await markEvidenceAccessed(actor, file.id, file.userId);
   await recordAudit({
     actor,
     action: "evidence.downloaded",

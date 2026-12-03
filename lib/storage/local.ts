@@ -89,10 +89,19 @@ export class LocalStorageAdapter implements StoragePort {
     await rm(`${filePath}.pending`, { force: true });
     const dir = path.dirname(filePath);
     const prefix = `${path.basename(filePath)}.`;
-    const entries = await readdir(dir).catch(() => [] as string[]);
+    const entries = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
     await Promise.all(
       entries
-        .filter((entry) => entry.startsWith(prefix) && entry.endsWith(".pending"))
+        .filter(
+          (entry) =>
+            entry.startsWith(prefix) &&
+            /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.pending$/i.test(
+              entry.slice(prefix.length)
+            )
+        )
         .map((entry) => rm(path.join(dir, entry), { force: true }))
     );
   }

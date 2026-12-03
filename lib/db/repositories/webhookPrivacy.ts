@@ -40,6 +40,7 @@ export async function backfillWebhookPayloads(pageSize: number) {
             where: {
               provider: { in: ["RESEND", "SANDBOX"] },
               dispatchState: { not: "CANCELLED" },
+              reconciledAt: null,
               providerMessageId,
             },
             select: { userId: true },

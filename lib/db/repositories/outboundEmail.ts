@@ -210,6 +210,7 @@ export async function recordWebhookEvent(
             where: {
               providerMessageId: messageId,
               dispatchState: { not: "CANCELLED" },
+              reconciledAt: null,
               provider: { in: ["RESEND", "SANDBOX"] },
             },
             select: { userId: true },

@@ -126,7 +126,10 @@ export function createJobHandlers(): JobHandlerRegistry {
     },
 
     async PURGE_EVIDENCE(job): Promise<JobResult> {
-      const unfinished = await listUnfinishedFilePurges(100);
+      const unfinished = await listUnfinishedFilePurges(
+        100,
+        job.relatedUserId ?? undefined
+      );
       // User-triggered erasure/export jobs only drain explicitly marked
       // PURGE_PENDING / abandoned UPLOADING files and must never trigger
       // instance-wide retention deletion across other accounts.
@@ -154,7 +157,7 @@ export function createJobHandlers(): JobHandlerRegistry {
       return {
         message: `Purged ${files.length} evidence files.`,
         ...((unfinished.length >= 100 || retentionDue.length >= 100) &&
-        job.idempotencyKey?.startsWith("recurring:")
+        (job.relatedUserId || job.idempotencyKey.startsWith("recurring:"))
           ? { repeatAfterSeconds: 1 }
           : recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_EVIDENCE)),
       };

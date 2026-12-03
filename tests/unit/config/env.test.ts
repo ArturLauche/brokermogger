@@ -164,7 +164,6 @@ it("enforces HTTPS, rate limits and strong secrets in staging when live email se
   expect(() => getEnv()).toThrow(/RATE_LIMIT_ENABLED|https|AUTH_SECRET/);
 });
 
-
 it("accepts an unconfigured receiving domain from the example environment", () => {
   vi.stubEnv("RESEND_RECEIVING_DOMAIN", "");
   resetEnvCacheForTests();

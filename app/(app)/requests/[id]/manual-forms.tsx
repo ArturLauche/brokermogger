@@ -226,7 +226,7 @@ export function ReconciliationForm({
         <FieldError id={`${prefix}-error`} message={state.fieldErrors.outcome} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${prefix}-provider`}>Provider message ID (optional)</Label>
+        <Label htmlFor={`${prefix}-provider`}>Provider reference (optional)</Label>
         <Input
           id={`${prefix}-provider`}
           name="providerMessageId"
@@ -235,7 +235,8 @@ export function ReconciliationForm({
           aria-describedby={`${prefix}-provider-hint ${prefix}-provider-error`}
         />
         <p id={`${prefix}-provider-hint`} className="text-sm text-muted-foreground">
-          An ID from the provider’s record helps match later delivery updates.
+          If the provider accepted the message, you can keep its reference as a private
+          record of this check.
         </p>
         <FieldError
           id={`${prefix}-provider-error`}

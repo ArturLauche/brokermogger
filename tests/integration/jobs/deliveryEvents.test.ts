@@ -97,7 +97,7 @@ async function receipt(providerMessageId: string, type = "email.delivered") {
 }
 
 describe("atomic provider delivery receipts", () => {
-  it("keeps unmatched callback jobs unowned when reconciliation requeues them", async () => {
+  it("keeps unmatched callback jobs unowned when a receipt requeues them", async () => {
     const f = await sent();
     const unmatched = await receipt(randomUUID());
     await testPrisma.backgroundJob.update({

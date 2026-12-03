@@ -39,6 +39,14 @@ const MAX_TIMEOUT_MS = 10 * 60 * 1_000;
  */
 const PLAIN_SCHEMA_IDENTIFIER = /^[a-z_][a-z0-9_$]*$/;
 const MAX_IDENTIFIER_BYTES = 63;
+const VALID_SSLMODES = new Set([
+  "disable",
+  "allow",
+  "prefer",
+  "require",
+  "verify-ca",
+  "verify-full",
+]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 function hostnameOf(url: URL): string {
@@ -143,23 +151,21 @@ export function parseDatabaseConnectionSettings(
       "DATABASE_URL options must not set search_path. Schema selection is controlled by the schema parameter so generated SQL and raw SQL cannot diverge."
     );
 
-  const VALID_SSLMODES = new Set([
-    "disable",
-    "allow",
-    "prefer",
-    "require",
-    "verify-ca",
-    "verify-full",
-  ]);
-  const sslmode = url.searchParams.get("sslmode");
-  if (sslmode !== null && !VALID_SSLMODES.has(sslmode))
+  const sslModes = url.searchParams.getAll("sslmode");
+  if (sslModes.length > 1)
+    throw new ConfigurationError("DATABASE_URL must contain at most one sslmode.");
+  const sslmode = sslModes[0];
+  if (sslmode !== undefined && !VALID_SSLMODES.has(sslmode))
     throw new ConfigurationError(
       "DATABASE_URL sslmode must be one of disable, allow, prefer, require, verify-ca or verify-full."
     );
 
   if (options.requireExplicitSsl) {
-    const isLoopback = LOOPBACK_HOSTS.has(hostnameOf(url));
-    const isSocket = url.hostname === "" && url.searchParams.has("host");
+    // pg-connection-string gives an explicit host parameter precedence over
+    // the URL authority. Check the same effective destination.
+    const host = url.searchParams.getAll("host").at(-1) || hostnameOf(url);
+    const isLoopback = LOOPBACK_HOSTS.has(host.toLowerCase());
+    const isSocket = host.startsWith("/") || /^%2f/i.test(host);
     if (!isLoopback && !isSocket && !sslmode)
       throw new ConfigurationError(
         "DATABASE_URL must set an explicit sslmode for a non-loopback host in production. " +

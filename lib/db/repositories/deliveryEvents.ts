@@ -35,6 +35,7 @@ export async function applyStoredDeliveryEvent(
           where: {
             provider: { in: ["RESEND", "SANDBOX"] },
             dispatchState: { not: "CANCELLED" },
+            reconciledAt: null,
             providerMessageId: payload.data.data.email_id,
           },
           take: 2,
@@ -85,8 +86,7 @@ export async function applyStoredDeliveryEvent(
       return expired
         ? { message: "Unmatched delivery event expired without changing a request." }
         : {
-            message:
-              "Delivery event is waiting for its provider receipt or reconciliation.",
+            message: "Delivery event is waiting for a matching provider receipt.",
             retryAfterSeconds: Math.min(60 * 2 ** Math.min(job.attemptCount, 8), 3600),
           };
     }
@@ -110,6 +110,16 @@ export async function applyStoredDeliveryEvent(
     }
     const current = await tx.outboundEmail.findUnique({ where: { id: ledger.id } });
     if (!current) return { message: "The corresponding outbound message was erased." };
+    if (
+      current.dispatchState === "CANCELLED" ||
+      current.reconciledAt ||
+      current.providerMessageId !== payload.data.data.email_id
+    ) {
+      return {
+        message: "The provider receipt changed while processing; retrying the match.",
+        retryAfterSeconds: 60,
+      };
+    }
     const incoming: EmailStatus =
       outcome === "delivered"
         ? "DELIVERED"
@@ -237,7 +247,7 @@ export async function applyStoredDeliveryEvent(
   });
 }
 
-/** Reconciliation can supply the provider ID after a callback arrived too early. */
+/** A trusted send receipt wakes callbacks that arrived before it was recorded. */
 export async function requeueUnmatchedDeliveryInTx(
   tx: PrismaTransaction,
   userId: string,
@@ -254,8 +264,8 @@ export async function requeueUnmatchedDeliveryInTx(
     take: 100,
   });
   for (const event of events) {
-    // Do not assign ownerUserId from user-supplied reconciliation input; let
-    // applyStoredDeliveryEvent bind ownership after unambiguous ledger matching.
+    // Keep unmatched jobs unowned until
+    // applyStoredDeliveryEvent finds an unambiguous ledger match.
     await tx.backgroundJob.upsert({
       where: { idempotencyKey: `webhook:${event.id}` },
       create: {

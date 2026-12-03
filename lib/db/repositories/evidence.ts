@@ -144,16 +144,6 @@ export async function getOwnedEvidenceForDownload(
   ) {
     throw new NotFoundError("This file is expired or no longer available.");
   }
-  const owner = await prisma.user.findFirst({
-    where: {
-      id: file.userId,
-      status: "ACTIVE",
-      deletedAt: null,
-      deletionRequestedAt: null,
-    },
-    select: { id: true },
-  });
-  if (!owner) throw new NotFoundError("This file is no longer available.");
   return file;
 }
 
@@ -366,18 +356,35 @@ export async function countUnfinishedFilePurges() {
   return prisma.evidenceFile.count({ where: unfinishedFilePurgesWhere() });
 }
 
-export async function listUnfinishedFilePurges(take = 100) {
+export async function listUnfinishedFilePurges(take = 100, userId?: string) {
   return prisma.evidenceFile.findMany({
-    where: unfinishedFilePurgesWhere(),
+    where: { ...unfinishedFilePurgesWhere(), ...(userId ? { userId } : {}) },
     take,
     orderBy: { updatedAt: "asc" },
   });
 }
 
-export async function markEvidenceAccessed(id: string) {
-  return prisma.evidenceFile.update({
-    where: { id },
-    data: { accessCount: { increment: 1 }, lastAccessedAt: new Date() },
+/** Recheck access after the object read and before handing bytes to the caller. */
+export async function markEvidenceAccessed(
+  actor: ActorContext,
+  id: string,
+  ownerUserId: string
+) {
+  requirePermission(actor, "evidence:download", { ownerUserId });
+  return prisma.$transaction(async (tx) => {
+    await lockActiveAccount(tx, ownerUserId);
+    const updated = await tx.evidenceFile.updateMany({
+      where: {
+        id,
+        userId: ownerUserId,
+        deletedAt: null,
+        storageState: "READY",
+        purgedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      data: { accessCount: { increment: 1 }, lastAccessedAt: new Date() },
+    });
+    if (updated.count !== 1) throw new NotFoundError("This file is no longer available.");
   });
 }
 

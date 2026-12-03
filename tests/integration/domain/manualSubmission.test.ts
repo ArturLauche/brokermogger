@@ -1,4 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { decryptField } from "@/lib/security/crypto";
+import { getWebhookEventById } from "@/lib/db/repositories/outboundEmail";
+import {
+  storeAndQueueEmailWebhook,
+  processStoredEmailWebhook,
+} from "@/lib/jobs/emailWebhook";
+import { type ClaimedJob } from "@/lib/jobs/types";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest, applyRequestStatus } from "@/lib/db/repositories/requests";
 import {
@@ -289,15 +296,55 @@ describe("uncertain delivery reconciliation", () => {
     expect((await getOwnedRequest(f.actor, f.request.id)).status).toBe(
       "WAITING_FOR_BROKER"
     );
-    expect(await testPrisma.outboundEmail.findFirstOrThrow()).toMatchObject({
+    const reconciled = await testPrisma.outboundEmail.findFirstOrThrow();
+    expect(reconciled).toMatchObject({
       dispatchState: "ACCEPTED",
       reconciledById: f.user.id,
+      providerMessageId: null,
     });
+    expect(
+      decryptField(reconciled.reconciliationReferenceEnc!, {
+        table: "OutboundEmail",
+        column: "reconciliationReferenceEnc",
+        recordId: reconciled.id,
+      })
+    ).toBe(f.command.providerMessageId);
     expect(getEmailProvider().sendEmail).toHaveBeenCalledTimes(1);
     await expect(
       reconcileDelivery(f.actor, { ...f.command, outcome: "not_sent" })
     ).rejects.toMatchObject({ code: "CONFLICT" });
   });
+  it("keeps a manually recorded reference separate from signed delivery events", async () => {
+    const f = await uncertain();
+    await markJobCompleted(f.job, { message: "Synthetic worker stopped." }, 1);
+    await testPrisma.outboundEmail.update({
+      where: { id: f.command.outboundEmailId },
+      data: { provider: "RESEND" },
+    });
+    await reconcileDelivery(f.actor, f.command);
+    const stored = await storeAndQueueEmailWebhook({
+      provider: "resend",
+      eventId: "resend:synthetic-delivery",
+      eventType: "email.delivered",
+      signatureVerified: true,
+      payloadJson: { data: { email_id: f.command.providerMessageId } },
+    });
+    const [job] = await claimDueJobs("synthetic-delivery-worker", 1);
+    const result = await processStoredEmailWebhook(
+      stored.id,
+      job as ClaimedJob<"PROCESS_EMAIL_WEBHOOK">
+    );
+    expect(result.retryAfterSeconds).toBeGreaterThan(0);
+    expect(await getWebhookEventById(stored.id)).toMatchObject({
+      ownerUserId: null,
+      outboundEmailId: null,
+      processedAt: null,
+    });
+    expect((await getOwnedRequest(f.actor, f.request.id)).status).toBe(
+      "WAITING_FOR_BROKER"
+    );
+  });
+
   it("requires new review after confirmed non-acceptance", async () => {
     const f = await uncertain();
     await markJobCompleted(f.job, { message: "Synthetic worker stopped." }, 1);
@@ -312,6 +359,7 @@ describe("uncertain delivery reconciliation", () => {
     expect(await testPrisma.outboundEmail.findFirstOrThrow()).toMatchObject({
       dispatchState: "CANCELLED",
       providerMessageId: null,
+      reconciliationReferenceEnc: null,
     });
   });
 });

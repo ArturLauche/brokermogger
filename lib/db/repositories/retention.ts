@@ -1,7 +1,7 @@
-import { Prisma } from "@prisma/client";
 /**
  * Batch deletes used only by the retention sweep. Personal data is not logged.
  */
+import { Prisma } from "@prisma/client";
 import { prisma, withAppendOnlyDeletes } from "@/lib/db/client";
 
 function unmatchedDeliveryWhere(cutoff: Date) {

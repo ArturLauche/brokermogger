@@ -1643,6 +1643,8 @@ model OutboundEmail {
   dispatchToken String?
   reconciledAt DateTime?
   reconciledById String?
+  /// Account holder's reference for manual reconciliation. Never used for webhook matching.
+  reconciliationReferenceEnc String?
   dispatchStartedAt DateTime?
   lastDispatchAt DateTime?
   idempotencyKey String? @unique

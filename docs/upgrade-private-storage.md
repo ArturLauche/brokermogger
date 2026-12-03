@@ -122,3 +122,12 @@ artifact. It does not generate exports or enable sensitive access automatically.
 Owners confirm sensitive copies explicitly; old approvals cannot be inferred.
 The original masked endpoint now returns schema version 2 with all supported
 record categories. See [export contents, exclusions and recovery](account-exports.md).
+
+## Manual delivery reconciliation
+
+Run the new migrations with app and workers stopped before restarting both
+runtimes. Callback ownership now depends on a provider-issued receipt. The
+migration detaches pending events attributed solely through a manually
+reconciled ID. Existing manually reconciled IDs remain available in full account
+exports as historical references. If an earlier version already recorded delivery
+based on one of those IDs, verify that history against the provider records.

@@ -8,10 +8,10 @@ import type {
   ReconciliationCommand,
   VerificationActionCommand,
 } from "@/lib/requests/manual";
+import { encryptField } from "@/lib/security/crypto";
 import { readApprovedMessageInTx } from "./requestApprovedMessage";
 import { loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
-import { requeueUnmatchedDeliveryInTx } from "./deliveryEvents";
 import { calculateResponseTargetInTx } from "./responseTargets";
 
 export async function getApprovedManualMessage(actor: ActorContext, requestId: string) {
@@ -238,26 +238,6 @@ export async function persistDeliveryReconciliation(
         lockExpiresAt: null,
       },
     });
-    if (accepted && input.providerMessageId) {
-      await tx.$executeRaw`
-        SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_provider_msg_${input.providerMessageId}`}))
-      `;
-      const duplicate = await tx.outboundEmail.findFirst({
-        where: {
-          id: { not: ledger.id },
-          dispatchState: { not: "CANCELLED" },
-          provider: { in: ["RESEND", "SANDBOX"] },
-          providerMessageId: input.providerMessageId,
-        },
-        select: { id: true },
-      });
-      if (duplicate)
-        throw new AppError({
-          code: "CONFLICT",
-          message:
-            "That provider message identifier is already associated with another delivery record.",
-        });
-    }
     await tx.outboundEmail.update({
       where: { id: ledger.id },
       data: {
@@ -266,9 +246,14 @@ export async function persistDeliveryReconciliation(
         reconciledAt: new Date(),
         reconciledById: actor.userId,
         dispatchToken: null,
-        ...(accepted && input.providerMessageId
-          ? { providerMessageId: input.providerMessageId }
-          : {}),
+        reconciliationReferenceEnc:
+          accepted && input.providerMessageId
+            ? encryptField(input.providerMessageId, {
+                table: "OutboundEmail",
+                column: "reconciliationReferenceEnc",
+                recordId: ledger.id,
+              })
+            : null,
         ...(accepted
           ? { sentAt: ledger.sentAt ?? ledger.dispatchStartedAt ?? new Date() }
           : { failedAt: new Date() }),
@@ -293,8 +278,6 @@ export async function persistDeliveryReconciliation(
       });
     const isCurrent =
       ledger.snapshotId !== null && ledger.snapshotId === request.currentSnapshotId;
-    if (accepted && input.providerMessageId)
-      await requeueUnmatchedDeliveryInTx(tx, request.userId, input.providerMessageId);
     if (isCurrent && request.status === "APPROVED")
       await applyRequestStatusInTx(tx, {
         requestId: request.id,

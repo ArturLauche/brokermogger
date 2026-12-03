@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const fixture = vi.hoisted(() => ({
   config: {
     APP_ENV: "production" as const,
+    DATABASE_URL: "postgresql://test@localhost:1/unused",
     TRUSTED_PROXY_IP_HEADER: "none",
     RATE_LIMIT_ENABLED: true,
   },
