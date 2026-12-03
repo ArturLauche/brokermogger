@@ -63,9 +63,14 @@ export function evaluateBrokerSendable(
   if (!broker.productionSendingEnabled) {
     reasons.push("Production sending is not enabled for this broker.");
   }
-  if (!broker.lastVerifiedAt || broker.lastVerifiedAt > new Date())
-    reasons.push("The broker has no valid last verified date.");
-  if (!broker.sourceUrl || !publicUrlSchema.safeParse(broker.sourceUrl).success)
+  if (!broker.lastVerifiedAt) reasons.push("The broker has no last verified date.");
+  else if (!Number.isFinite(broker.lastVerifiedAt.getTime()))
+    reasons.push("The broker has an invalid last verified date.");
+  else if (broker.lastVerifiedAt.getTime() > Date.now())
+    reasons.push("The broker’s last verified date is in the future.");
+
+  if (!broker.sourceUrl) reasons.push("The broker has no source URL.");
+  else if (!publicUrlSchema.safeParse(broker.sourceUrl).success)
     reasons.push("The broker has no valid source URL.");
   if (!SENDABLE_VERIFICATION.includes(broker.verificationStatus)) {
     reasons.push(
