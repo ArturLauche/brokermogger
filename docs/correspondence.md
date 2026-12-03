@@ -68,10 +68,12 @@ retention does not erase unprocessed receiving events; account erasure still doe
 
 Delivery callbacks persist only the provider message ID and event time needed to
 update the ledger; recipient lists, subjects and provider diagnostics are omitted.
-Callbacks arriving before the send receipt wait for reconciliation. Unmatched
+Callbacks arriving before a send receipt wait for the worker to record the
+provider-issued ID. That receipt can requeue eligible unmatched events. Unmatched
 events expire after 24 hours during processing or the retention sweep. An exhausted
-retry becomes an operator-visible failed job. Supplying a verified provider ID
-during delivery reconciliation requeues eligible unmatched events.
+retry becomes an operator-visible failed job. Manual reconciliation records the
+owner's attestation and can retain an encrypted reference for a full account
+export. It cannot bind an account to callbacks for that reference.
 
 Ledger changes, lifecycle history and webhook completion commit together under
 the current worker lease. A stale worker cannot apply them. A late delivered event

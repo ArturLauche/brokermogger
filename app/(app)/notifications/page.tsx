@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { getDateFormatter } from "@/app/_lib/datetime";
+import { readListResult } from "@/app/_lib/list-result";
 import {
   getNotificationPreferences,
   listOwnedNotifications,
 } from "@/lib/db/repositories/notifications";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -22,18 +24,24 @@ export default async function NotificationsPage({
   const query = await searchParams;
   const filter =
     query.filter === "all" || query.filter === "dismissed" ? query.filter : "unread";
-  const [page, preferences, { formatStamp }] = await Promise.all([
-    listOwnedNotifications(actor, { cursor: query.cursor, filter }),
+  const [pageResult, preferences, { formatStamp }] = await Promise.all([
+    readListResult(listOwnedNotifications(actor, { cursor: query.cursor, filter })),
     getNotificationPreferences(actor),
     getDateFormatter(),
   ]);
+  if (!pageResult.ok)
+    return <ListInputErrorPage title="Notifications" path="/notifications" />;
+  const page = pageResult.value;
   return (
     <div className="flex max-w-3xl flex-col gap-5">
       <PageHeader
         title="Notifications"
         description="Updates across all your profiles. Read the related request or reply before taking action."
       />
-      <form className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5">
+      <form
+        key={filter}
+        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"
+      >
         <div className="space-y-1.5">
           <Label htmlFor="notification-filter" className="text-xs text-muted-foreground">
             Show

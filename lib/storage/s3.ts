@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
+import { attachmentDisposition } from "@/lib/evidence/files";
 
 import type {
   PutObjectInput,
@@ -25,10 +26,13 @@ import type {
   StoredObject,
 } from "./types";
 
+const S3_TIMEOUT_MS = 30_000;
+
 export class S3StorageAdapter implements StoragePort {
   readonly backend = "s3" as const;
   private readonly client: S3Client;
   private readonly bucket: string;
+  private readonly useSse: boolean;
 
   constructor() {
     if (!env.S3_BUCKET) {
@@ -38,6 +42,9 @@ export class S3StorageAdapter implements StoragePort {
       });
     }
     this.bucket = env.S3_BUCKET;
+    // Custom endpoints (e.g. KMS-less MinIO) reject AES256 SSE with 501; objects
+    // are already application-encrypted with AES-256-GCM before reaching storage.
+    this.useSse = !env.S3_ENDPOINT;
     const clientConfig: S3ClientConfig = {
       region: env.S3_REGION,
       forcePathStyle: env.S3_FORCE_PATH_STYLE,
@@ -63,8 +70,9 @@ export class S3StorageAdapter implements StoragePort {
           Body: input.body,
           ContentType: input.contentType,
           Metadata: input.metadata,
-          ServerSideEncryption: "AES256",
-        })
+          ...(this.useSse ? { ServerSideEncryption: "AES256" } : {}),
+        }),
+        { abortSignal: AbortSignal.timeout(S3_TIMEOUT_MS) }
       );
     } catch (error) {
       throw new AppError({
@@ -79,14 +87,15 @@ export class S3StorageAdapter implements StoragePort {
       byteSize: input.body.byteLength,
       contentType: input.contentType,
       checksumSha256: createHash("sha256").update(input.body).digest("hex"),
-      serverSideEncrypted: true,
+      serverSideEncrypted: this.useSse,
     };
   }
 
   async get(key: string): Promise<Buffer> {
     try {
       const response = await this.client.send(
-        new GetObjectCommand({ Bucket: this.bucket, Key: key })
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+        { abortSignal: AbortSignal.timeout(S3_TIMEOUT_MS) }
       );
       const bytes = await response.Body?.transformToByteArray();
       if (!bytes) {
@@ -104,15 +113,36 @@ export class S3StorageAdapter implements StoragePort {
 
   async exists(key: string): Promise<boolean> {
     try {
-      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), {
+        abortSignal: AbortSignal.timeout(S3_TIMEOUT_MS),
+      });
       return true;
-    } catch {
-      return false;
+    } catch (error: unknown) {
+      const meta =
+        (error as { $metadata?: { httpStatusCode?: number }; name?: string }) ?? {};
+      if (meta.$metadata?.httpStatusCode === 404 || meta.name === "NotFound") {
+        return false;
+      }
+      throw new AppError({
+        code: "STORAGE_FAILED",
+        message: "Storage availability check failed.",
+        cause: error,
+      });
     }
   }
 
   async delete(key: string): Promise<void> {
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    try {
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }), {
+        abortSignal: AbortSignal.timeout(S3_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new AppError({
+        code: "STORAGE_FAILED",
+        message: "The file could not be deleted from storage.",
+        cause: error,
+      });
+    }
   }
 
   async signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string> {
@@ -121,7 +151,7 @@ export class S3StorageAdapter implements StoragePort {
       Key: key,
       ...(options.downloadFilename
         ? {
-            ResponseContentDisposition: `attachment; filename="${options.downloadFilename.replace(/"/g, "")}"`,
+            ResponseContentDisposition: attachmentDisposition(options.downloadFilename),
           }
         : {}),
     });

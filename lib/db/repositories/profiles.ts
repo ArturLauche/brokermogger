@@ -30,7 +30,11 @@ import { entityIdSchema } from "@/lib/validation/ids";
 export async function listProfilesForActor(actor: ActorContext) {
   requirePermission(actor, "profile:read", { ownerUserId: actor.userId });
   return prisma.userProfile.findMany({
-    where: { ownerUserId: actor.userId, deletedAt: null },
+    where: {
+      ownerUserId: actor.userId,
+      deletedAt: null,
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
   });
 }
@@ -358,13 +362,21 @@ export async function softDeleteIdentifier(actor: ActorContext, identifierId: st
 }
 
 export async function softDeleteProfile(actor: ActorContext, profileId: string) {
-  const profile = await getOwnedProfile(actor, profileId);
+  const profile = await prisma.userProfile.findFirst({
+    where: {
+      id: profileId,
+      deletedAt: null,
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
+    select: { id: true, ownerUserId: true },
+  });
+  if (!profile) throw new NotFoundError("This profile does not exist.");
   requirePermission(actor, "profile:delete", { ownerUserId: profile.ownerUserId });
-  await eraseProfileContent(actor, profileId);
+  await eraseProfileContent(actor, profile.id);
   await recordAudit({
     actor,
     action: "profile.deleted",
     resourceType: "profile",
-    resourceId: profileId,
+    resourceId: profile.id,
   });
 }

@@ -19,3 +19,29 @@ export function magicLinkUrlForInstance(url: string, applicationUrl: string): st
   link.search = callback.search;
   return link.href;
 }
+
+/** Returns a bounded application page path for post-login navigation. */
+export function safeNextPath(raw: unknown, fallback = ""): string {
+  if (typeof raw !== "string" || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
+  const candidate = raw.trim();
+  if (
+    candidate.length > 500 ||
+    !candidate.startsWith("/") ||
+    candidate.startsWith("//")
+  ) {
+    return fallback;
+  }
+
+  const origin = "https://local.invalid";
+  const target = new URL(candidate, origin);
+  const { pathname, search, hash } = target;
+  if (
+    target.origin !== origin ||
+    pathname.startsWith("//") ||
+    /^\/(?:login|api)(?:\/|$)/i.test(pathname)
+  ) {
+    return fallback;
+  }
+  const normalized = `${pathname}${search}${hash}`;
+  return normalized.length <= 500 ? normalized : fallback;
+}

@@ -13,7 +13,10 @@ export function confirmedRequestCoverage(
   type: RequestType
 ) {
   return (
-    !!row && row.coverageType !== "UNKNOWN" && row.supportedRequestTypes.includes(type)
+    !!row &&
+    row.isActive &&
+    row.coverageType !== "UNKNOWN" &&
+    row.supportedRequestTypes.includes(type)
   );
 }
 

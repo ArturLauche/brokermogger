@@ -240,6 +240,7 @@ export default async function EvidencePage({
           search and pages; the selected request stays in the upload choices.
         </p>
         <form
+          key={params.requestSearch ?? ""}
           method="get"
           action="/evidence"
           className="flex max-w-[680px] flex-wrap items-end gap-3"
@@ -286,7 +287,7 @@ export default async function EvidencePage({
           label="Upload request choices"
         />
         <EvidenceUploadForm
-          key={`${params.requestCursor ?? ""}:${params.requestSearch ?? ""}:${params.requestId ?? ""}`}
+          key={`${params.requestCursor ?? ""}:${params.requestSearch ?? ""}:${params.requestId ?? ""}:${page.total}:${page.items[0]?.id ?? ""}`}
           requestId={selected?.id ?? ""}
           requests={requests.map((request) => ({
             id: request.id,

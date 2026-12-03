@@ -5,6 +5,16 @@ import { useRef, useState, useTransition } from "react";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { Button } from "@/components/ui/button";
 
+function isNextRedirectError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof (error as { digest?: unknown }).digest === "string" &&
+    (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+  );
+}
+
 export function ConfirmSubmitButton({
   action,
   hidden,
@@ -44,7 +54,6 @@ export function ConfirmSubmitButton({
         {label}
       </Button>
       <ConfirmDialog
-        key={open ? "confirmation" : "closed"}
         open={open}
         onOpenChange={setOpen}
         returnFocusRef={triggerRef}
@@ -67,7 +76,11 @@ export function ConfirmSubmitButton({
             try {
               await action(formData);
               setOpen(false);
-            } catch {
+            } catch (error) {
+              if (isNextRedirectError(error)) {
+                setOpen(false);
+                throw error;
+              }
               setErrorMessage(
                 "We could not confirm that this action completed. Check the current state before trying again."
               );

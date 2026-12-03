@@ -130,7 +130,12 @@ export async function getSnapshotForRequest(
   snapshotId: string
 ) {
   const request = await prisma.removalRequest.findFirst({
-    where: { id: removalRequestId, deletedAt: null },
+    where: {
+      id: removalRequestId,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true },
   });
   if (!request) throw new NotFoundError("This request does not exist.");
@@ -447,7 +452,7 @@ export async function applyRequestStatusInTx(
   assertTransition(input.from, input.to, input.actor);
 
   const extra: Prisma.RemovalRequestUpdateManyMutationInput = {};
-  if (["DRAFT", "AWAITING_USER_APPROVAL"].includes(input.to)) {
+  if (["DRAFT", "AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"].includes(input.to)) {
     // Keep the last historical approval timestamp for previously sent requests.
     // Dispatch authority is the current snapshot/hash/consent tuple, cleared here.
     extra.approvalConsentRecordId = null;

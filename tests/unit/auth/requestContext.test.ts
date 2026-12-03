@@ -37,9 +37,17 @@ describe("trusted proxy IP boundary", () => {
       clientIpFromHeaders(new Headers({ "x-forwarded-for": value }), "x-forwarded-for")
     ).toBeNull();
   });
-  it("canonicalises equivalent IPv6 forms", () => {
+  it("canonicalises equivalent IPv6 forms and buckets by /64 prefix", () => {
     const a = new Headers({ "x-real-ip": "2001:db8::1" });
-    const b = new Headers({ "x-real-ip": "2001:0DB8:0000:0000:0000:0000:0000:0001" });
-    expect(clientIpFromHeaders(a, "x-real-ip")).toBe(clientIpFromHeaders(b, "x-real-ip"));
+    const b = new Headers({ "x-real-ip": "2001:0DB8:0000:0000:abcd:ef01:2345:6789" });
+    expect(clientIpFromHeaders(a, "x-real-ip")).toBe("2001:0db8:0000:0000::/64");
+    expect(clientIpFromHeaders(b, "x-real-ip")).toBe("2001:0db8:0000:0000::/64");
+  });
+
+  it("normalises IPv4-mapped IPv6 addresses to IPv4", () => {
+    const mapped = new Headers({ "x-real-ip": "::ffff:192.0.2.1" });
+    const hexMapped = new Headers({ "x-real-ip": "::ffff:c000:0201" });
+    expect(clientIpFromHeaders(mapped, "x-real-ip")).toBe("192.0.2.1");
+    expect(clientIpFromHeaders(hexMapped, "x-real-ip")).toBe("192.0.2.1");
   });
 });

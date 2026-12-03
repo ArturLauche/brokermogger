@@ -83,4 +83,17 @@ describe("job payload schemas", () => {
       dryRun: true,
     });
   });
+
+  it("validates PURGE_EVIDENCE payloads strictly", () => {
+    expect(parseJobPayload("PURGE_EVIDENCE", {})).toEqual({});
+    expect(parseJobPayload("PURGE_EVIDENCE", { unfinishedOnly: true })).toEqual({
+      unfinishedOnly: true,
+    });
+    expect(
+      parseJobPayload("PURGE_EVIDENCE", { olderThanIso: "2026-01-01T00:00:00.000Z" })
+    ).toEqual({ olderThanIso: "2026-01-01T00:00:00.000Z" });
+    expect(() =>
+      parseJobPayload("PURGE_EVIDENCE", { olderThanIso: "not-a-date" })
+    ).toThrow(ValidationError);
+  });
 });

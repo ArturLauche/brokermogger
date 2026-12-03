@@ -11,6 +11,7 @@ import {
 import { canTransition } from "@/lib/requests/stateMachine";
 import type { PreparedDraft } from "./requestGeneration";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
+import { evaluateRequestManualReviewInTx } from "./requestFollowUp";
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
@@ -19,19 +20,17 @@ async function assertCurrentMessageNotSubmitted(
   request: { id: string; currentSnapshotId: string | null }
 ) {
   if (!request.currentSnapshotId) return;
-  const [manual, accepted] = await Promise.all([
-    tx.manualSubmission.count({
-      where: { removalRequestId: request.id, snapshotId: request.currentSnapshotId },
-    }),
-    tx.outboundEmail.count({
-      where: {
-        removalRequestId: request.id,
-        snapshotId: request.currentSnapshotId,
-        dispatchState: "ACCEPTED",
-        status: { not: "BOUNCED" },
-      },
-    }),
-  ]);
+  const manual = await tx.manualSubmission.count({
+    where: { removalRequestId: request.id, snapshotId: request.currentSnapshotId },
+  });
+  const accepted = await tx.outboundEmail.count({
+    where: {
+      removalRequestId: request.id,
+      snapshotId: request.currentSnapshotId,
+      dispatchState: "ACCEPTED",
+      status: { not: "BOUNCED" },
+    },
+  });
   if (manual || accepted)
     throw new AppError({
       code: "CONFLICT",
@@ -250,12 +249,24 @@ export async function replaceRequestDraft(
         },
         tx
       );
-      const reasons = draft?.manualReviewReasons ?? [
-        ...new Set([
-          ...request.manualReviewReasons,
-          "The message includes text edited by the account holder.",
-        ]),
-      ];
+      const reasons = draft
+        ? draft.manualReviewReasons
+        : input.regeneratedSnapshot
+          ? (
+              await evaluateRequestManualReviewInTx(
+                tx,
+                request,
+                selectRequestDelivery(request.broker),
+                input.regeneratedSnapshot.legalRuleVersionId,
+                false
+              )
+            ).reasons
+          : [
+              ...new Set([
+                ...request.manualReviewReasons,
+                "The message includes text edited by the account holder.",
+              ]),
+            ];
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
@@ -275,7 +286,7 @@ export async function replaceRequestDraft(
         to: "PREPARED",
         actor: "USER",
         actorUserId: actor.userId,
-        message: draft
+        message: freshSnapshot
           ? "Draft regenerated with current profile and catalogue information."
           : "Edited text saved as a new immutable snapshot.",
       });

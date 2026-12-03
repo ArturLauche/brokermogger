@@ -30,6 +30,7 @@ export interface MockOutboxEntry {
 }
 
 const outbox: MockOutboxEntry[] = [];
+const MAX_OUTBOX_ENTRIES = 500;
 
 /** Test and development helper. Returns a copy, so callers cannot mutate it. */
 export function getMockOutbox(): MockOutboxEntry[] {
@@ -100,6 +101,9 @@ export class MockEmailProvider extends BaseEmailProvider {
     }
 
     outbox.push({ message, from, filePath, sentAt });
+    if (outbox.length > MAX_OUTBOX_ENTRIES) {
+      outbox.splice(0, outbox.length - MAX_OUTBOX_ENTRIES);
+    }
 
     log.info(
       {

@@ -46,10 +46,10 @@ export function parseDotEnvKeys(source: string): string[] {
 }
 
 export function parseZodSchemaKeys(envTsSource: string): string[] {
-  const schemaBlock = envTsSource.slice(
-    envTsSource.indexOf("const rawSchema"),
-    envTsSource.indexOf("export type RawEnv")
-  );
+  const start = envTsSource.indexOf("const rawSchema");
+  const end = envTsSource.indexOf("export type RawEnv");
+  if (start < 0 || end <= start) return [];
+  const schemaBlock = envTsSource.slice(start, end);
   const keys = new Set(
     [...schemaBlock.matchAll(/\b([A-Z][A-Z0-9_]+):/g)].map((match) => match[1] ?? "")
   );
@@ -87,10 +87,12 @@ function escapeRegExp(value: string): string {
 }
 
 function hasPortMapping(block: string, hostPort: string, containerPort: string): boolean {
-  return (
-    block.includes(`- ${hostPort}:${containerPort}`) ||
-    block.includes(`- "${hostPort}:${containerPort}"`)
-  );
+  const ports = extractIndentedBlock(block, "ports");
+  return (ports ?? "").split("\n").some((line) => {
+    const mapping = line.trim().match(/^-[ \t]+["']?([^"']+)["']?$/)?.[1];
+    const expected = `${hostPort}:${containerPort}`;
+    return mapping === expected || mapping?.endsWith(`:${expected}`);
+  });
 }
 
 function hasTestPostgresPortMapping(source: string): boolean {
@@ -111,6 +113,7 @@ export function checkEnvConsistency(input: EnvConsistencyInput): EnvConsistencyR
   const exampleValues = parseDotEnvMap(input.example);
   const exampleKeys = Object.keys(exampleValues);
   const issues: string[] = [];
+  if (!schemaKeys.length) issues.push("Could not read the environment schema in env.ts.");
 
   const missingFromExample = schemaKeys.filter((key) => !exampleKeys.includes(key));
   const extraInExample = exampleKeys.filter((key) => !schemaKeys.includes(key));

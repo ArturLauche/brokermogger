@@ -18,6 +18,8 @@ import {
   escapeHtml,
   sanitiseHeaderValue,
   sanitiseText,
+  stripControlCharacters,
+  stripInvisible,
 } from "@/lib/security/sanitize";
 
 import {
@@ -62,7 +64,6 @@ function sanitiseVariable(
     });
   }
 
-  const suspicious = detectSuspiciousContent(raw);
   const multiline = definition.kind === "block";
   const value =
     definition.kind === "inline" || definition.kind === "date"
@@ -72,6 +73,9 @@ function sanitiseVariable(
           maxLength: definition.maxLength,
           fieldName: name,
         });
+  const suspicious = [
+    ...new Set([...detectSuspiciousContent(raw), ...detectSuspiciousContent(value)]),
+  ];
 
   return { value, suspicious };
 }
@@ -122,7 +126,9 @@ export function renderTemplate(
     if (!definition) continue;
 
     const raw = context[name];
-    if (raw === undefined || raw.trim() === "") {
+    const effectiveRaw =
+      raw === undefined ? "" : stripInvisible(stripControlCharacters(raw)).trim();
+    if (raw === undefined || effectiveRaw === "") {
       if (definition.required) {
         missingRequired.push(name);
       } else {

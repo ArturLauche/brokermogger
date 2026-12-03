@@ -3,6 +3,16 @@ import { appendConsentRecordInTx } from "./consent";
 import { applyRequestStatusInTx } from "./requests";
 
 /** Called under the account lock. Revoke dispatch authority, including a claimed job. */
+const CLEARABLE_APPROVAL_STATUSES = new Set([
+  "DRAFT",
+  "PREPARED",
+  "AWAITING_USER_APPROVAL",
+  "MANUAL_REVIEW_REQUIRED",
+  "APPROVED",
+  "NEEDS_USER_ACTION",
+  "FOLLOW_UP_SCHEDULED",
+]);
+
 export async function invalidateProfileApprovalsInTx(
   tx: PrismaTransaction,
   profileId: string,
@@ -66,16 +76,21 @@ export async function invalidateProfileApprovalsInTx(
       removalRequestId: { in: ids },
       dispatchState: { in: ["DISPATCHING", "AMBIGUOUS"] },
     },
-    data: { dispatchState: "RECONCILIATION_REQUIRED" },
+    data: { dispatchState: "RECONCILIATION_REQUIRED", dispatchToken: null },
   });
-  await tx.removalRequest.updateMany({
-    where: { id: { in: ids } },
-    data: {
-      approvedSnapshotId: null,
-      approvedEnvelopeHash: null,
-      approvalConsentRecordId: null,
-    },
-  });
+  const clearableIds = requests
+    .filter((row) => CLEARABLE_APPROVAL_STATUSES.has(row.status))
+    .map((row) => row.id);
+  if (clearableIds.length > 0) {
+    await tx.removalRequest.updateMany({
+      where: { id: { in: clearableIds } },
+      data: {
+        approvedSnapshotId: null,
+        approvedEnvelopeHash: null,
+        approvalConsentRecordId: null,
+      },
+    });
+  }
 }
 
 export async function revokeProfileConsentInTx(

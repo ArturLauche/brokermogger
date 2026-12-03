@@ -68,7 +68,8 @@ const JOB_PAYLOAD_SCHEMAS = {
     requestedAt: z.string().min(1).max(40),
   }),
   PURGE_EVIDENCE: z.object({
-    olderThanIso: z.string().min(1).max(40),
+    olderThanIso: z.iso.datetime().optional(),
+    unfinishedOnly: z.boolean().optional(),
   }),
   PURGE_TEMP_ID_FILES: z.object({
     olderThanIso: z.string().min(1).max(40).optional(),

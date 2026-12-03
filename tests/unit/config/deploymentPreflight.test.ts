@@ -3,6 +3,7 @@ import { deploymentPreflight } from "@/lib/config/deploymentPreflight";
 
 it("fails by default when callers share a login bucket", () => {
   const result = deploymentPreflight({
+    APP_ENV: "production" as const,
     TRUSTED_PROXY_IP_HEADER: "none",
     RATE_LIMIT_ENABLED: true,
   });
@@ -12,14 +13,22 @@ it("fails by default when callers share a login bucket", () => {
 it("fails an explicitly public multi-user preflight without trusted attribution", () => {
   expect(
     deploymentPreflight(
-      { TRUSTED_PROXY_IP_HEADER: "none", RATE_LIMIT_ENABLED: true },
+      {
+        APP_ENV: "production" as const,
+        TRUSTED_PROXY_IP_HEADER: "none",
+        RATE_LIMIT_ENABLED: true,
+      },
       true
     ).ready
   ).toBe(false);
 });
 it("allows explicitly private use while warning about the shared allowance", () => {
   const result = deploymentPreflight(
-    { TRUSTED_PROXY_IP_HEADER: "none", RATE_LIMIT_ENABLED: true },
+    {
+      APP_ENV: "production" as const,
+      TRUSTED_PROXY_IP_HEADER: "none",
+      RATE_LIMIT_ENABLED: true,
+    },
     false
   );
   expect(result.ready).toBe(true);
@@ -28,6 +37,7 @@ it("allows explicitly private use while warning about the shared allowance", () 
 it("accepts x-real-ip configuration subject to the operator's network check", () => {
   expect(
     deploymentPreflight({
+      APP_ENV: "production" as const,
       TRUSTED_PROXY_IP_HEADER: "x-real-ip",
       RATE_LIMIT_ENABLED: true,
     })
@@ -35,6 +45,7 @@ it("accepts x-real-ip configuration subject to the operator's network check", ()
 });
 it("warns about appended chains without prohibiting an overwritten single-address header", () => {
   const result = deploymentPreflight({
+    APP_ENV: "production" as const,
     TRUSTED_PROXY_IP_HEADER: "x-forwarded-for",
     RATE_LIMIT_ENABLED: true,
   });
@@ -44,8 +55,24 @@ it("warns about appended chains without prohibiting an overwritten single-addres
 it("cannot declare a public deployment ready with abuse protection disabled", () => {
   expect(
     deploymentPreflight(
-      { TRUSTED_PROXY_IP_HEADER: "x-real-ip", RATE_LIMIT_ENABLED: false },
+      {
+        APP_ENV: "production" as const,
+        TRUSTED_PROXY_IP_HEADER: "x-real-ip",
+        RATE_LIMIT_ENABLED: false,
+      },
       true
     ).ready
   ).toBe(false);
+});
+it("warns and refuses readiness when APP_ENV is not production", () => {
+  const result = deploymentPreflight(
+    {
+      APP_ENV: "staging",
+      TRUSTED_PROXY_IP_HEADER: "x-real-ip",
+      RATE_LIMIT_ENABLED: true,
+    },
+    true
+  );
+  expect(result.ready).toBe(false);
+  expect(result.warnings.join(" ")).toContain("APP_ENV");
 });

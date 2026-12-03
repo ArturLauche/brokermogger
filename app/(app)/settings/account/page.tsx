@@ -1,5 +1,7 @@
 import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
+import { SubmitButton } from "@/components/common/submit-button";
 import { PageHeader } from "@/components/common/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +53,7 @@ export default async function AccountSettingsPage({
       ) : null}
       <section className="rounded-lg border border-border bg-card p-5 md:p-6">
         <AccountForm
+          key={`${account.name ?? ""}:${account.timezone}`}
           initial={{ name: account.name ?? "", timezone: account.timezone }}
           maskedEmail={user ? maskEmail(user.email) : "—"}
         />
@@ -80,13 +83,22 @@ export default async function AccountSettingsPage({
           <TableBody>
             {account.sessions.map((session) => (
               <TableRow key={session.id}>
-                <TableCell>{formatStamp(session.expires)}</TableCell>
+                <TableCell className="flex items-center gap-2">
+                  <span>{formatStamp(session.expires)}</span>
+                  {session.id === actor.sessionId ? (
+                    <Badge variant="outline">Current session</Badge>
+                  ) : null}
+                </TableCell>
                 <TableCell>
                   <form action={revokeSessionAction}>
                     <input type="hidden" name="sessionId" value={session.id} />
-                    <Button type="submit" variant="outline" size="sm">
+                    <SubmitButton variant="outline" size="sm" pendingText="Revoking…">
                       Revoke
-                    </Button>
+                      <span className="sr-only">
+                        {" "}
+                        session expiring {formatStamp(session.expires)}
+                      </span>
+                    </SubmitButton>
                   </form>
                 </TableCell>
               </TableRow>

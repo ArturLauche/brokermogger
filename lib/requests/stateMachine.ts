@@ -221,6 +221,11 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
       actors: ["SYSTEM", "USER"],
       description: "Follow up awaits approval",
     },
+    {
+      to: "MANUAL_REVIEW_REQUIRED",
+      actors: ["SYSTEM", "USER"],
+      description: "Follow up triggered a manual safety review",
+    },
     { to: "FOLLOW_UP_SENT", actors: ["SYSTEM"], description: "Follow up dispatched" },
     {
       to: "WAITING_FOR_BROKER",
@@ -343,6 +348,7 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
 // drafted or queued. The response repository additionally requires submission
 // history, explicit owner confirmation and the status the owner actually saw.
 const RESPONSE_STATES: readonly RequestStatus[] = [
+  "DRAFT",
   "SENT",
   "DELIVERED",
   "WAITING_FOR_BROKER",
@@ -354,6 +360,7 @@ const RESPONSE_STATES: readonly RequestStatus[] = [
   "ESCALATION_RECOMMENDED",
   "PARTIALLY_COMPLETED",
   "REJECTED",
+  "FAILED",
   "COMPLETED",
   "AWAITING_USER_APPROVAL",
   "MANUAL_REVIEW_REQUIRED",

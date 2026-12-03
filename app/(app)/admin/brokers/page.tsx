@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { readListResult } from "@/app/_lib/list-result";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +26,11 @@ export default async function AdminBrokersPage({
 }) {
   const actor = await requireRole("MAINTAINER");
   const filters = await searchParams;
-  const page = await listBrokerAdministration(actor, filters);
+  const result = await readListResult(listBrokerAdministration(actor, filters));
+  if (!result.ok) {
+    return <ListInputErrorPage title="Brokers" path="/admin/brokers" />;
+  }
+  const page = result.value;
   const next = new URLSearchParams({
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.status ? { status: filters.status } : {}),
@@ -41,7 +47,11 @@ export default async function AdminBrokersPage({
           </Button>
         }
       />
-      <form method="get" className="flex flex-wrap items-end gap-3">
+      <form
+        key={JSON.stringify(filters)}
+        method="get"
+        className="flex flex-wrap items-end gap-3"
+      >
         <div className="min-w-0 flex-1 space-y-2">
           <Label htmlFor="broker-search">Search brokers</Label>
           <Input

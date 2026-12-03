@@ -578,6 +578,8 @@ async function readSection(
           status: true,
           provider: true,
           providerMessageId: true,
+          reconciledAt: true,
+          reconciliationReferenceEnc: sensitive,
           snapshotId: true,
           approvalConsentRecordId: true,
           dispatchState: true,
@@ -603,9 +605,13 @@ async function readSection(
           replyTo,
           replyToEnc,
           subjectEnc,
+          providerMessageId,
+          reconciledAt,
+          reconciliationReferenceEnc,
           ...r
         }) => ({
           ...r,
+          providerMessageId: reconciledAt ? null : providerMessageId,
           recipient: sensitive
             ? privateText("OutboundEmail", "toAddressEnc", r.id, toAddressEnc)
             : toAddressMasked,
@@ -615,6 +621,13 @@ async function readSection(
                 replyTo:
                   privateText("OutboundEmail", "replyToEnc", r.id, replyToEnc) ?? replyTo,
                 subject: privateText("OutboundEmail", "subjectEnc", r.id, subjectEnc),
+                reconciliationReference:
+                  privateText(
+                    "OutboundEmail",
+                    "reconciliationReferenceEnc",
+                    r.id,
+                    reconciliationReferenceEnc
+                  ) ?? (reconciledAt ? providerMessageId : null),
               }
             : {}),
         })

@@ -86,6 +86,21 @@ export async function runClaimedJob(
 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let renewTask: Promise<void> | undefined;
+  const scheduleRenew = () => {
+    if (stopped) return;
+    timer = setTimeout(
+      () => {
+        if (stopped) return;
+        const task = renew().finally(() => {
+          if (renewTask === task) renewTask = undefined;
+        });
+        renewTask = task;
+      },
+      Math.max(1000, (env.JOB_LOCK_SECONDS * 1000) / 3)
+    );
+    timer.unref();
+  };
   const renew = async () => {
     if (stopped) return;
     try {
@@ -94,88 +109,119 @@ export async function runClaimedJob(
         return;
       }
     } catch (error) {
+      // Keep retrying lease renewal on transient DB errors until the job stops
+      // or heartbeatJob cleanly reports lease loss.
       log.error({ jobId: job.id, err: error }, "Worker heartbeat failed");
-      stopped = true;
-      return;
     }
-    if (!stopped) {
-      timer = setTimeout(
-        () => void renew(),
-        Math.max(1000, (env.JOB_LOCK_SECONDS * 1000) / 3)
-      );
-      timer.unref();
-    }
+    scheduleRenew();
   };
-  timer = setTimeout(
-    () => void renew(),
-    Math.max(1000, (env.JOB_LOCK_SECONDS * 1000) / 3)
-  );
-  timer.unref();
+  scheduleRenew();
+  let outcome: { ok: true; result: JobResult } | { ok: false; error: unknown };
   try {
     // The registry is keyed by JobType; the payload was stored by the matching enqueue.
     const result = (await (handler as (claimed: ClaimedJob) => Promise<JobResult>)(
       job
     )) as JobResult;
-    const durationMs = Date.now() - started;
+    outcome = { ok: true, result };
+  } catch (error) {
+    outcome = { ok: false, error };
+  } finally {
+    stopped = true;
+    clearTimeout(timer);
+    await renewTask?.catch(() => undefined);
+  }
 
+  const durationMs = Date.now() - started;
+  if (outcome.ok) {
+    const { result } = outcome;
     // Recurring success uses `repeatAfterSeconds` inside markJobCompleted.
     // `retryAfterSeconds` is a failed attempt that should run again later.
     if (result.retryAfterSeconds && result.retryAfterSeconds > 0) {
       if (job.attemptCount >= job.maxAttempts) {
-        await markJobFailed({
+        const saved = await markJobFailed({
           job,
           attemptCount: job.attemptCount,
           errorMessage: result.message,
           durationMs,
+          ...(job.idempotencyKey.startsWith("recurring:") &&
+          result.repeatAfterSeconds &&
+          result.repeatAfterSeconds > 0
+            ? { runAt: new Date(Date.now() + result.repeatAfterSeconds * 1000) }
+            : {}),
         });
+        if (!saved) {
+          log.warn(
+            { jobType: job.type, jobId: job.id },
+            "Job lease lost before recording failure"
+          );
+        }
         return;
       }
-      await markJobRetryable({
+      const saved = await markJobRetryable({
         job,
         attemptCount: job.attemptCount,
         errorMessage: result.message,
         runAt: new Date(Date.now() + result.retryAfterSeconds * 1000),
         durationMs,
       });
+      if (!saved) {
+        log.warn(
+          { jobType: job.type, jobId: job.id },
+          "Job lease lost before scheduling retry"
+        );
+      }
       return;
     }
 
-    await markJobCompleted(job, result, durationMs);
-  } catch (error) {
-    const durationMs = Date.now() - started;
-    const message = errorMessage(error);
-    const exhausted = job.attemptCount >= job.maxAttempts;
-
-    if (exhausted) {
-      await markJobFailed({
-        job,
-        attemptCount: job.attemptCount,
-        errorMessage: message,
-        durationMs,
-      });
-      log.error(
-        { jobType: job.type, jobId: job.id, err: error },
-        "Job failed permanently"
+    const saved = await markJobCompleted(job, result, durationMs);
+    if (!saved) {
+      log.warn(
+        { jobType: job.type, jobId: job.id },
+        "Job lease lost before recording completion"
       );
-      return;
     }
+    return;
+  }
 
-    const delay = backoffSeconds(job.attemptCount);
-    await markJobRetryable({
+  const { error } = outcome;
+  const message = errorMessage(error);
+  const exhausted = job.attemptCount >= job.maxAttempts;
+
+  if (exhausted) {
+    const saved = await markJobFailed({
       job,
       attemptCount: job.attemptCount,
       errorMessage: message,
-      runAt: new Date(Date.now() + delay * 1000),
       durationMs,
     });
-    log.warn(
-      { jobType: job.type, jobId: job.id, delaySeconds: delay },
-      "Job scheduled for retry"
-    );
-  } finally {
-    stopped = true;
-    clearTimeout(timer);
+    if (!saved) {
+      log.warn(
+        { jobType: job.type, jobId: job.id },
+        "Job lease lost before recording permanent failure"
+      );
+    }
+    log.error({ jobType: job.type, jobId: job.id, err: error }, "Job failed permanently");
+    return;
   }
+
+  const delay = backoffSeconds(job.attemptCount);
+  const saved = await markJobRetryable({
+    job,
+    attemptCount: job.attemptCount,
+    errorMessage: message,
+    runAt: new Date(Date.now() + delay * 1000),
+    durationMs,
+  });
+  if (!saved) {
+    log.warn(
+      { jobType: job.type, jobId: job.id },
+      "Job lease lost before scheduling backoff retry"
+    );
+  }
+  log.warn(
+    { jobType: job.type, jobId: job.id, delaySeconds: delay },
+    "Job scheduled for retry"
+  );
 }
 
 export async function processOnce(

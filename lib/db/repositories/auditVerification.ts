@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { AuditChainVerifier } from "@/lib/audit/hash";
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { appendAuditLogInTransaction } from "./audit";
 import { prisma } from "@/lib/db/client";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
@@ -7,21 +9,24 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { CHAIN_SELECT } from "./audit";
 import { lockAuthorizedAccount } from "./access";
-import { hasCurrentLease } from "./jobs";
+import { hasCurrentLease, heartbeatJob } from "./jobs";
 import { lockJobLeaseInTx } from "./jobLease";
 
 export const AUDIT_VERIFICATION_PAGE_SIZE = 250;
 export const AUDIT_VERIFICATION_KEY = "recurring:VERIFY_AUDIT_CHAIN";
+const SCAN_TIMEOUT_MS = 120_000;
+const SCAN_LEASE_SECONDS = SCAN_TIMEOUT_MS / 1000 + 15;
 type VerificationJob = ClaimedJob<"VERIFY_AUDIT_CHAIN">;
 
 /** One stable MVCC snapshot allows appends and retention to continue without a global writer lock. */
 export async function scanAuditChain(job: VerificationJob) {
   parseJobPayload("VERIFY_AUDIT_CHAIN", job.payload);
-  if (!(await hasCurrentLease(job))) return null;
+  // Reserve enough lease time before occupying the only connection in a small pool.
+  if (!(await heartbeatJob(job, SCAN_LEASE_SECONDS))) return null;
   const startedAt = new Date();
-  return prisma.$transaction(
+  const result = await prisma.$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const head = await tx.auditLog.findFirst({
         orderBy: { sequence: "desc" },
         select: { sequence: true, hash: true },
@@ -42,8 +47,6 @@ export async function scanAuditChain(job: VerificationJob) {
         : null;
       const verifier = new AuditChainVerifier(predecessorStillPresent ? null : anchor);
       for (;;) {
-        // Read the current lease outside the fixed snapshot so cancellation and renewal stay visible.
-        if (!(await hasCurrentLease(job))) return null;
         if (!verifier.consume(rows) || rows.length < AUDIT_VERIFICATION_PAGE_SIZE) break;
         rows = await tx.auditLog.findMany({
           where: { sequence: { gt: rows.at(-1)!.sequence } },
@@ -66,10 +69,13 @@ export async function scanAuditChain(job: VerificationJob) {
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-      timeout: 120_000,
+      timeout: SCAN_TIMEOUT_MS,
       maxWait: 5000,
     }
   );
+  // Release the snapshot connection before checking the live lease. A worker
+  // with a one-connection pool must be able to finish the scan.
+  return (await hasCurrentLease(job)) ? result : null;
 }
 
 /** A cancelled or superseded attempt cannot publish a reassuring stale result. */
@@ -105,7 +111,11 @@ export async function getAuditVerificationStatus(actor: ActorContext) {
   return { last, job };
 }
 
-export async function requestAuditVerification(actor: ActorContext, raw: unknown = {}) {
+export async function requestAuditVerification(
+  actor: ActorContext,
+  raw: unknown = {},
+  options: { recordAudit?: boolean } = {}
+) {
   parseJobPayload("VERIFY_AUDIT_CHAIN", raw);
   requirePermission(actor, "admin:audit:read");
   return prisma.$transaction(async (tx) => {
@@ -114,44 +124,59 @@ export async function requestAuditVerification(actor: ActorContext, raw: unknown
       "SELECT pg_advisory_xact_lock(hashtext($1))",
       AUDIT_VERIFICATION_KEY
     );
+    await tx.$executeRaw`
+      SELECT 1 FROM "BackgroundJob" WHERE "idempotencyKey" = ${AUDIT_VERIFICATION_KEY} FOR UPDATE
+    `;
     const existing = await tx.backgroundJob.findUnique({
       where: { idempotencyKey: AUDIT_VERIFICATION_KEY },
     });
-    if (existing?.status === "RUNNING")
-      return { id: existing.id, status: existing.status };
-    // Repeated clicks reuse a pending pass, including requests from another operator.
-    if (
-      existing &&
-      ["PENDING", "RETRYABLE"].includes(existing.status) &&
-      existing.attemptCount < existing.maxAttempts &&
-      existing.runAt <= new Date()
-    )
-      return { id: existing.id, status: existing.status };
-    const data = {
-      type: "VERIFY_AUDIT_CHAIN" as const,
-      payloadJson: {},
-      status: "PENDING" as const,
-      runAt: new Date(),
-      attemptCount: 0,
-      maxAttempts: 5,
-      priority: 90,
-      lastError: null,
-      completedAt: null,
-      cancelledAt: null,
-      lockedAt: null,
-      lockedBy: null,
-      lockExpiresAt: null,
-      leaseToken: null,
-    };
-    return existing
-      ? tx.backgroundJob.update({
-          where: { id: existing.id },
-          data,
-          select: { id: true, status: true },
-        })
-      : tx.backgroundJob.create({
-          data: { ...data, idempotencyKey: AUDIT_VERIFICATION_KEY },
-          select: { id: true, status: true },
-        });
+    const job =
+      existing?.status === "RUNNING"
+        ? { id: existing.id, status: existing.status }
+        : existing &&
+            ["PENDING", "RETRYABLE"].includes(existing.status) &&
+            existing.attemptCount < existing.maxAttempts &&
+            existing.runAt <= new Date()
+          ? { id: existing.id, status: existing.status }
+          : await (async () => {
+              const data = {
+                type: "VERIFY_AUDIT_CHAIN" as const,
+                payloadJson: {},
+                status: "PENDING" as const,
+                runAt: new Date(),
+                attemptCount: 0,
+                maxAttempts: 5,
+                priority: 90,
+                lastError: null,
+                completedAt: null,
+                cancelledAt: null,
+                lockedAt: null,
+                lockedBy: null,
+                lockExpiresAt: null,
+                leaseToken: null,
+              };
+              return existing
+                ? tx.backgroundJob.update({
+                    where: { id: existing.id },
+                    data,
+                    select: { id: true, status: true },
+                  })
+                : tx.backgroundJob.create({
+                    data: { ...data, idempotencyKey: AUDIT_VERIFICATION_KEY },
+                    select: { id: true, status: true },
+                  });
+            })();
+    if (options.recordAudit) {
+      await recordAuditOrThrow(
+        {
+          actor,
+          action: "admin.audit_verification_requested",
+          resourceType: "background_job",
+          resourceId: job.id,
+        },
+        (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+      );
+    }
+    return job;
   });
 }

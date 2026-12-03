@@ -96,11 +96,16 @@ export default async function AdminJobsPage({
             <dd
               className={
                 metrics.ambiguousDeliveries > 0
-                  ? "font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
+                  ? "flex items-center gap-2 font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
                   : "font-heading text-lg font-semibold tracking-tight tabular-nums"
               }
             >
-              {metrics.ambiguousDeliveries} broker messages
+              <span>{metrics.ambiguousDeliveries} broker messages</span>
+              {metrics.ambiguousDeliveries > 0 ? (
+                <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium">
+                  Needs review
+                </span>
+              ) : null}
             </dd>
             <dd className="text-xs text-muted-foreground tabular-nums">
               {metrics.ambiguousNotifications} notification emails · reconcile before
@@ -163,67 +168,68 @@ export default async function AdminJobsPage({
             Change the filters to see other background work.
           </p>
         </section>
-      ) : null}
-      <Table scrollLabel="Background jobs">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Type</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Run at</TableHead>
-            <TableHead>Attempts</TableHead>
-            <TableHead>Last error</TableHead>
-            <TableHead>Request</TableHead>
-            <TableHead>Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {page.items.map((job) => (
-            <TableRow key={job.id}>
-              <TableCell className="font-mono text-xs">{job.type}</TableCell>
-              <TableCell>
-                <span className="inline-flex h-6 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-medium text-foreground">
-                  {job.status}
-                </span>
-              </TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">
-                {formatStamp(job.runAt)}
-              </TableCell>
-              <TableCell className="font-mono text-xs tabular-nums">
-                {job.attemptCount}/{job.maxAttempts}
-              </TableCell>
-              <TableCell className="max-w-xs text-sm [overflow-wrap:anywhere] whitespace-normal">
-                {job.lastError ?? "—"}
-              </TableCell>
-              <TableCell className="font-mono text-xs">
-                {job.relatedRequestId ?? "—"}
-              </TableCell>
-              <TableCell>
-                <div className="flex gap-2">
-                  {["FAILED", "RETRYABLE"].includes(job.status) ? (
-                    <ConfirmSubmitButton
-                      action={retryJobAction}
-                      hidden={{ jobId: job.id }}
-                      label="Retry"
-                      title="Retry this job"
-                      description="The job will retry after checking its previous outcome."
-                    />
-                  ) : null}
-                  {["PENDING", "RETRYABLE", "RUNNING"].includes(job.status) ? (
-                    <ConfirmSubmitButton
-                      action={cancelJobAction}
-                      hidden={{ jobId: job.id }}
-                      label="Cancel"
-                      title="Cancel this job"
-                      description="This stops future attempts. An operation already handed to an external provider may still complete; an accepted email cannot be recalled."
-                      destructive
-                    />
-                  ) : null}
-                </div>
-              </TableCell>
+      ) : (
+        <Table scrollLabel="Background jobs">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Type</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Run at</TableHead>
+              <TableHead>Attempts</TableHead>
+              <TableHead>Last error</TableHead>
+              <TableHead>Request</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {page.items.map((job) => (
+              <TableRow key={job.id}>
+                <TableCell className="font-mono text-xs">{job.type}</TableCell>
+                <TableCell>
+                  <span className="inline-flex h-6 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-medium text-foreground">
+                    {job.status}
+                  </span>
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {formatStamp(job.runAt)}
+                </TableCell>
+                <TableCell className="font-mono text-xs tabular-nums">
+                  {job.attemptCount}/{job.maxAttempts}
+                </TableCell>
+                <TableCell className="max-w-xs text-sm [overflow-wrap:anywhere] whitespace-normal">
+                  {job.lastError ?? "—"}
+                </TableCell>
+                <TableCell className="font-mono text-xs">
+                  {job.relatedRequestId ?? "—"}
+                </TableCell>
+                <TableCell>
+                  <div className="flex gap-2">
+                    {["FAILED", "RETRYABLE"].includes(job.status) ? (
+                      <ConfirmSubmitButton
+                        action={retryJobAction}
+                        hidden={{ jobId: job.id }}
+                        label="Retry"
+                        title="Retry this job"
+                        description="The job will retry after checking its previous outcome."
+                      />
+                    ) : null}
+                    {["PENDING", "RETRYABLE", "RUNNING"].includes(job.status) ? (
+                      <ConfirmSubmitButton
+                        action={cancelJobAction}
+                        hidden={{ jobId: job.id }}
+                        label="Cancel"
+                        title="Cancel this job"
+                        description="This stops future attempts. An operation already handed to an external provider may still complete; an accepted email cannot be recalled."
+                        destructive
+                      />
+                    ) : null}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
       <ListNavigation
         path="/admin/jobs"
         filters={{ search: params.search, status: params.status, type: params.type }}

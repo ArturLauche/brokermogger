@@ -36,7 +36,15 @@ export function providerMessageIdFromPayload(
 
 export function monthsAgo(now: Date, months: number): Date {
   const copy = new Date(now.getTime());
-  copy.setMonth(copy.getMonth() - months);
+  // Clamp to the last day of the target month instead of overflowing into
+  // the following month (March 31 minus one month must not become March 3).
+  // Retention uses one UTC calendar regardless of the worker's timezone.
+  const day = copy.getUTCDate();
+  copy.setUTCDate(1);
+  copy.setUTCMonth(copy.getUTCMonth() - months);
+  const lastDay = new Date(copy.getTime());
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  copy.setUTCDate(Math.min(day, lastDay.getUTCDate()));
   return copy;
 }
 

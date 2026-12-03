@@ -9,7 +9,8 @@ import {
   deleteResponse,
 } from "@/lib/responses/service";
 import { failedAction, type ActionState } from "@/lib/validation/actionResult";
-import { formCheckbox, formString } from "@/lib/validation/form";
+import { formCheckbox, formString, parseWithSchema } from "@/lib/validation/form";
+import { entityIdSchema } from "@/lib/validation/ids";
 
 export type RecordResponseFields = {
   requestId: string;
@@ -60,7 +61,7 @@ export async function recordResponseAction(
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/responses/${id}?saved=recorded`);
+  redirect(`/responses/${encodeURIComponent(id)}?saved=recorded`);
 }
 
 export async function confirmResponseAction(
@@ -75,9 +76,12 @@ export async function confirmResponseAction(
     classification: formString(form, "classification"),
     effect: formString(form, "effect"),
   };
+  let responseId: string;
   try {
+    responseId = parseWithSchema(entityIdSchema, values.responseId);
     await confirmResponse(actor, {
       ...values,
+      responseId,
       expectedRequestStatus: values.expectedRequestStatus || null,
       applyToRequest: values.effect === "apply",
       confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
@@ -85,7 +89,7 @@ export async function confirmResponseAction(
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/responses/${values.responseId}?saved=confirmed`);
+  redirect(`/responses/${encodeURIComponent(responseId)}?saved=confirmed`);
 }
 
 export async function linkResponseAction(
@@ -98,12 +102,14 @@ export async function linkResponseAction(
     expectedRevision: formString(form, "expectedRevision"),
     requestId: formString(form, "requestId"),
   };
+  let responseId: string;
   try {
-    await linkResponse(actor, values);
+    responseId = parseWithSchema(entityIdSchema, values.responseId);
+    await linkResponse(actor, { ...values, responseId });
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/responses/${values.responseId}?saved=matched`);
+  redirect(`/responses/${encodeURIComponent(responseId)}?saved=matched`);
 }
 
 export async function deleteResponseAction(form: FormData) {

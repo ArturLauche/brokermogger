@@ -32,8 +32,8 @@ reviewing the new sources, scope conditions, version changes and queued requests
    authentication lookup. Never use example or build keys in production.
 3. Deploy the new code, run `npm run db:deploy`, then
    `npm run db:backfill-private` with the runtime environment loaded. The command
-   reports counts without personal values. Run it again until every count is
-   zero. It verifies each snapshot hash and file checksum before clearing the
+   reports counts without personal values. It processes all payload batches
+   and scans legacy webhook data and profile labels before exiting. It verifies each snapshot hash and file checksum before clearing the
    legacy representation. Batches are resumable.
 4. Verify sign-in, an owned request preview and a file download using a test
    account. Review pending approvals before restoring any sending switches.
@@ -122,3 +122,14 @@ artifact. It does not generate exports or enable sensitive access automatically.
 Owners confirm sensitive copies explicitly; old approvals cannot be inferred.
 The original masked endpoint now returns schema version 2 with all supported
 record categories. See [export contents, exclusions and recovery](account-exports.md).
+
+## Manual delivery reconciliation
+
+Run the new migrations with app and workers stopped before restarting both
+runtimes. Callback ownership now depends on a provider-issued receipt. The
+migration detaches pending events attributed solely through a manually
+reconciled ID and clears the ownership of their queued jobs in the same statement.
+For a large delivery ledger, rehearse the migration on a restored copy to size
+the maintenance window. Existing manually reconciled IDs remain available in full
+account exports as historical references. If an earlier version already recorded
+delivery based on one of those IDs, verify that history against the provider records.

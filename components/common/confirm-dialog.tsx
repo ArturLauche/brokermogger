@@ -67,7 +67,14 @@ export function ConfirmDialog({
   className,
 }: ConfirmDialogProps) {
   const inputId = React.useId();
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = React.useState("");
+  const [prevOpen, setPrevOpen] = React.useState(open);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) setTyped("");
+  }
 
   function handleOpenChange(nextOpen: boolean) {
     if (pending) return;
@@ -86,6 +93,12 @@ export function ConfirmDialog({
       <AlertDialogContent
         className={cn("sm:max-w-md", className)}
         aria-busy={pending}
+        onOpenAutoFocus={(event) => {
+          if (cancelRef.current) {
+            event.preventDefault();
+            cancelRef.current.focus();
+          }
+        }}
         onCloseAutoFocus={(event) => {
           if (returnFocusRef?.current) {
             event.preventDefault();
@@ -128,7 +141,9 @@ export function ConfirmDialog({
         ) : null}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel ref={cancelRef} disabled={pending}>
+            {cancelLabel}
+          </AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? "destructive" : "default"}
             disabled={confirmDisabled}

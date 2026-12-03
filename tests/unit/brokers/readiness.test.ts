@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
+import { evaluateBrokerSendable } from "@/lib/brokers/sendable";
 import {
   brokerReadiness,
   evaluateBrokerActivation,
@@ -134,5 +136,38 @@ describe("broker readiness and activation", () => {
     expect(ready.reviewed.state).toBe("stale");
     expect(ready.warnings).toHaveLength(2);
     expect(JSON.stringify(ready)).not.toContain(contact.verificationNote);
+  });
+
+  it("distinguishes missing and future verification dates in the sending gate", () => {
+    const sending = { productionSendingEnabled: true, hasJurisdictionCoverage: true };
+    expect(
+      evaluateBrokerSendable({
+        ...broker({ lastVerifiedAt: null }),
+        ...sending,
+      })
+    ).toEqual({ sendable: false, reasons: ["The broker has no last verified date."] });
+    expect(
+      evaluateBrokerSendable({
+        ...broker({ lastVerifiedAt: new Date(Date.now() + 86_400_000) }),
+        ...sending,
+      })
+    ).toEqual({
+      sendable: false,
+      reasons: ["The broker’s last verified date is in the future."],
+    });
+  });
+
+  it("treats inactive jurisdiction coverage as unconfirmed", () => {
+    expect(
+      confirmedRequestCoverage(
+        {
+          jurisdictionId: "jur-1",
+          isActive: false,
+          coverageType: "STATUTORY",
+          supportedRequestTypes: ["DELETION"],
+        },
+        "DELETION"
+      )
+    ).toBe(false);
   });
 });

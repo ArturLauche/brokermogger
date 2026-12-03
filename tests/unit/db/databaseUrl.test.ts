@@ -143,4 +143,39 @@ describe("parseDatabaseConnectionSettings", () => {
       expect((error as Error).message).not.toContain("secret-value");
     }
   });
+
+  it("rejects unsupported sslmode values without echoing the raw value", () => {
+    for (const requireExplicitSsl of [false, true]) {
+      let error: unknown;
+      try {
+        parseDatabaseConnectionSettings(withParams("sslmode=secret-bad-mode"), {
+          requireExplicitSsl,
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConfigurationError);
+      expect((error as Error).message).toMatch(/sslmode/i);
+      expect((error as Error).message).not.toContain("secret-bad-mode");
+    }
+  });
+});
+
+it("validates the effective PostgreSQL host and rejects ambiguous SSL modes", () => {
+  expect(() =>
+    parseDatabaseConnectionSettings(
+      "postgresql://fixture@localhost/db?host=remote.example",
+      {
+        requireExplicitSsl: true,
+      }
+    )
+  ).toThrow(/explicit sslmode/);
+  expect(() =>
+    parseDatabaseConnectionSettings(
+      "postgresql://fixture@remote.example/db?sslmode=verify-full&sslmode=disable",
+      {
+        requireExplicitSsl: true,
+      }
+    )
+  ).toThrow(/at most one sslmode/);
 });

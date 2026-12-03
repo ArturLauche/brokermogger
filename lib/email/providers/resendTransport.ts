@@ -3,8 +3,8 @@
  *
  * Both the production adapter and the sandbox adapter send through this
  * function, so the HTTP behaviour, the idempotency key and the error mapping
- * exist exactly once. SDK errors become `AppError` with code `EMAIL_FAILED`;
- * the raw provider message is kept in `details` for the logs, never for the UI.
+ * exist exactly once. SDK errors become `AppError` with code `EMAIL_FAILED`.
+ * Error details carry the provider's error type and status for diagnostics.
  */
 import { Resend } from "resend";
 
@@ -46,10 +46,17 @@ export function resetResendClientForTests(): void {
   client = undefined;
 }
 
+const RESEND_TIMEOUT_MS = 30_000;
+
 function toTagList(
+  purpose: string,
   tags: Record<string, string> | undefined
 ): { name: string; value: string }[] {
-  return Object.entries(tags ?? {}).map(([name, value]) => ({ name, value }));
+  const merged: Record<string, string> = {
+    purpose: purpose.toLowerCase(),
+    ...(tags ?? {}),
+  };
+  return Object.entries(merged).map(([name, value]) => ({ name, value }));
 }
 
 /** Sends one message and returns the provider side message id. */
@@ -57,6 +64,7 @@ export async function dispatchThroughResend(input: ResendDispatchInput): Promise
   const { message } = input;
   const recipient = input.recipient ?? formatRecipient(message.to);
   const headers = { ...(message.headers ?? {}), ...(input.extraHeaders ?? {}) };
+  const signal = AbortSignal.timeout(RESEND_TIMEOUT_MS);
 
   const response = await getClient()
     .emails.send(
@@ -68,12 +76,12 @@ export async function dispatchThroughResend(input: ResendDispatchInput): Promise
         ...(message.html === undefined ? {} : { html: message.html }),
         ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
         ...(Object.keys(headers).length === 0 ? {} : { headers }),
-        tags: [
-          { name: "purpose", value: message.purpose.toLowerCase() },
-          ...toTagList(message.tags),
-        ],
+        tags: toTagList(message.purpose, message.tags),
       },
-      { idempotencyKey: message.idempotencyKey }
+      {
+        idempotencyKey: message.idempotencyKey,
+        signal,
+      }
     )
     .catch((error: unknown) => {
       throw new AppError({
@@ -85,9 +93,12 @@ export async function dispatchThroughResend(input: ResendDispatchInput): Promise
     });
 
   if (response.error || !response.data) {
+    const timedOut = signal.aborted && response.error?.statusCode === null;
     throw new AppError({
       code: "EMAIL_FAILED",
-      message: "The email provider rejected the message.",
+      message: timedOut
+        ? "The email provider did not respond before the send timed out."
+        : "The email provider rejected the message.",
       details: {
         purpose: message.purpose,
         provider: "resend",

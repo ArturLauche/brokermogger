@@ -51,6 +51,7 @@ export function MaskedValue({
   async function handleToggle() {
     if (revealed) {
       setRevealed(false);
+      setLoadedValue(null);
       return;
     }
 

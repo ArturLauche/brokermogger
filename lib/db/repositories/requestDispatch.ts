@@ -13,6 +13,7 @@ import type { JobLease } from "@/lib/jobs/types";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { needsDeliveryReconciliation } from "@/lib/requests/dispatchPolicy";
 import { sha256Hex } from "@/lib/security/crypto";
+import { requeueUnmatchedDeliveryInTx } from "./deliveryEvents";
 import { calculateResponseTargetInTx } from "./responseTargets";
 
 import { readApprovedMessageInTx } from "./requestApprovedMessage";
@@ -351,6 +352,17 @@ export async function finishApprovedDispatch(
       },
     });
     if (changed.count !== 1) return false;
+    if (
+      input.result.dispatched &&
+      input.result.provider !== "MOCK" &&
+      input.result.providerMessageId
+    ) {
+      await requeueUnmatchedDeliveryInTx(
+        tx,
+        request.userId,
+        input.result.providerMessageId
+      );
+    }
     const simulated = input.result.provider === "MOCK";
     const sent = input.result.dispatched || simulated;
     if (

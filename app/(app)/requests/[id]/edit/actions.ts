@@ -24,12 +24,15 @@ export async function saveDraftAction(
     subject: formString(formData, "subject"),
     body: formString(formData, "body"),
   };
+  let requestId: string;
   try {
-    if (formString(formData, "intent") === "regenerate")
-      await regenerateRequestDraft(actor, values.requestId, values.previousSnapshotId);
-    else await editRequestDraft(actor, values);
+    const result =
+      formString(formData, "intent") === "regenerate"
+        ? await regenerateRequestDraft(actor, values.requestId, values.previousSnapshotId)
+        : await editRequestDraft(actor, values);
+    requestId = result.requestId;
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/requests/${values.requestId}/review?saved=1`);
+  redirect(`/requests/${encodeURIComponent(requestId)}/review?saved=1`);
 }

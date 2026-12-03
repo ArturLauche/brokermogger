@@ -41,7 +41,7 @@ import { ThemeToggle } from "@/components/common/theme-toggle";
 
 export interface AppShellUser {
   displayName: string;
-  email: string;
+  maskedEmail: string;
   role: AppRole;
 }
 
@@ -160,7 +160,7 @@ export function AppShell({
         </div>
         <div className="col-start-3 row-start-1 flex items-center gap-1 justify-self-end">
           <ThemeToggle />
-          <UserMenu displayName={user.displayName} email={user.email} role={user.role} />
+          <UserMenu {...user} />
         </div>
       </header>
 

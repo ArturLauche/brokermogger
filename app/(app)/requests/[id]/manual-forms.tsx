@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -195,6 +195,7 @@ export function ReconciliationForm({
     reconcileDeliveryAction,
     initialActionState({ requestId, outboundEmailId, outcome: "", providerMessageId: "" })
   );
+  const [outcome, setOutcome] = useState(state.values.outcome);
   const prefix = `delivery-${outboundEmailId}`;
   return (
     <form action={action} className="flex max-w-2xl flex-col gap-4">
@@ -212,7 +213,8 @@ export function ReconciliationForm({
           name="outcome"
           className={selectClass}
           required
-          defaultValue={state.values.outcome}
+          value={outcome}
+          onChange={(event) => setOutcome(event.target.value)}
           aria-describedby={`${prefix}-error`}
         >
           <option value="" disabled>
@@ -224,7 +226,7 @@ export function ReconciliationForm({
         <FieldError id={`${prefix}-error`} message={state.fieldErrors.outcome} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${prefix}-provider`}>Provider message ID (optional)</Label>
+        <Label htmlFor={`${prefix}-provider`}>Provider reference (optional)</Label>
         <Input
           id={`${prefix}-provider`}
           name="providerMessageId"
@@ -233,7 +235,8 @@ export function ReconciliationForm({
           aria-describedby={`${prefix}-provider-hint ${prefix}-provider-error`}
         />
         <p id={`${prefix}-provider-hint`} className="text-sm text-muted-foreground">
-          An ID from the provider’s record helps match later delivery updates.
+          If the provider accepted the message, you can keep its reference as a private
+          record of this check.
         </p>
         <FieldError
           id={`${prefix}-provider-error`}
@@ -261,6 +264,7 @@ export function VerificationForm({ requestId }: { requestId: string }) {
     verificationAction,
     initialActionState({ requestId, outcome: "" })
   );
+  const [outcome, setOutcome] = useState(state.values.outcome);
   return (
     <form action={action} className="flex max-w-2xl flex-col gap-4">
       <input type="hidden" name="requestId" value={requestId} />
@@ -277,7 +281,8 @@ export function VerificationForm({ requestId }: { requestId: string }) {
           id="verification-outcome"
           name="outcome"
           required
-          defaultValue={state.values.outcome}
+          value={outcome}
+          onChange={(event) => setOutcome(event.target.value)}
           aria-describedby="verification-error"
         >
           <option value="" disabled>

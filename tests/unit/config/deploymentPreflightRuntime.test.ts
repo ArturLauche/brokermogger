@@ -170,3 +170,13 @@ describe("production deployment CLI", cliTestOptions, () => {
     expect(() => check([])).toThrow("Deployment CLI subprocess did not complete");
   });
 });
+
+it("includes database TLS configuration in the production readiness check", () => {
+  const result = check([], {
+    TRUSTED_PROXY_IP_HEADER: "x-real-ip",
+    DATABASE_URL: "postgresql://fixture@remote.example/diagnostic_unused",
+  });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain("configuration could not be validated");
+  expect(result.stdout).not.toContain("Configuration checked");
+});

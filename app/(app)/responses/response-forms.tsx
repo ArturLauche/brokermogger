@@ -36,6 +36,7 @@ export function RecordResponseForm({
     recordResponseAction,
     initialActionState(initial)
   );
+  const [channel, setChannel] = useState(state.values.channel);
   return (
     <form action={action} className="flex max-w-2xl flex-col gap-5">
       <input type="hidden" name="requestId" value={initial.requestId} />
@@ -65,7 +66,8 @@ export function RecordResponseForm({
             id="channel"
             name="channel"
             className={selectClass}
-            defaultValue={state.values.channel}
+            value={channel}
+            onChange={(event) => setChannel(event.target.value)}
           >
             <option value="EMAIL">Email</option>
             <option value="WEB_FORM">Web form or portal</option>
@@ -288,6 +290,7 @@ export function LinkResponseForm({
     linkResponseAction,
     initialActionState(initial)
   );
+  const [requestId, setRequestId] = useState(state.values.requestId);
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="responseId" value={initial.responseId} />
@@ -299,7 +302,8 @@ export function LinkResponseForm({
           className={selectClass}
           id="requestId"
           name="requestId"
-          defaultValue={state.values.requestId}
+          value={requestId}
+          onChange={(event) => setRequestId(event.target.value)}
           required
           aria-describedby="requestId-error"
         >

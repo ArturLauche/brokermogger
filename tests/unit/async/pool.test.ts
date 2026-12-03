@@ -19,4 +19,38 @@ describe("mapPool", () => {
   it("returns an empty array for empty input", async () => {
     expect(await mapPool([], 4, async (value) => value)).toEqual([]);
   });
+
+  it("drains active work before rejecting and does not start queued work after failure", async () => {
+    const failure = new Error("storage failed");
+    let failFirst!: () => void;
+    let finishSecond!: () => void;
+    const first = new Promise<void>((resolve) => {
+      failFirst = resolve;
+    });
+    const second = new Promise<void>((resolve) => {
+      finishSecond = resolve;
+    });
+    const started: number[] = [];
+    let settled = false;
+    const result = mapPool([1, 2, 3, 4], 2, async (item) => {
+      started.push(item);
+      if (item === 1) {
+        await first;
+        throw failure;
+      }
+      await second;
+      return item;
+    });
+    const observed = result.catch((error: unknown) => {
+      settled = true;
+      return error;
+    });
+    failFirst();
+    await first;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finishSecond();
+    expect(await observed).toBe(failure);
+    expect(started).toEqual([1, 2]);
+  });
 });

@@ -61,6 +61,7 @@ const rawSchema = z.object({
     .toLowerCase()
     .max(253)
     .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+    .or(z.literal(""))
     .optional(),
   EMAIL_SANDBOX_REDIRECT_TO: z.email().optional().or(z.literal("")),
   MOCK_EMAIL_DIR: z.string().default(".mail"),
@@ -231,11 +232,22 @@ function crossFieldChecks(parsed: RawEnv): string[] {
     if (parsed.AUTH_SECRET.length < 32) {
       problems.push("AUTH_SECRET must be at least 32 characters in production.");
     }
-    if (
-      parsed.AUTH_SECRET.includes("dev-only") ||
-      parsed.AUTH_SECRET.includes("replace-me")
-    ) {
+    if (/dev-only|replace-me/i.test(parsed.AUTH_SECRET)) {
       problems.push("AUTH_SECRET still contains the example value.");
+    }
+    for (const [secretName, secretValue] of [
+      ["CRON_SECRET", parsed.CRON_SECRET],
+      ["METRICS_TOKEN", parsed.METRICS_TOKEN],
+    ] as const) {
+      if (!secretValue) continue;
+      if (secretValue.length < 32) {
+        problems.push(`${secretName} must be at least 32 characters in production.`);
+      }
+      if (/dev-only|replace-me|placeholder|test-|build-time/i.test(secretValue)) {
+        problems.push(
+          `${secretName} must not use an example, test or build placeholder value in production.`
+        );
+      }
     }
     if (parsed.ENCRYPTION_KEYS.includes("dev-only")) {
       problems.push("ENCRYPTION_KEYS still contains the example development key.");
@@ -248,6 +260,39 @@ function crossFieldChecks(parsed: RawEnv): string[] {
         "EMAIL_PROVIDER=mock is not allowed in production. Configure resend or another adapter."
       );
     }
+  }
+
+  if (
+    parsed.APP_ENV === "staging" &&
+    ((parsed.NODE_ENV !== "test" &&
+      (parsed.ALLOW_EXTERNAL_SENDING || parsed.EMAIL_PROVIDER === "resend")) ||
+      (parsed.ALLOW_EXTERNAL_SENDING && parsed.EMAIL_PROVIDER === "resend"))
+  ) {
+    if (!parsed.RATE_LIMIT_ENABLED) {
+      problems.push(
+        "RATE_LIMIT_ENABLED must be true when live email sending is enabled."
+      );
+    }
+    if (!parsed.APP_BASE_URL.startsWith("https://")) {
+      problems.push("APP_BASE_URL must use https when live email sending is enabled.");
+    }
+    if (
+      parsed.AUTH_SECRET.length < 32 ||
+      /dev-only|replace-me|placeholder|test-|build-time/i.test(parsed.AUTH_SECRET)
+    ) {
+      problems.push(
+        "AUTH_SECRET must be a strong non-placeholder secret (>= 32 chars) when live email sending is enabled."
+      );
+    }
+  }
+
+  try {
+    const parsedBase = new URL(parsed.APP_BASE_URL);
+    if (parsedBase.username || parsedBase.password) {
+      problems.push("APP_BASE_URL must not contain embedded credentials.");
+    }
+  } catch {
+    problems.push("APP_BASE_URL must be a valid URL.");
   }
 
   return problems;
@@ -307,7 +352,13 @@ function buildEnv(): AppEnv {
   if (blindIndexKey.byteLength < 32) {
     throw new Error("BLIND_INDEX_KEY must decode to at least 32 bytes.");
   }
-  if (!skipValidation && parsed.APP_ENV === "production") {
+  const enforceStrongKeys =
+    parsed.APP_ENV === "production" ||
+    (parsed.APP_ENV === "staging" &&
+      ((parsed.NODE_ENV !== "test" &&
+        (parsed.ALLOW_EXTERNAL_SENDING || parsed.EMAIL_PROVIDER === "resend")) ||
+        (parsed.ALLOW_EXTERNAL_SENDING && parsed.EMAIL_PROVIDER === "resend")));
+  if (!skipValidation && enforceStrongKeys) {
     if (keyring.some((entry) => isExampleKey(entry.key)) || isExampleKey(blindIndexKey)) {
       throw new Error(
         "Encryption and blind-index keys must not use example, test or build placeholder material in production."
@@ -322,6 +373,7 @@ function buildEnv(): AppEnv {
 
   return {
     ...parsed,
+    APP_BASE_URL: parsed.APP_BASE_URL.replace(/\/+$/, ""),
     encryptionKeyring: keyring,
     encryptionActiveKey: activeKey,
     blindIndexKey,

@@ -30,7 +30,10 @@ export interface JobPayloadMap {
   GENERATE_REPORT: { reportId: string };
   GENERATE_ACCOUNT_EXPORT: { exportId: string };
   DELETE_ACCOUNT_DATA: { userId: string; requestedAt: string };
-  PURGE_EVIDENCE: { olderThanIso: string };
+  PURGE_EVIDENCE: {
+    olderThanIso?: string | undefined;
+    unfinishedOnly?: boolean | undefined;
+  };
   PURGE_TEMP_ID_FILES: { olderThanIso?: string | undefined };
   DEADLINE_WATCH: { windowDays: number; progress?: DeadlineWatchProgress | undefined };
   RECHECK_REMINDER: { removalRequestId: string };
@@ -76,8 +79,8 @@ export interface JobResult {
   retryAfterSeconds?: number;
   /**
    * Successful recurring pass: keep the same job row, reset attempts, and run
-   * again after this many seconds. Distinct from `retryAfterSeconds`, which
-   * counts as a failed attempt.
+   * again after this many seconds. For a recurring job that exhausts
+   * `retryAfterSeconds` attempts, this delays reconciliation of its failed row.
    */
   repeatAfterSeconds?: number;
 }

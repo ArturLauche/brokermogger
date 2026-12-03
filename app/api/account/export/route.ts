@@ -4,6 +4,8 @@ import { isAppError } from "@/lib/core/errors";
 
 export const dynamic = "force-dynamic";
 
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
+
 export async function GET(): Promise<Response> {
   try {
     const actor = await requireActor();
@@ -20,9 +22,12 @@ export async function GET(): Promise<Response> {
     if (isAppError(error)) {
       return Response.json(
         { error: error.code, message: error.message },
-        { status: error.status }
+        { status: error.status, headers: NO_STORE_HEADERS }
       );
     }
-    return Response.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return Response.json(
+      { error: "INTERNAL_ERROR" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

@@ -7,15 +7,17 @@ import { receivingOwner } from "./inboundMailboxes";
 import { getWebhookPayload } from "./outboundEmail";
 
 /** Offline, resumable upgrade: retain only required provider fields and establish ownership. */
-export async function backfillWebhookPayloads(take: number) {
+export async function backfillWebhookPayloads(pageSize: number) {
   let changed = 0;
   let cursor: string | undefined;
-  while (changed < take) {
+  for (;;) {
     const rows = await prisma.emailWebhookEvent.findMany({
-      where: { OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }] },
+      where: {
+        ...(cursor ? { id: { gt: cursor } } : {}),
+        OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }],
+      },
       orderBy: { id: "asc" },
-      take,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: pageSize,
     });
     for (const row of rows) {
       const old = getWebhookPayload(row);
@@ -35,7 +37,12 @@ export async function backfillWebhookPayloads(take: number) {
         providerMessageId = minimal?.data.email_id ?? null;
         if (!ownerUserId && providerMessageId) {
           const matches = await prisma.outboundEmail.findMany({
-            where: { provider: "RESEND", providerMessageId },
+            where: {
+              provider: { in: ["RESEND", "SANDBOX"] },
+              dispatchState: { not: "CANCELLED" },
+              reconciledAt: null,
+              providerMessageId,
+            },
             select: { userId: true },
             take: 2,
           });
@@ -88,10 +95,8 @@ export async function backfillWebhookPayloads(take: number) {
         });
         changed += 1;
       }
-      if (changed >= take) return changed;
     }
-    if (rows.length < take) break;
+    if (rows.length < pageSize) return changed;
     cursor = rows[rows.length - 1]!.id;
   }
-  return changed;
 }

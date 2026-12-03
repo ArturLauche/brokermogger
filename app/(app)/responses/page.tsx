@@ -55,7 +55,10 @@ export default async function ResponsesPage({
           files remain.
         </p>
       ) : null}
-      <form className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5">
+      <form
+        key={filter}
+        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"
+      >
         <div className="space-y-1.5">
           <Label htmlFor="filter" className="text-xs text-muted-foreground">
             Show

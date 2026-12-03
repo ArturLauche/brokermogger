@@ -14,7 +14,12 @@ import { entityIdSchema } from "@/lib/validation/ids";
 export async function listHouseholdForOwner(actor: ActorContext) {
   requirePermission(actor, "household:read", { ownerUserId: actor.userId });
   const members = await prisma.householdMember.findMany({
-    where: { ownerUserId: actor.userId, deletedAt: null },
+    where: {
+      ownerUserId: actor.userId,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     include: {
       profile: true,
       consents: { orderBy: { createdAt: "desc" }, take: 1 },
@@ -30,8 +35,14 @@ export async function listHouseholdForOwner(actor: ActorContext) {
 }
 
 export async function getOwnedHouseholdMember(actor: ActorContext, memberId: string) {
+  const id = parseWithSchema(entityIdSchema, memberId);
   const member = await prisma.householdMember.findFirst({
-    where: { id: memberId, deletedAt: null },
+    where: {
+      id,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
   });
   if (!member) throw new NotFoundError();
   requirePermission(actor, "household:manage", { ownerUserId: member.ownerUserId });

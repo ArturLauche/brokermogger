@@ -64,7 +64,7 @@ export function proxy(request: NextRequest): NextResponse {
   const hasSessionCookie = request.cookies.has(sessionCookieName());
 
   if (!hasSessionCookie && needsSession(pathname)) {
-    const loginUrl = new URL("/login", request.url);
+    const loginUrl = new URL("/login", env.APP_BASE_URL);
     // Preserved so the user lands where they wanted to go after signing in.
     loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
 

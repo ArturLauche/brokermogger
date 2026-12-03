@@ -163,6 +163,9 @@ export async function eraseProfileContent(
       data: {
         deletedAt: new Date(),
         currentSnapshotId: null,
+        approvedSnapshotId: null,
+        approvedEnvelopeHash: null,
+        approvalConsentRecordId: null,
         includedIdentifierIds: [],
         includedIdentifiers: [],
         metadata: {},
@@ -184,7 +187,7 @@ export async function eraseProfileContent(
       data: {
         type: "PURGE_EVIDENCE",
         payloadJson: parseJobPayload("PURGE_EVIDENCE", {
-          olderThanIso: new Date().toISOString(),
+          unfinishedOnly: true,
         }),
         idempotencyKey: `erasure-files:${randomUUID()}`,
         relatedUserId: profile.ownerUserId,

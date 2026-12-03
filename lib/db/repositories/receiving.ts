@@ -25,15 +25,32 @@ export async function commitReceivedEmail(
       return { message: "Received email already processed or erased." };
     if (!ref.ownerUserId) return { message: "The message has no account recipient." };
     await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${ref.ownerUserId} FOR UPDATE`;
-    const owner = await tx.user.findFirst({
-      where: { id: ref.ownerUserId, status: "ACTIVE", deletionRequestedAt: null },
-      select: { id: true },
-    });
-    if (!owner) return { message: "The receiving account is no longer active." };
     // Re-read after the account lock: erasure may have removed the original event.
     const event = await tx.emailWebhookEvent.findUnique({ where: { id: webhookId } });
     if (!event || event.processedAt)
       return { message: "Received email already processed or erased." };
+    const owner = await tx.user.findFirst({
+      where: { id: ref.ownerUserId, status: "ACTIVE", deletionRequestedAt: null },
+      select: { id: true },
+    });
+    if (!owner) {
+      if (
+        await lockJobLeaseInTx(tx, job, "PROCESS_EMAIL_WEBHOOK", {
+          webhookEventId: webhookId,
+        })
+      ) {
+        await tx.emailWebhookEvent.update({
+          where: { id: webhookId },
+          data: {
+            payloadEnc: null,
+            payloadJson: {},
+            processedAt: new Date(),
+            processingError: "account_inactive",
+          },
+        });
+      }
+      return { message: "The receiving account is no longer active." };
+    }
     const source = receivedWebhookSchema.parse(getWebhookPayload(event));
     const recipients = mail.available ? mail.to : source.data.to;
     const recipientOwner = await receivingOwner(recipients, tx);
@@ -70,9 +87,21 @@ export async function commitReceivedEmail(
           take: 2,
         })
       : [];
-    const request = matches.length === 1 ? matches[0]! : null;
-    if (request)
-      await tx.$executeRaw`SELECT 1 FROM "RemovalRequest" WHERE id = ${request.id} FOR UPDATE`;
+    const matched = matches.length === 1 ? matches[0]! : null;
+    if (matched)
+      await tx.$executeRaw`SELECT 1 FROM "RemovalRequest" WHERE id = ${matched.id} FOR UPDATE`;
+    const request = matched
+      ? await tx.removalRequest.findUnique({
+          where: { id: matched.id },
+          select: {
+            id: true,
+            profileId: true,
+            brokerId: true,
+            status: true,
+            deletedAt: true,
+          },
+        })
+      : null;
     if (
       !(await lockJobLeaseInTx(tx, job, "PROCESS_EMAIL_WEBHOOK", {
         webhookEventId: webhookId,

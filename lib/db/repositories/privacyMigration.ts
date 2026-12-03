@@ -84,7 +84,6 @@ export async function backfillPrivatePayloads(take = 100) {
     });
     counts.snapshots += 1;
   }
-  counts.webhooks = await backfillWebhookPayloads(take);
   const outgoing = await prisma.outboundEmail.findMany({
     where: { replyTo: { not: null } },
     take,
@@ -223,28 +222,28 @@ export async function backfillPrivatePayloads(take = 100) {
     });
     counts.files += 1;
   }
-  // Labels are scanned in bounded pages only after the payload batches finish.
+  // Legacy webhooks and labels require a scan. Run them once after the indexed batches.
   if (
     counts.users +
       counts.snapshots +
-      counts.webhooks +
       counts.files +
       counts.tokens +
       counts.responses +
       counts.outbound ===
     0
   ) {
+    counts.webhooks = await backfillWebhookPayloads(take);
     let cursor: string | undefined;
     while (true) {
       const profiles = await prisma.userProfile.findMany({
         where: {
+          ...(cursor ? { id: { gt: cursor } } : {}),
           legalNameEnc: { not: null },
           displayName: { notIn: ["My profile", "Household member"] },
         },
         select: { id: true, kind: true, displayName: true, legalNameEnc: true },
         orderBy: { id: "asc" },
         take,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       for (const profile of profiles) {
         const name = decryptField(profile.legalNameEnc!, {

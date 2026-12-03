@@ -2,17 +2,21 @@ import { lockAuthorizedAccount } from "./access";
 /** Authorized catalogue and operations reads. Private job payloads are never listed. */
 import { z } from "zod";
 import type { ActorContext } from "@/lib/permissions/actor";
-import { requirePermission } from "@/lib/permissions/policy";
+import { can, requirePermission } from "@/lib/permissions/policy";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { parseWithSchema } from "@/lib/validation/form";
 import { JobStatus, JobType, type Prisma } from "@prisma/client";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
 
 import { prisma } from "@/lib/db/client";
-import { AppError } from "@/lib/core/errors";
+import { AppError, NotFoundError } from "@/lib/core/errors";
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { appendAuditLogInTransaction } from "./audit";
 
 export async function countAdminOverview(actor: ActorContext) {
   requirePermission(actor, "admin:console:access");
+  const canReadJobs = can(actor, "admin:job:read").allowed;
+  const canReadManualReviews = can(actor, "admin:manualReview:read").allowed;
   const [unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews] =
     await Promise.all([
       prisma.broker.count({
@@ -22,10 +26,14 @@ export async function countAdminOverview(actor: ActorContext) {
         },
       }),
       prisma.legalRuleVersion.count({ where: { status: "DRAFT" } }),
-      prisma.backgroundJob.count({ where: { status: "FAILED" } }),
-      prisma.removalRequest.count({
-        where: { status: "MANUAL_REVIEW_REQUIRED", deletedAt: null },
-      }),
+      canReadJobs
+        ? prisma.backgroundJob.count({ where: { status: "FAILED" } })
+        : Promise.resolve(null),
+      canReadManualReviews
+        ? prisma.removalRequest.count({
+            where: { status: "MANUAL_REVIEW_REQUIRED", deletedAt: null },
+          })
+        : Promise.resolve(null),
     ]);
 
   return { unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews };
@@ -165,7 +173,7 @@ export async function createBreakGlassGrant(actor: ActorContext, raw: unknown) {
         code: "NOT_FOUND",
         message: "This account is not available for emergency access.",
       });
-    return tx.adminAction.create({
+    const grant = await tx.adminAction.create({
       data: {
         adminUserId: actor.userId,
         type: "BREAK_GLASS_GRANT",
@@ -174,6 +182,17 @@ export async function createBreakGlassGrant(actor: ActorContext, raw: unknown) {
         grantExpiresAt: new Date(Date.now() + command.durationHours * 3_600_000),
       },
     });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.break_glass_granted",
+        resourceType: "user",
+        resourceId: command.targetUserId,
+        targetUserId: command.targetUserId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+    return grant;
   });
 }
 
@@ -204,23 +223,42 @@ export async function listActiveBreakGlassGrants(actor: ActorContext) {
 
 export async function revokeAdminAction(actor: ActorContext, id: string) {
   requirePermission(actor, "admin:user:list");
-  parseWithSchema(entityIdSchema, id);
+  const cleanId = parseWithSchema(entityIdSchema, id);
   return prisma.$transaction(async (tx) => {
     await lockAuthorizedAccount(tx, actor, "admin:user:list");
-    return tx.adminAction.update({
-      where: { id },
+    const existing = await tx.adminAction.findFirst({
+      where: { id: cleanId, type: "BREAK_GLASS_GRANT", revokedAt: null },
+    });
+    if (!existing)
+      throw new NotFoundError(
+        "This emergency access grant does not exist or is already revoked."
+      );
+    const updated = await tx.adminAction.update({
+      where: { id: existing.id },
       data: { revokedAt: new Date() },
     });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.break_glass_revoked",
+        resourceType: "user",
+        resourceId: existing.targetUserId ?? existing.id,
+        targetUserId: existing.targetUserId,
+        metadata: { grantId: existing.id },
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+    return updated;
   });
 }
 
 export async function retryJobRow(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
-  parseWithSchema(entityIdSchema, jobId);
+  const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: jobId, status: { in: ["FAILED", "RETRYABLE"] } },
+      where: { id: cleanJobId, status: { in: ["FAILED", "RETRYABLE"] } },
       data: {
         status: "RETRYABLE",
         runAt: new Date(),
@@ -239,17 +277,26 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
         code: "CONFLICT",
         message: "Only failed or retryable jobs can be retried.",
       });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.job_retried",
+        resourceType: "background_job",
+        resourceId: cleanJobId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
     return result;
   });
 }
 
 export async function cancelJobRow(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
-  parseWithSchema(entityIdSchema, jobId);
+  const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: jobId, status: { in: ["PENDING", "RETRYABLE", "RUNNING"] } },
+      where: { id: cleanJobId, status: { in: ["PENDING", "RETRYABLE", "RUNNING"] } },
       data: {
         status: "CANCELLED",
         cancelledAt: new Date(),
@@ -266,6 +313,15 @@ export async function cancelJobRow(actor: ActorContext, jobId: string) {
         code: "CONFLICT",
         message: "This job is no longer eligible for cancellation.",
       });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.job_cancelled",
+        resourceType: "background_job",
+        resourceId: cleanJobId,
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
     return result;
   });
 }

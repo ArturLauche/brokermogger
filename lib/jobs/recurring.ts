@@ -34,7 +34,7 @@ export async function ensureRecurringJobs(): Promise<void> {
     }),
     ensureRecurringJob({
       type: "PURGE_EVIDENCE",
-      payload: { olderThanIso: new Date(0).toISOString() },
+      payload: {},
       idempotencyKey: "recurring:PURGE_EVIDENCE",
       priority: 70,
     }),

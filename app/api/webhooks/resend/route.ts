@@ -22,6 +22,32 @@ const log = createLogger("webhook.resend");
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Bound unauthenticated audit-chain writes so invalid webhook floods cannot
+ * contend on the global `brokermogger_audit_chain` advisory lock.
+ */
+const SUSPICIOUS_AUDIT_WINDOW_MS = 60_000;
+const MAX_SUSPICIOUS_AUDITS_PER_WINDOW = 60;
+const recentSuspiciousAudits = new Map<string, number>();
+let auditWindowStartedAt = 0;
+let auditsInWindow = 0;
+
+function shouldRecordSuspiciousAudit(key: string, now = Date.now()): boolean {
+  if (now - auditWindowStartedAt >= SUSPICIOUS_AUDIT_WINDOW_MS) {
+    auditWindowStartedAt = now;
+    auditsInWindow = 0;
+    for (const [entryKey, ts] of recentSuspiciousAudits) {
+      if (now - ts >= SUSPICIOUS_AUDIT_WINDOW_MS) recentSuspiciousAudits.delete(entryKey);
+    }
+  }
+  if (auditsInWindow >= MAX_SUSPICIOUS_AUDITS_PER_WINDOW) return false;
+  const last = recentSuspiciousAudits.get(key);
+  if (last !== undefined && now - last < SUSPICIOUS_AUDIT_WINDOW_MS) return false;
+  recentSuspiciousAudits.set(key, now);
+  auditsInWindow += 1;
+  return true;
+}
+
 /** Minimal shape we rely on. Everything else is kept as the raw payload. */
 const payloadSchema = z.object({
   type: z
@@ -120,6 +146,9 @@ async function reportSuspicious(reason: string): Promise<void> {
   const context = await readRequestContext();
 
   log.warn({ reason }, "Rejected an email webhook");
+
+  const auditKey = `${context.ipHash ?? "unknown-network"}:${reason}`;
+  if (!shouldRecordSuspiciousAudit(auditKey)) return;
 
   await recordSecurityEvent({
     actor: anonymousAuditActor(context.requestId, {

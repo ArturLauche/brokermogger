@@ -8,10 +8,10 @@ import type {
   ReconciliationCommand,
   VerificationActionCommand,
 } from "@/lib/requests/manual";
+import { encryptField } from "@/lib/security/crypto";
 import { readApprovedMessageInTx } from "./requestApprovedMessage";
 import { loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
-import { requeueUnmatchedDeliveryInTx } from "./deliveryEvents";
 import { calculateResponseTargetInTx } from "./responseTargets";
 
 export async function getApprovedManualMessage(actor: ActorContext, requestId: string) {
@@ -246,9 +246,14 @@ export async function persistDeliveryReconciliation(
         reconciledAt: new Date(),
         reconciledById: actor.userId,
         dispatchToken: null,
-        ...(input.providerMessageId
-          ? { providerMessageId: input.providerMessageId }
-          : {}),
+        reconciliationReferenceEnc:
+          accepted && input.providerMessageId
+            ? encryptField(input.providerMessageId, {
+                table: "OutboundEmail",
+                column: "reconciliationReferenceEnc",
+                recordId: ledger.id,
+              })
+            : null,
         ...(accepted
           ? { sentAt: ledger.sentAt ?? ledger.dispatchStartedAt ?? new Date() }
           : { failedAt: new Date() }),
@@ -273,8 +278,6 @@ export async function persistDeliveryReconciliation(
       });
     const isCurrent =
       ledger.snapshotId !== null && ledger.snapshotId === request.currentSnapshotId;
-    if (accepted && input.providerMessageId)
-      await requeueUnmatchedDeliveryInTx(tx, request.userId, input.providerMessageId);
     if (isCurrent && request.status === "APPROVED")
       await applyRequestStatusInTx(tx, {
         requestId: request.id,

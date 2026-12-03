@@ -49,4 +49,10 @@ describe("account-local report calendar dates", () => {
     ])
       expect(reportInputSchema.safeParse({ ...input, dateTo }).success).toBe(false);
   });
+
+  it("rejects inverted calendar ranges directly in reportDateRange", () => {
+    expect(() => reportDateRange("2026-05-10", "2026-05-01", "UTC")).toThrow(
+      /on or before the end date/
+    );
+  });
 });

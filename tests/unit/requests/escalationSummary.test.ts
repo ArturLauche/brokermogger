@@ -24,6 +24,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 
 const { getEscalationSummary } = await import("@/lib/db/repositories/requestEscalation");
+const { escalationSummaryText } = await import("@/lib/requests/escalation");
 const actor = testActor("escalation-owner");
 const requestId = "escalation-request";
 
@@ -116,5 +117,12 @@ describe("minimized escalation preparation", () => {
     });
     expect(mocks.tx.removalRequest.findFirst).toHaveBeenCalledTimes(1);
     expect(mocks.tx.brokerResponse.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("formats Prisma Date deadlineOn values as ISO calendar dates in summary text", async () => {
+    const summary = await getEscalationSummary(actor, requestId);
+    const text = escalationSummaryText(summary);
+    expect(text).toContain("Recorded response date: 2026-09-30 ");
+    expect(text).not.toContain("GMT");
   });
 });

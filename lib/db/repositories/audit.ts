@@ -9,12 +9,7 @@
  * serialised (advisory lock) and that the previous row is read inside the same
  * transaction as the insert.
  */
-import {
-  type ActorType,
-  type AuditOutcome,
-  type Prisma,
-  type UserRole,
-} from "@prisma/client";
+import { type ActorType, type AuditOutcome, Prisma, type UserRole } from "@prisma/client";
 
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 
@@ -171,25 +166,30 @@ export async function listAuditChainWindow(limit?: number): Promise<AuditChainWi
     return { rows, previousHash: null };
   }
 
-  const newestFirst = await prisma.auditLog.findMany({
-    orderBy: { sequence: "desc" },
-    select: CHAIN_SELECT,
-    take: limit,
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      const newestFirst = await tx.auditLog.findMany({
+        orderBy: { sequence: "desc" },
+        select: CHAIN_SELECT,
+        take: limit,
+      });
 
-  const rows = newestFirst.reverse();
-  const first = rows[0];
-  if (!first) {
-    return { rows, previousHash: null };
-  }
+      const rows = newestFirst.reverse();
+      const first = rows[0];
+      if (!first) {
+        return { rows, previousHash: null };
+      }
 
-  const predecessor = await prisma.auditLog.findFirst({
-    where: { sequence: { lt: first.sequence } },
-    orderBy: { sequence: "desc" },
-    select: { hash: true },
-  });
+      const predecessor = await tx.auditLog.findFirst({
+        where: { sequence: { lt: first.sequence } },
+        orderBy: { sequence: "desc" },
+        select: { hash: true },
+      });
 
-  return { rows, previousHash: predecessor?.hash ?? null };
+      return { rows, previousHash: predecessor?.hash ?? null };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  );
 }
 
 export async function findAuditLogByHash(hash: string): Promise<{ id: string } | null> {

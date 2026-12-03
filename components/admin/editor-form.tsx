@@ -83,13 +83,18 @@ export function EditorForm({
                   disabled={pending}
                   checked={selected.includes(option.value)}
                   onChange={(event) =>
-                    setValues((current) => ({
-                      ...current,
-                      [field.name]: (event.target.checked
-                        ? [...selected, option.value]
-                        : selected.filter((v) => v !== option.value)
-                      ).join(","),
-                    }))
+                    setValues((current) => {
+                      const prev = (current[field.name] ?? "").split(",").filter(Boolean);
+                      const next = event.target.checked
+                        ? prev.includes(option.value)
+                          ? prev
+                          : [...prev, option.value]
+                        : prev.filter((v) => v !== option.value);
+                      return {
+                        ...current,
+                        [field.name]: next.join(","),
+                      };
+                    })
                   }
                   className="size-4 accent-primary"
                 />

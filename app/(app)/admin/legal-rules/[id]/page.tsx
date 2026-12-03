@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import {
   Table,
@@ -14,6 +15,7 @@ import { requireRole } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
 import { getLegalRuleAdministration } from "@/lib/db/repositories/adminLegalRules";
 import { formatIsoDate, formatUtcStamp } from "@/lib/format/datetime";
+import { entityIdSchema } from "@/lib/validation/ids";
 import { updateLegalRuleAction, deactivateLegalRuleAction } from "../actions";
 import { legalMetadataFields } from "../fields";
 
@@ -27,14 +29,23 @@ export default async function LegalRuleHistoryPage({
 }) {
   const actor = await requireRole("MAINTAINER");
   const filters = await searchParams;
+  const parsedId = entityIdSchema.safeParse((await params).id);
+  if (!parsedId.success) notFound();
   let result;
   try {
     result = await getLegalRuleAdministration(actor, {
-      legalRuleId: (await params).id,
+      legalRuleId: parsedId.data,
       cursor: filters.cursor,
     });
   } catch (error) {
     if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (isAppError(error) && error.code === "VALIDATION_FAILED")
+      return (
+        <ListInputErrorPage
+          title="Legal rule history"
+          path={`/admin/legal-rules/${encodeURIComponent(parsedId.data)}`}
+        />
+      );
     throw error;
   }
   const { legalRule, versions } = result;
@@ -94,6 +105,7 @@ export default async function LegalRuleHistoryPage({
           </p>
           {legalRule.isActive ? (
             <EditorForm
+              key={scope.expectedUpdatedAt}
               action={deactivateLegalRuleAction}
               initialValues={scope}
               fields={[]}

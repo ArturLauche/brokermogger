@@ -6,7 +6,6 @@ import { getSetting } from "@/lib/config/runtimeSettings";
 import { AppError, ValidationError } from "@/lib/core/errors";
 import {
   getOwnedEvidenceForDownload,
-  getOwnedEvidence,
   listOwnedEvidence,
   markEvidenceAccessed,
   hasPendingVerification,
@@ -49,6 +48,10 @@ export async function uploadEvidence(
   requirePermission(actor, "evidence:upload", { ownerUserId: actor.userId });
   parseWithSchema(evidenceUploadKindSchema, input.kind);
   validateEvidenceFile(input.body, input.contentType);
+  const filename = sanitiseText(input.filename, {
+    fieldName: "filename",
+    maxLength: 180,
+  });
   let identityConsentRecordId: string | null = null;
   let profileId: string | null = null;
   if (input.requestId) {
@@ -85,10 +88,6 @@ export async function uploadEvidence(
     );
   }
 
-  const filename = sanitiseText(input.filename, {
-    fieldName: "filename",
-    maxLength: 180,
-  });
   const temporaryIdDays = await getSetting("retentionTemporaryIdFileDays");
   const expiresAt =
     input.kind === "IDENTITY_DOCUMENT"
@@ -117,8 +116,12 @@ export async function uploadEvidence(
   return file;
 }
 
-export async function downloadEvidence(actor: ActorContext, evidenceId: string) {
-  const file = await getOwnedEvidenceForDownload(actor, evidenceId);
+export async function downloadEvidence(
+  actor: ActorContext,
+  evidenceId: string,
+  options: { allowAccountExport?: boolean } = {}
+) {
+  const file = await getOwnedEvidenceForDownload(actor, evidenceId, options);
   const stored = await getStorage(file.storageBackend).get(file.storageKey);
   const body =
     file.encryption === "APPLICATION_AES_GCM" ||
@@ -135,7 +138,7 @@ export async function downloadEvidence(actor: ActorContext, evidenceId: string) 
       code: "STORAGE_FAILED",
       message: "The downloaded file does not match its stored integrity checksum.",
     });
-  await markEvidenceAccessed(file.id);
+  await markEvidenceAccessed(actor, file.id, file.userId);
   await recordAudit({
     actor,
     action: "evidence.downloaded",
@@ -146,9 +149,7 @@ export async function downloadEvidence(actor: ActorContext, evidenceId: string) 
 }
 
 export async function deleteEvidence(actor: ActorContext, evidenceId: string) {
-  const file = await getOwnedEvidence(actor, evidenceId);
-  requirePermission(actor, "evidence:delete", { ownerUserId: file.userId });
-  await scheduleOwnedEvidencePurge(actor, evidenceId);
+  const file = await scheduleOwnedEvidencePurge(actor, evidenceId);
   try {
     await purgePrivateFile(file);
   } catch (error) {

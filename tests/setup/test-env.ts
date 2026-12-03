@@ -4,10 +4,6 @@
  * Tests never talk to a real email provider, never enable external sending and
  * always use fixed cryptographic keys so that ciphertext fixtures stay stable.
  */
-import { config as loadDotenv } from "dotenv";
-
-loadDotenv({ path: ".env", quiet: true });
-
 const defaults: Record<string, string> = {
   APP_ENV: "development",
   NODE_ENV: "test",
@@ -41,16 +37,21 @@ const defaults: Record<string, string> = {
   SECURITY_CONTACT_EMAIL: "security@example.invalid",
 };
 
-for (const [key, value] of Object.entries(defaults)) {
-  if (process.env[key] === undefined || process.env[key] === "") {
-    process.env[key] = value;
-  }
-}
-
-// Integration tests must never point at the development database.
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
-
-export const TEST_DATABASE_URL = process.env.DATABASE_URL ?? "";
+// A developer's shell or CI environment may be configured for a live instance.
+Object.assign(process.env, defaults);
+for (const key of [
+  "RESEND_API_KEY",
+  "RESEND_WEBHOOK_SECRET",
+  "RESEND_RECEIVING_DOMAIN",
+  "EMAIL_SANDBOX_REDIRECT_TO",
+  "S3_ENDPOINT",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+  "CRON_SECRET",
+  "METRICS_TOKEN",
+  "SKIP_ENV_VALIDATION",
+  "WORKER_HEALTH_FILE",
+  "TRUSTED_PROXY_IP_HEADER",
+  "ALLOW_SHARED_AUTH_NETWORK_BUCKET",
+])
+  delete process.env[key];

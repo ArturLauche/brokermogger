@@ -207,7 +207,12 @@ export async function recordWebhookEvent(
             : null;
         if (messageId) {
           const matches = await tx.outboundEmail.findMany({
-            where: { providerMessageId: messageId, provider: "RESEND" },
+            where: {
+              providerMessageId: messageId,
+              dispatchState: { not: "CANCELLED" },
+              reconciledAt: null,
+              provider: { in: ["RESEND", "SANDBOX"] },
+            },
             select: { userId: true },
             take: 2,
           });
@@ -283,11 +288,19 @@ export async function getWebhookEventById(id: string) {
 }
 
 export async function listUnprocessedWebhookEvents(take = 50) {
-  return prisma.emailWebhookEvent.findMany({
-    where: { processedAt: null },
-    orderBy: { receivedAt: "asc" },
-    take,
-  });
+  // Exclude events that already have an associated BackgroundJob so a single
+  // retrying/failed event never head-of-line blocks orphaned events behind it.
+  return prisma.$queryRaw<{ id: string }[]>`
+    SELECT e.id
+    FROM "EmailWebhookEvent" e
+    WHERE e."processedAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "BackgroundJob" j
+        WHERE j."idempotencyKey" = 'webhook:' || e.id
+      )
+    ORDER BY e."receivedAt" ASC
+    LIMIT ${take}
+  `;
 }
 
 export async function markWebhookEventProcessed(

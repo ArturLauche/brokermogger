@@ -47,9 +47,11 @@ async function main(): Promise<void> {
   let stopping = false;
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTask: Promise<void> | undefined;
+  let wakeSleep: (() => void) | undefined;
   const stop = () => {
     stopping = true;
     clearTimeout(heartbeatTimer);
+    wakeSleep?.();
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
@@ -57,7 +59,11 @@ async function main(): Promise<void> {
   await registerWorker(workerId);
   const heartbeat = async () => {
     try {
-      if (!(await refreshWorkerHeartbeat(workerId))) stop();
+      if (!(await refreshWorkerHeartbeat(workerId))) {
+        log.error({ workerId }, "Worker lost its heartbeat record; stopping");
+        process.exitCode = 1;
+        stop();
+      }
     } catch (error) {
       log.error({ err: error }, "Worker process heartbeat failed");
     }
@@ -80,26 +86,48 @@ async function main(): Promise<void> {
           lastEnsureAt = Date.now();
         }
         const processed = await processOnce(workerId, handlers, () => stopping);
-        if (processed === 0) await sleep(env.JOB_POLL_INTERVAL_MS);
+        if (processed === 0 && !stopping) {
+          await interruptibleSleep(env.JOB_POLL_INTERVAL_MS, (wake) => {
+            wakeSleep = wake;
+          });
+        }
       } catch (error) {
         log.error({ err: error }, "Worker loop failed");
-        await sleep(env.JOB_POLL_INTERVAL_MS);
+        if (!stopping) {
+          await interruptibleSleep(env.JOB_POLL_INTERVAL_MS, (wake) => {
+            wakeSleep = wake;
+          });
+        }
       }
     }
   } finally {
     stop();
-    await heartbeatTask;
-    await stopWorkerHeartbeat(workerId);
-    if (env.WORKER_HEALTH_FILE)
-      await unlink(env.WORKER_HEALTH_FILE).catch(() => undefined);
+    try {
+      await heartbeatTask;
+      await stopWorkerHeartbeat(workerId);
+    } catch (error) {
+      log.error({ err: error }, "Failed to stop worker heartbeat cleanly");
+    } finally {
+      if (env.WORKER_HEALTH_FILE)
+        await unlink(env.WORKER_HEALTH_FILE).catch(() => undefined);
+    }
   }
 
   log.info({ workerId }, "Worker stopped");
 }
 
-function sleep(ms: number): Promise<void> {
+function interruptibleSleep(
+  ms: number,
+  registerWake: (wake: () => void) => void
+): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    const finish = () => {
+      clearTimeout(timer);
+      registerWake(() => undefined);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    registerWake(finish);
   });
 }
 

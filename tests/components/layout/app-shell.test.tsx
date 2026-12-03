@@ -29,7 +29,7 @@ const PROFILES: ProfileSummary[] = [
 function renderShell(role: AppRole) {
   return render(
     <AppShell
-      user={{ displayName: "Alex Fischer", email: "alex@example.com", role }}
+      user={{ displayName: "Alex Fischer", maskedEmail: "a***@e******.com", role }}
       profiles={PROFILES}
       activeProfileId="p1"
       navItems={APP_NAV_ITEMS}

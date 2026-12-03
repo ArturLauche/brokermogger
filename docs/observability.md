@@ -72,8 +72,8 @@ under the account lock before scheduling.
 
 Verification uses 250-row pages and constant-sized hash state in a read-only
 Repeatable Read transaction. Appends and retention continue while the verifier
-sees one consistent database snapshot. Current leases are checked outside that
-snapshot, and result publication rechecks and locks the lease. A cancelled or
+sees one consistent database snapshot. The worker checks the lease before opening and after releasing the snapshot.
+Result publication also locks and rechecks the lease. A cancelled or
 superseded worker cannot replace the last result. An interrupted attempt leaves
 the previous complete result visible with its original completion time.
 

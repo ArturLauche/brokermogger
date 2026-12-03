@@ -138,9 +138,12 @@ export async function claimDueJobs(
 }
 
 /** Database time is authoritative for lease expiry. Never revive an expired lease. */
-export async function heartbeatJob(job: JobLease): Promise<boolean> {
+export async function heartbeatJob(job: JobLease, minimumSeconds = 0): Promise<boolean> {
+  const lockSeconds = Math.max(env.JOB_LOCK_SECONDS, minimumSeconds);
   const changed = await prisma.$executeRaw`
-    UPDATE "BackgroundJob" SET "lockExpiresAt" = NOW() + (${env.JOB_LOCK_SECONDS}::text || ' seconds')::interval,
+    UPDATE "BackgroundJob" SET "lockExpiresAt" = GREATEST(
+      "lockExpiresAt", NOW() + (${lockSeconds}::text || ' seconds')::interval
+    ),
       "updatedAt" = NOW()
     WHERE id = ${job.id} AND "leaseToken" = ${job.leaseToken}
       AND status = 'RUNNING' AND "lockExpiresAt" > NOW()
@@ -250,10 +253,15 @@ export async function markJobFailed(input: {
   attemptCount: number;
   errorMessage: string;
   durationMs: number;
+  runAt?: Date;
 }): Promise<boolean> {
   return finishAttempt(
     input.job,
-    { status: "FAILED", lastError: input.errorMessage.slice(0, 2000) },
+    {
+      status: "FAILED",
+      lastError: input.errorMessage.slice(0, 2000),
+      ...(input.runAt ? { runAt: input.runAt } : {}),
+    },
     { level: "ERROR", message: input.errorMessage, durationMs: input.durationMs }
   );
 }
@@ -268,13 +276,37 @@ export async function markJobCancelled(job: JobLease, reason: string): Promise<b
 
 /** One conditional statement cannot accidentally expire a freshly renewed lease. */
 export async function expireStaleLocks(): Promise<number> {
-  return prisma.$executeRaw`
-    UPDATE "BackgroundJob" SET
-      status = CASE WHEN "attemptCount" >= "maxAttempts" THEN 'FAILED'::"JobStatus" ELSE 'RETRYABLE'::"JobStatus" END,
-      "lastError" = 'Worker lease expired. The handler will verify any partial outcome before retrying.',
-      "lockedAt" = NULL, "lockedBy" = NULL, "lockExpiresAt" = NULL, "leaseToken" = NULL, "updatedAt" = NOW()
-    WHERE status = 'RUNNING' AND "lockExpiresAt" < NOW()
-  `;
+  return prisma.$transaction(async (tx) => {
+    const expired = await tx.$queryRaw<
+      { id: string; attemptCount: number; status: string }[]
+    >`
+      UPDATE "BackgroundJob" SET
+        status = CASE WHEN "attemptCount" >= "maxAttempts" THEN 'FAILED'::"JobStatus" ELSE 'RETRYABLE'::"JobStatus" END,
+        "runAt" = CASE
+          WHEN "attemptCount" >= "maxAttempts" OR "attemptCount" <= 1 THEN "runAt"
+          ELSE NOW() + INTERVAL '30 seconds'
+        END,
+        "lastError" = 'Worker lease expired. The handler will verify any partial outcome before retrying.',
+        "lockedAt" = NULL, "lockedBy" = NULL, "lockExpiresAt" = NULL, "leaseToken" = NULL, "updatedAt" = NOW()
+      WHERE status = 'RUNNING' AND "lockExpiresAt" < NOW()
+      RETURNING id, "attemptCount", status::text AS status
+    `;
+    if (expired.length > 0) {
+      await tx.backgroundJobLog.createMany({
+        data: expired.map((row) => ({
+          jobId: row.id,
+          attempt: row.attemptCount,
+          level: "ERROR",
+          message:
+            row.status === "FAILED"
+              ? "Worker lease expired and max attempts were reached."
+              : "Worker lease expired; scheduled retry with backoff.",
+          durationMs: 0,
+        })),
+      });
+    }
+    return expired.length;
+  });
 }
 
 export async function findJobByIdempotency(
@@ -290,7 +322,8 @@ export async function findJobByIdempotency(
  * Enqueue a recurring job, or revive it when the previous pass completed,
  * failed, was cancelled, or exhausted its retries. Pending and running rows,
  * and retryable rows that still have attempts left, are left alone so two
- * workers starting at once cannot double-schedule.
+ * workers starting at once cannot double-schedule. A failed row can defer
+ * reconciliation until its recorded next run.
  */
 export async function ensureRecurringJob<T extends JobType>(
   options: EnqueueOptions<T>
@@ -319,6 +352,7 @@ export async function ensureRecurringJob<T extends JobType>(
       id: existing.id,
       status: existing.status,
       attemptCount: existing.attemptCount,
+      ...(existing.status === "FAILED" ? { runAt: { lte: new Date() } } : {}),
     },
     data: {
       type: options.type,

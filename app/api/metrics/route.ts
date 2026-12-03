@@ -6,13 +6,21 @@ import { hasValidBearerToken } from "@/lib/security/timingSafe";
 
 export const dynamic = "force-dynamic";
 
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
+
 export async function GET(request: NextRequest): Promise<Response> {
   const token = env.METRICS_TOKEN;
   if (!token) {
-    return Response.json({ error: "Metrics are disabled." }, { status: 404 });
+    return Response.json(
+      { error: "Metrics are disabled." },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
   }
   if (!hasValidBearerToken(request.headers.get("authorization"), token)) {
-    return Response.json({ error: "Unauthorized." }, { status: 401 });
+    return Response.json(
+      { error: "Unauthorized." },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
   }
 
   const metrics = await readOperationalMetrics();
@@ -63,6 +71,9 @@ export async function GET(request: NextRequest): Promise<Response> {
   ].join("\n");
 
   return new Response(body, {
-    headers: { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+      ...NO_STORE_HEADERS,
+    },
   });
 }

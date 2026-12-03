@@ -8,11 +8,40 @@ node --input-type=module <<'JS'
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 for (const file of ['docker-compose.prod.yml', 'docker-compose.yml', 'docker/compose.smoke.yml']) {
-  const config = JSON.parse(execFileSync('docker', ['compose', '--profile', 'app', '-f', file, 'config', '--no-interpolate', '--format', 'json'], { encoding: 'utf8' }));
+  const config = JSON.parse(execFileSync('docker', ['compose', '--env-file', '/dev/null', '--profile', 'app', '-f', file, 'config', '--no-interpolate', '--no-env-resolution', '--format', 'json'], { encoding: 'utf8' }));
   const ports = config.services.app.ports;
   assert.ok(ports.length > 0 && ports.every(port => ['127.0.0.1', '::1'].includes(port.host_ip)), `${file} must publish app ports only on loopback.`);
 }
-process.stdout.write('Shipped Compose app port boundaries passed.\n');
+const fixture = {
+  APP_BASE_URL: 'https://smoke.example.invalid',
+  AUTH_URL: 'https://smoke.example.invalid',
+  AUTH_SECRET: 'synthetic-configuration',
+  DATABASE_URL: 'postgresql://test@postgres:5432/brokermogger?sslmode=disable',
+  POSTGRES_PASSWORD: 'synthetic-configuration',
+  ENCRYPTION_KEYS: 'keyring-test-value',
+  ENCRYPTION_ACTIVE_KEY_ID: 'smoke',
+  BLIND_INDEX_KEY: 'blind-index-test-value',
+  EMAIL_FROM: 'Smoke <smoke@example.invalid>',
+  RESEND_API_KEY: 'synthetic-resend-key',
+  STORAGE_BACKEND: 's3',
+  S3_BUCKET: 'synthetic-smoke-bucket',
+  S3_ACCESS_KEY_ID: 'synthetic-s3-key',
+  S3_SECRET_ACCESS_KEY: 'synthetic-s3-secret',
+};
+const production = JSON.parse(execFileSync('docker', [
+  'compose', '--env-file', '/dev/null', '-f', 'docker-compose.prod.yml', 'config', '--format', 'json',
+], { encoding: 'utf8', env: { ...process.env, ...fixture, ALLOW_EXTERNAL_SENDING: 'false' } }));
+for (const name of ['app', 'worker']) {
+  const values = production.services[name].environment;
+  for (const [key, value] of Object.entries(fixture)) {
+    if (key !== 'POSTGRES_PASSWORD' && values[key] !== value) {
+      throw new Error(`Production Compose did not forward ${key} to ${name}.`);
+    }
+  }
+  assert.equal(values.APP_ENV, 'production');
+  assert.equal(values.ALLOW_EXTERNAL_SENDING, 'false');
+}
+process.stdout.write('Compose port boundaries and production environment forwarding passed.\n');
 JS
 mkdir -p .tmp
 smoke_directory=$(mktemp -d .tmp/docker-smoke.XXXXXX)
@@ -34,7 +63,7 @@ JS
 smoke_compose=(docker compose --project-name "$smoke_project" --env-file "$smoke_environment" -f docker/compose.smoke.yml)
 cleanup_smoke() {
   "${smoke_compose[@]}" down --volumes --remove-orphans > "$smoke_directory/cleanup.log" 2>&1 || true
-  rm -f "$smoke_environment"
+  rm -f "$smoke_environment" "$smoke_directory/database.dump" "$smoke_directory/objects.tar"
 }
 trap cleanup_smoke EXIT
 

@@ -49,7 +49,7 @@ export function contactVerificationComplete(method: ReadinessContact, now = new 
     method.verifiedAt &&
     method.verifiedAt <= now &&
     method.verificationNote &&
-    method.verificationNote.length >= 10 &&
+    method.verificationNote.trim().length >= 10 &&
     publicUrlSchema.safeParse(method.sourceUrl).success
   );
 }

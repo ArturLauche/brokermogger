@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,8 @@ export function ReportForm({
     generateReportAction,
     initialActionState(initial)
   );
+  const [profileId, setProfileId] = useState(state.values.profileId);
+  const [format, setFormat] = useState(state.values.format);
   return (
     <form
       action={action}
@@ -63,7 +65,8 @@ export function ReportForm({
             id="report-profile"
             name="profileId"
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
-            defaultValue={state.values.profileId}
+            value={profileId}
+            onChange={(event) => setProfileId(event.target.value)}
             aria-invalid={Boolean(state.fieldErrors.profileId)}
             aria-describedby="profileId-error report-profile-help"
           >
@@ -82,7 +85,8 @@ export function ReportForm({
             id="report-format"
             name="format"
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
-            defaultValue={state.values.format}
+            value={format}
+            onChange={(event) => setFormat(event.target.value)}
             aria-invalid={Boolean(state.fieldErrors.format)}
             aria-describedby="format-error"
           >

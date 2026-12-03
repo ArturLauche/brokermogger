@@ -131,6 +131,9 @@ export async function getExportForDownload(actor: ActorContext, rawId: unknown) 
     throw new NotFoundError(
       "This export is not ready, has expired or is no longer available."
     );
+  if (data.mode === "SENSITIVE") {
+    requirePermission(actor, "account:exportSensitive", { ownerUserId: actor.userId });
+  }
   return data;
 }
 
@@ -208,21 +211,21 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
             },
           })
         ).count > 0;
-    const purgePayload = parseJobPayload("PURGE_EVIDENCE", {
-      olderThanIso: new Date().toISOString(),
-    });
-    const purgeJob = await tx.backgroundJob.upsert({
-      where: { idempotencyKey: `export-purge:${id}` },
-      create: {
-        type: "PURGE_EVIDENCE",
-        payloadJson: purgePayload,
-        relatedUserId: ref.userId,
-        idempotencyKey: `export-purge:${id}`,
-      },
-      update: {},
-      select: { id: true },
-    });
     if (needsFilePurge) {
+      const purgePayload = parseJobPayload("PURGE_EVIDENCE", {
+        unfinishedOnly: true,
+      });
+      const purgeJob = await tx.backgroundJob.upsert({
+        where: { idempotencyKey: `export-purge:${id}` },
+        create: {
+          type: "PURGE_EVIDENCE",
+          payloadJson: purgePayload,
+          relatedUserId: ref.userId,
+          idempotencyKey: `export-purge:${id}`,
+        },
+        update: {},
+        select: { id: true },
+      });
       await tx.backgroundJob.updateMany({
         where: {
           id: purgeJob.id,

@@ -51,6 +51,9 @@ export function CopyButton({
       await navigator.clipboard.writeText(value);
       setCopied(true);
       onCopied?.();
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
       timeoutRef.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard access can be denied or unavailable. The value stays on

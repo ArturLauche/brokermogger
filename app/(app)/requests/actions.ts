@@ -19,86 +19,97 @@ import { z } from "zod";
 
 function bounce(requestId: string, error: unknown, fallback: string): never {
   if (isAppError(error)) {
-    const target = requestId ? fallback : "/requests";
-    redirect(`${target}?error=${error.code}`);
+    const validId = entityIdSchema.safeParse(requestId).success;
+    const target = validId ? fallback : "/requests";
+    redirect(`${target}?error=${encodeURIComponent(error.code)}`);
   }
   throw error;
 }
 
 const requestIdSchema = z.object({ requestId: entityIdSchema });
 
+function safeId(rawId: string): string {
+  return encodeURIComponent(rawId.trim());
+}
+
 export async function approveRequestAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     const envelopeHash = formString(formData, "envelopeHash");
     const confirmationAccepted = formCheckbox(formData, "confirmationAccepted");
     await approveRequest(actor, { requestId, envelopeHash, confirmationAccepted });
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}/review`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}/review`);
   }
-  redirect(`/requests/${rawId}`);
+  redirect(`/requests/${encodeURIComponent(requestId)}`);
 }
 
 export async function returnToDraftAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     await returnRequestToDraft(actor, requestId);
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}/review`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}/review`);
   }
-  redirect(`/requests/${rawId}/edit`);
+  redirect(`/requests/${encodeURIComponent(requestId)}/edit`);
 }
 
 export async function closeRequestAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     await closeRequest(actor, requestId);
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }
-  redirect(`/requests/${rawId}`);
+  redirect(`/requests/${encodeURIComponent(requestId)}`);
 }
 
 export async function markCompletedAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     await markRequestCompleted(actor, requestId);
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }
-  redirect(`/requests/${rawId}`);
+  redirect(`/requests/${encodeURIComponent(requestId)}`);
 }
 
 export async function prepareFollowUpAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     const rawKind = formString(formData, "kind");
     const kind = rawKind ? parseWithSchema(followUpKindSchema, rawKind) : undefined;
     await prepareFollowUp(actor, requestId, kind);
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }
-  redirect(`/requests/${rawId}`);
+  redirect(`/requests/${encodeURIComponent(requestId)}`);
 }
 
 export async function prepareEscalationAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
   const rawId = formString(formData, "requestId");
+  let requestId = "";
   try {
-    const { requestId } = parseWithSchema(requestIdSchema, { requestId: rawId });
+    requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     await prepareEscalation(actor, requestId);
   } catch (error) {
-    bounce(rawId, error, `/requests/${rawId}`);
+    bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }
-  redirect(`/requests/${encodeURIComponent(rawId)}/escalation`);
+  redirect(`/requests/${encodeURIComponent(requestId)}/escalation`);
 }

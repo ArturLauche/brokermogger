@@ -6,6 +6,7 @@ import {
   markJobCompleted,
 } from "@/lib/db/repositories/jobs";
 import { getWebhookEventById } from "@/lib/db/repositories/outboundEmail";
+import { requeueUnmatchedDeliveryInTx } from "@/lib/db/repositories/deliveryEvents";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
 import { backfillPrivatePayloads } from "@/lib/db/repositories/privacyMigration";
@@ -96,6 +97,27 @@ async function receipt(providerMessageId: string, type = "email.delivered") {
 }
 
 describe("atomic provider delivery receipts", () => {
+  it("keeps unmatched callback jobs unowned when a receipt requeues them", async () => {
+    const f = await sent();
+    const unmatched = await receipt(randomUUID());
+    await testPrisma.backgroundJob.update({
+      where: { id: unmatched.job.id },
+      data: { status: "FAILED" },
+    });
+    const event = await getWebhookEventById(unmatched.stored.id);
+    await testPrisma.$transaction((tx) =>
+      requeueUnmatchedDeliveryInTx(tx, f.user.id, event!.providerMessageId!)
+    );
+    expect(await getWebhookEventById(unmatched.stored.id)).toMatchObject({
+      ownerUserId: null,
+    });
+    expect(
+      await testPrisma.backgroundJob.findUniqueOrThrow({
+        where: { id: unmatched.job.id },
+      })
+    ).toMatchObject({ status: "PENDING", relatedUserId: null });
+  });
+
   it("refines an initial dispatch estimate once and preserves an owner-recorded receipt on replay", async () => {
     const f = await sent();
     // Simulate provider acceptance and delivery without calling a remote sending API.

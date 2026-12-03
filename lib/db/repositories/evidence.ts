@@ -95,7 +95,11 @@ export async function listOwnedEvidence(
 
 export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) {
   const file = await prisma.evidenceFile.findFirst({
-    where: { id: evidenceId, deletedAt: null },
+    where: {
+      id: evidenceId,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
   });
   if (!file) {
     throw new NotFoundError("This file does not exist.");
@@ -116,10 +120,23 @@ export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) 
 
 export async function getOwnedEvidenceForDownload(
   actor: ActorContext,
-  evidenceId: string
+  evidenceId: string,
+  options: { allowAccountExport?: boolean } = {}
 ) {
-  const file = await getOwnedEvidence(actor, evidenceId);
+  const file = await prisma.evidenceFile.findFirst({
+    where: {
+      id: evidenceId,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
+  });
+  if (!file) {
+    throw new NotFoundError("This file does not exist.");
+  }
   requirePermission(actor, "evidence:download", { ownerUserId: file.userId });
+  if (file.kind === "ACCOUNT_EXPORT" && !options.allowAccountExport) {
+    throw new NotFoundError("This file does not exist.");
+  }
   if (
     file.storageState !== "READY" ||
     file.purgedAt ||
@@ -127,22 +144,16 @@ export async function getOwnedEvidenceForDownload(
   ) {
     throw new NotFoundError("This file is expired or no longer available.");
   }
-  const owner = await prisma.user.findFirst({
-    where: {
-      id: file.userId,
-      status: "ACTIVE",
-      deletedAt: null,
-      deletionRequestedAt: null,
-    },
-    select: { id: true },
-  });
-  if (!owner) throw new NotFoundError("This file is no longer available.");
   return file;
 }
 
 export async function scheduleOwnedEvidencePurge(actor: ActorContext, id: string) {
-  const ref = await prisma.evidenceFile.findUnique({
-    where: { id },
+  const ref = await prisma.evidenceFile.findFirst({
+    where: {
+      id,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true },
   });
   if (!ref) throw new NotFoundError("This file does not exist.");
@@ -150,6 +161,9 @@ export async function scheduleOwnedEvidencePurge(actor: ActorContext, id: string
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
     const file = await tx.evidenceFile.findUniqueOrThrow({ where: { id } });
+    if (file.deletedAt !== null || file.storageState === "PURGED") {
+      return file;
+    }
     if (file.kind !== "ACCOUNT_EXPORT")
       await invalidateAccountExportsInTx(tx, file.userId);
     return tx.evidenceFile.update({
@@ -342,18 +356,35 @@ export async function countUnfinishedFilePurges() {
   return prisma.evidenceFile.count({ where: unfinishedFilePurgesWhere() });
 }
 
-export async function listUnfinishedFilePurges(take = 100) {
+export async function listUnfinishedFilePurges(take = 100, userId?: string) {
   return prisma.evidenceFile.findMany({
-    where: unfinishedFilePurgesWhere(),
+    where: { ...unfinishedFilePurgesWhere(), ...(userId ? { userId } : {}) },
     take,
     orderBy: { updatedAt: "asc" },
   });
 }
 
-export async function markEvidenceAccessed(id: string) {
-  return prisma.evidenceFile.update({
-    where: { id },
-    data: { accessCount: { increment: 1 }, lastAccessedAt: new Date() },
+/** Recheck access after the object read and before handing bytes to the caller. */
+export async function markEvidenceAccessed(
+  actor: ActorContext,
+  id: string,
+  ownerUserId: string
+) {
+  requirePermission(actor, "evidence:download", { ownerUserId });
+  return prisma.$transaction(async (tx) => {
+    await lockActiveAccount(tx, ownerUserId);
+    const updated = await tx.evidenceFile.updateMany({
+      where: {
+        id,
+        userId: ownerUserId,
+        deletedAt: null,
+        storageState: "READY",
+        purgedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      data: { accessCount: { increment: 1 }, lastAccessedAt: new Date() },
+    });
+    if (updated.count !== 1) throw new NotFoundError("This file is no longer available.");
   });
 }
 

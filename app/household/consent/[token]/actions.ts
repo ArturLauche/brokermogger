@@ -29,20 +29,22 @@ export async function decideConsentAction(
       ipHash: context.ipHash,
       userAgentHash: context.userAgentHash,
     });
-    await recordAudit({
-      actor: anonymousAuditActor(context.requestId, {
-        ipHash: context.ipHash,
-        userAgentHash: context.userAgentHash,
-      }),
-      action:
-        result.status === "VERIFIED"
-          ? "household.consent_verified"
-          : result.status === "REVOKED"
-            ? "household.consent_revoked"
-            : "household.consent_declined",
-      resourceType: "household_consent",
-      resourceId: result.consentId,
-    });
+    if (result.status !== "EXPIRED") {
+      await recordAudit({
+        actor: anonymousAuditActor(context.requestId, {
+          ipHash: context.ipHash,
+          userAgentHash: context.userAgentHash,
+        }),
+        action:
+          result.status === "VERIFIED"
+            ? "household.consent_verified"
+            : result.status === "REVOKED"
+              ? "household.consent_revoked"
+              : "household.consent_declined",
+        resourceType: "household_consent",
+        resourceId: result.consentId,
+      });
+    }
   } catch (error) {
     return failedAction(error, values);
   }

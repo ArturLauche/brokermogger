@@ -14,8 +14,8 @@ const precedence: Record<EmailStatus, number> = {
   QUEUED: 0,
   SENT: 1,
   SUPPRESSED: 1,
+  FAILED: 1,
   DELIVERED: 2,
-  FAILED: 3,
   BOUNCED: 3,
   COMPLAINED: 4,
 };
@@ -32,7 +32,12 @@ export async function applyStoredDeliveryEvent(
     const outcome = classifyEmailWebhook(event.eventType);
     const matches = payload.success
       ? await tx.outboundEmail.findMany({
-          where: { provider: "RESEND", providerMessageId: payload.data.data.email_id },
+          where: {
+            provider: { in: ["RESEND", "SANDBOX"] },
+            dispatchState: { not: "CANCELLED" },
+            reconciledAt: null,
+            providerMessageId: payload.data.data.email_id,
+          },
           take: 2,
         })
       : [];
@@ -81,8 +86,7 @@ export async function applyStoredDeliveryEvent(
       return expired
         ? { message: "Unmatched delivery event expired without changing a request." }
         : {
-            message:
-              "Delivery event is waiting for its provider receipt or reconciliation.",
+            message: "Delivery event is waiting for a matching provider receipt.",
             retryAfterSeconds: Math.min(60 * 2 ** Math.min(job.attemptCount, 8), 3600),
           };
     }
@@ -106,6 +110,16 @@ export async function applyStoredDeliveryEvent(
     }
     const current = await tx.outboundEmail.findUnique({ where: { id: ledger.id } });
     if (!current) return { message: "The corresponding outbound message was erased." };
+    if (
+      current.dispatchState === "CANCELLED" ||
+      current.reconciledAt ||
+      current.providerMessageId !== payload.data.data.email_id
+    ) {
+      return {
+        message: "The provider receipt changed while processing; retrying the match.",
+        retryAfterSeconds: 60,
+      };
+    }
     const incoming: EmailStatus =
       outcome === "delivered"
         ? "DELIVERED"
@@ -233,7 +247,7 @@ export async function applyStoredDeliveryEvent(
   });
 }
 
-/** Reconciliation can supply the provider ID after a callback arrived too early. */
+/** A trusted send receipt wakes callbacks that arrived before it was recorded. */
 export async function requeueUnmatchedDeliveryInTx(
   tx: PrismaTransaction,
   userId: string,
@@ -246,14 +260,12 @@ export async function requeueUnmatchedDeliveryInTx(
       eventType: { not: "email.received" },
       OR: [{ ownerUserId: null }, { ownerUserId: userId }],
     },
-    select: { id: true },
+    select: { id: true, ownerUserId: true },
     take: 100,
   });
   for (const event of events) {
-    await tx.emailWebhookEvent.update({
-      where: { id: event.id },
-      data: { ownerUserId: userId },
-    });
+    // Keep unmatched jobs unowned until
+    // applyStoredDeliveryEvent finds an unambiguous ledger match.
     await tx.backgroundJob.upsert({
       where: { idempotencyKey: `webhook:${event.id}` },
       create: {
@@ -262,7 +274,7 @@ export async function requeueUnmatchedDeliveryInTx(
           webhookEventId: event.id,
         }),
         idempotencyKey: `webhook:${event.id}`,
-        relatedUserId: userId,
+        relatedUserId: event.ownerUserId,
         maxAttempts: 12,
       },
       update: {},
@@ -277,7 +289,7 @@ export async function requeueUnmatchedDeliveryInTx(
         runAt: new Date(),
         attemptCount: 0,
         lastError: null,
-        relatedUserId: userId,
+        relatedUserId: event.ownerUserId,
       },
     });
   }

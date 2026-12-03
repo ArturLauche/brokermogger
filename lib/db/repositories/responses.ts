@@ -262,6 +262,8 @@ export async function searchResponseRequestChoices(actor: ActorContext, raw: unk
     where: {
       userId: actor.userId,
       deletedAt: null,
+      profile: { deletedAt: null },
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
       AND: [
         createdBeforeCursor(input.cursor),
         ...(input.q

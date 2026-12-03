@@ -50,9 +50,12 @@ describe("MaskedValue", () => {
     expect(onReveal).toHaveBeenCalledTimes(1);
   });
 
-  it("loads the value on demand when the caller fetches it lazily", async () => {
+  it("loads the value on demand when the caller fetches it lazily and clears it on hide", async () => {
     const user = userEvent.setup();
-    const loadValue = vi.fn().mockResolvedValue("+49 30 0000 1234");
+    const loadValue = vi
+      .fn()
+      .mockResolvedValueOnce("+49 30 0000 1234")
+      .mockResolvedValueOnce("+49 30 0000 1234");
 
     render(
       <MaskedValue
@@ -66,6 +69,13 @@ describe("MaskedValue", () => {
 
     expect(await screen.findByText("+49 30 0000 1234")).toBeInTheDocument();
     expect(loadValue).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Hide phone number" }));
+    expect(screen.queryByText("+49 30 0000 1234")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show phone number" }));
+    expect(await screen.findByText("+49 30 0000 1234")).toBeInTheDocument();
+    expect(loadValue).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the value hidden and explains the failure when loading fails", async () => {

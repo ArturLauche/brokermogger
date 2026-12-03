@@ -12,7 +12,12 @@ import { requireOwnedRequestPrivate } from "./requests";
 export async function getRequestAccessSummary(actor: ActorContext, rawId: unknown) {
   const id = parseWithSchema(entityIdSchema, rawId);
   const owner = await prisma.removalRequest.findFirst({
-    where: { id, deletedAt: null },
+    where: {
+      id,
+      deletedAt: null,
+      profile: { deletedAt: null },
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true },
   });
   if (!owner) throw new NotFoundError("This request does not exist.");
