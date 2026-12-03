@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { getDateFormatter } from "@/app/_lib/datetime";
+import { readListResult } from "@/app/_lib/list-result";
 import { listAccountExports } from "@/lib/db/repositories/accountExports";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { BackgroundRefresh } from "@/components/common/background-refresh";
 import { Button } from "@/components/ui/button";
@@ -17,10 +19,15 @@ export default async function AccountExportsPage({
 }) {
   const actor = await requireActorOrRedirect();
   const query = await searchParams;
-  const [page, { formatStamp }] = await Promise.all([
-    listAccountExports(actor, { cursor: query.cursor }),
+  const [pageResult, { formatStamp }] = await Promise.all([
+    readListResult(listAccountExports(actor, { cursor: query.cursor })),
     getDateFormatter(),
   ]);
+  if (!pageResult.ok)
+    return (
+      <ListInputErrorPage title="Account exports" path="/settings/privacy/exports" />
+    );
+  const page = pageResult.value;
   const isWorking = (row: (typeof page.items)[number]) =>
     row.status !== "READY" &&
     Boolean(row.job && ["PENDING", "RUNNING", "RETRYABLE"].includes(row.job.status));

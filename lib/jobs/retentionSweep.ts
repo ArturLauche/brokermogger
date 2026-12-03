@@ -186,11 +186,10 @@ export async function runRetentionSweep(
         leaseValid
       )
     : 0;
-  counts.evidence =
-    unfinishedPurged +
-    ((await leaseValid())
-      ? await purgeEvidenceBatch(evidenceCutoff, purgeFilesSafely, leaseValid)
-      : 0);
+  const retentionEvidencePurged = (await leaseValid())
+    ? await purgeEvidenceBatch(evidenceCutoff, purgeFilesSafely, leaseValid)
+    : 0;
+  counts.evidence = unfinishedPurged + retentionEvidencePurged;
   counts.temporaryIdentity = (await leaseValid())
     ? await purgeTemporaryIdentity(purgeFilesSafely, leaseValid)
     : 0;
@@ -244,6 +243,12 @@ export async function runRetentionSweep(
       )
     : 0;
   counts.rateLimitBuckets = (await leaseValid()) ? await purgeExpiredBuckets(now) : 0;
+  if (!(await leaseValid())) {
+    return {
+      message: "Retention sweep paused after lease loss.",
+      metadata: counts,
+    };
+  }
   counts.unfinishedFilePurgesRemaining = await countUnfinishedFilePurges();
 
   await recordAudit({
@@ -255,6 +260,9 @@ export async function runRetentionSweep(
 
   const saturatedCategory =
     counts.expiredUnmatchedDelivery >= MAX_PER_RUN ||
+    unfinishedPurged >= MAX_PER_RUN ||
+    retentionEvidencePurged >= MAX_PER_RUN ||
+    counts.temporaryIdentity >= MAX_PER_RUN ||
     counts.closedRequests >= MAX_PER_RUN ||
     counts.jobLogs >= MAX_PER_RUN ||
     counts.notifications >= MAX_PER_RUN ||

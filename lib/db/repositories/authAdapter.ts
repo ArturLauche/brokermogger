@@ -124,6 +124,14 @@ export function createAuthAdapter(): Adapter {
       return input;
     },
     async useVerificationToken(input) {
+      if (
+        typeof input.identifier !== "string" ||
+        !input.identifier.trim() ||
+        typeof input.token !== "string" ||
+        !input.token
+      ) {
+        return null;
+      }
       // Legacy plaintext tokens remain usable during the additive upgrade window.
       const identifiers = [
         verificationEmailIndex(input.identifier),

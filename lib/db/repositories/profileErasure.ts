@@ -187,7 +187,7 @@ export async function eraseProfileContent(
       data: {
         type: "PURGE_EVIDENCE",
         payloadJson: parseJobPayload("PURGE_EVIDENCE", {
-          olderThanIso: new Date().toISOString(),
+          unfinishedOnly: true,
         }),
         idempotencyKey: `erasure-files:${randomUUID()}`,
         relatedUserId: profile.ownerUserId,

@@ -53,6 +53,7 @@ export default async function AccountSettingsPage({
       ) : null}
       <section className="rounded-lg border border-border bg-card p-5 md:p-6">
         <AccountForm
+          key={`${account.name ?? ""}:${account.timezone}`}
           initial={{ name: account.name ?? "", timezone: account.timezone }}
           maskedEmail={user ? maskEmail(user.email) : "—"}
         />

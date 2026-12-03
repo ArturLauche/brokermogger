@@ -6,7 +6,7 @@
  * the app and worker. Writes are atomic, including encryption backfills.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { env } from "@/lib/config/env";
@@ -87,6 +87,14 @@ export class LocalStorageAdapter implements StoragePort {
     const filePath = resolveKey(this.root, key);
     await rm(filePath, { force: true });
     await rm(`${filePath}.pending`, { force: true });
+    const dir = path.dirname(filePath);
+    const prefix = `${path.basename(filePath)}.`;
+    const entries = await readdir(dir).catch(() => [] as string[]);
+    await Promise.all(
+      entries
+        .filter((entry) => entry.startsWith(prefix) && entry.endsWith(".pending"))
+        .map((entry) => rm(path.join(dir, entry), { force: true }))
+    );
   }
 
   async signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string> {

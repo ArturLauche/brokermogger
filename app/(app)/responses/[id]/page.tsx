@@ -7,7 +7,9 @@ import {
 } from "@/lib/db/repositories/responses";
 import { isAppError } from "@/lib/core/errors";
 import { getDateFormatter } from "@/app/_lib/datetime";
+import { readListResult } from "@/app/_lib/list-result";
 import { formatIsoDate } from "@/lib/format/datetime";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -34,16 +36,32 @@ export default async function ResponsePage({
   try {
     response = await getOwnedResponse(actor, id);
   } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (
+      isAppError(error) &&
+      (error.code === "NOT_FOUND" ||
+        error.code === "FORBIDDEN" ||
+        error.code === "VALIDATION_FAILED")
+    )
+      notFound();
     throw error;
   }
   const query = await searchParams;
-  const choices = !response.removalRequestId
-    ? await searchResponseRequestChoices(actor, {
-        q: query.q ?? "",
-        cursor: query.cursor,
-      })
+  const choicesResult = !response.removalRequestId
+    ? await readListResult(
+        searchResponseRequestChoices(actor, {
+          q: query.q ?? "",
+          cursor: query.cursor,
+        })
+      )
     : null;
+  if (choicesResult && !choicesResult.ok)
+    return (
+      <ListInputErrorPage
+        title="Review correspondence"
+        path={`/responses/${encodeURIComponent(response.id)}`}
+      />
+    );
+  const choices = choicesResult?.value ?? null;
   const { formatStamp } = await getDateFormatter();
   const request = response.removalRequest;
   const hasContent = Boolean(
@@ -173,7 +191,7 @@ export default async function ResponsePage({
             The private address identifies your account. A missing, short or ambiguous
             request reference does not select a request automatically.
           </p>
-          <form className="flex items-end gap-3">
+          <form key={query.q ?? ""} className="flex items-end gap-3">
             <div className="min-w-0 flex-1 space-y-2">
               <Label htmlFor="q">Search your requests</Label>
               <Input

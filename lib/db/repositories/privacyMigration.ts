@@ -240,11 +240,11 @@ export async function backfillPrivatePayloads(take = 100) {
         where: {
           legalNameEnc: { not: null },
           displayName: { notIn: ["My profile", "Household member"] },
+          ...(cursor ? { id: { gt: cursor } } : {}),
         },
         select: { id: true, kind: true, displayName: true, legalNameEnc: true },
         orderBy: { id: "asc" },
         take,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       for (const profile of profiles) {
         const name = decryptField(profile.legalNameEnc!, {

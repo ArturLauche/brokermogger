@@ -12,10 +12,12 @@ export async function backfillWebhookPayloads(take: number) {
   let cursor: string | undefined;
   while (changed < take) {
     const rows = await prisma.emailWebhookEvent.findMany({
-      where: { OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }] },
+      where: {
+        OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }],
+        ...(cursor ? { id: { gt: cursor } } : {}),
+      },
       orderBy: { id: "asc" },
       take,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     for (const row of rows) {
       const old = getWebhookPayload(row);
@@ -35,7 +37,11 @@ export async function backfillWebhookPayloads(take: number) {
         providerMessageId = minimal?.data.email_id ?? null;
         if (!ownerUserId && providerMessageId) {
           const matches = await prisma.outboundEmail.findMany({
-            where: { provider: "RESEND", providerMessageId },
+            where: {
+              provider: { in: ["RESEND", "SANDBOX"] },
+              dispatchState: { not: "CANCELLED" },
+              providerMessageId,
+            },
             select: { userId: true },
             take: 2,
           });

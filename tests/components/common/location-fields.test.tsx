@@ -25,4 +25,20 @@ describe("LocationFields", () => {
     await user.selectOptions(screen.getByLabelText("Country of residence"), "US");
     expect(screen.getByLabelText("State or District of Columbia")).toHaveValue("");
   });
+
+  it("resets controlled state when resetKey increments even if countryCode and region match initial values", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <LocationFields countryCode="US" region="" resetKey={0} />
+    );
+
+    await user.selectOptions(
+      screen.getByLabelText("State or District of Columbia"),
+      "CA"
+    );
+    expect(screen.getByLabelText("State or District of Columbia")).toHaveValue("CA");
+
+    rerender(<LocationFields countryCode="US" region="" resetKey={1} />);
+    expect(screen.getByLabelText("State or District of Columbia")).toHaveValue("");
+  });
 });

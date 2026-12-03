@@ -8,7 +8,8 @@ import {
   recordVerificationAction,
 } from "@/lib/requests/manual";
 import { failedAction, type ActionState } from "@/lib/validation/actionResult";
-import { formCheckbox, formString } from "@/lib/validation/form";
+import { formCheckbox, formString, parseWithSchema } from "@/lib/validation/form";
+import { entityIdSchema } from "@/lib/validation/ids";
 import { recordRequestReceipt } from "@/lib/requests/receipt";
 
 export type SubmissionFields = {
@@ -45,9 +46,12 @@ export async function receiptAction(
     previousBasis: formString(form, "previousBasis"),
     confirmationAccepted: formString(form, "confirmationAccepted"),
   };
+  let requestId: string;
   try {
+    requestId = parseWithSchema(entityIdSchema, values.requestId);
     await recordRequestReceipt(actor, {
       ...values,
+      requestId,
       previousAnchorOn: values.previousAnchorOn || null,
       previousBasis: values.previousBasis || null,
       confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
@@ -55,7 +59,7 @@ export async function receiptAction(
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/requests/${values.requestId}?saved=receipt`);
+  redirect(`/requests/${encodeURIComponent(requestId)}?saved=receipt`);
 }
 
 export async function submitManuallyAction(
@@ -70,9 +74,12 @@ export async function submitManuallyAction(
     receivedOn: formString(form, "receivedOn"),
     evidenceFileId: formString(form, "evidenceFileId"),
   };
+  let requestId: string;
   try {
+    requestId = parseWithSchema(entityIdSchema, values.requestId);
     await recordManualSubmission(actor, {
       ...values,
+      requestId,
       receivedOn: values.receivedOn || null,
       evidenceFileId: values.evidenceFileId || null,
       confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
@@ -80,7 +87,7 @@ export async function submitManuallyAction(
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/requests/${values.requestId}?saved=submission`);
+  redirect(`/requests/${encodeURIComponent(requestId)}?saved=submission`);
 }
 
 export async function reconcileDeliveryAction(
@@ -94,16 +101,19 @@ export async function reconcileDeliveryAction(
     outcome: formString(form, "outcome"),
     providerMessageId: formString(form, "providerMessageId"),
   };
+  let requestId: string;
   try {
+    requestId = parseWithSchema(entityIdSchema, values.requestId);
     await reconcileDelivery(actor, {
       ...values,
+      requestId,
       providerMessageId: values.providerMessageId || null,
       confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
     });
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/requests/${values.requestId}?saved=reconciliation`);
+  redirect(`/requests/${encodeURIComponent(requestId)}?saved=reconciliation`);
 }
 
 export async function verificationAction(
@@ -115,13 +125,16 @@ export async function verificationAction(
     requestId: formString(form, "requestId"),
     outcome: formString(form, "outcome"),
   };
+  let requestId: string;
   try {
+    requestId = parseWithSchema(entityIdSchema, values.requestId);
     await recordVerificationAction(actor, {
       ...values,
+      requestId,
       confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
     });
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect(`/requests/${values.requestId}?saved=verification`);
+  redirect(`/requests/${encodeURIComponent(requestId)}?saved=verification`);
 }

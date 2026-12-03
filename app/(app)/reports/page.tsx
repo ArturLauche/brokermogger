@@ -89,7 +89,10 @@ export default async function ReportsPage({
         <h2 id="report-history-title" className="text-xl font-semibold">
           Your reports
         </h2>
-        <form className="flex flex-wrap items-end gap-3">
+        <form
+          key={`${filter}:${params.profileId ?? ""}`}
+          className="flex flex-wrap items-end gap-3"
+        >
           <div className="space-y-2">
             <Label htmlFor="report-filter">Status</Label>
             <select

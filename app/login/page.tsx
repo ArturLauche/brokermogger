@@ -44,13 +44,16 @@ const ERROR_MESSAGES: Record<string, string> = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string | string[]; next?: string | string[] }>;
 }) {
   const { error, next } = await searchParams;
   const nextPath = safeNextPath(next);
-  const errorMessage = error
-    ? (ERROR_MESSAGES[error] ?? ERROR_MESSAGES.invalid_email)
-    : null;
+  const errorMessage =
+    typeof error === "string" && Object.hasOwn(ERROR_MESSAGES, error)
+      ? ERROR_MESSAGES[error]
+      : error
+        ? ERROR_MESSAGES.invalid_email
+        : null;
   const linkMinutes = Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60);
 
   return (

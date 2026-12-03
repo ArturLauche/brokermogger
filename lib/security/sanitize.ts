@@ -172,11 +172,27 @@ export function parseAddress(input: string): { displayName?: string; address: st
   if (match) {
     const [, rawName, rawAddress] = match;
     const address = assertValidEmailAddress(rawAddress ?? "", "address");
-    const displayName = rawName ? sanitiseHeaderValue(rawName, "displayName") : undefined;
+    const trimmedName = rawName?.trim();
+    const displayName = trimmedName
+      ? sanitiseHeaderValue(trimmedName, "displayName")
+      : undefined;
     return displayName ? { displayName, address } : { address };
   }
 
   return { address: assertValidEmailAddress(input, "address") };
+}
+
+/**
+ * Extracts and validates the email address from an inbound `Name <addr>` or
+ * bare address header without applying outbound display-name restrictions
+ * (such as rejecting RFC 2047 encoded words in sender-supplied display names).
+ */
+export function extractEmailAddress(input: string): string {
+  const match = /<([^<>]+)>\s*$/.exec(input);
+  if (match) {
+    return assertValidEmailAddress(match[1] ?? "", "address");
+  }
+  return assertValidEmailAddress(input, "address");
 }
 
 export function formatAddress(address: string, displayName?: string): string {

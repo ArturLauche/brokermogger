@@ -29,7 +29,7 @@ export default async function TemplateVersionPage({
   searchParams,
 }: {
   params: Promise<{ id: string; versionId: string }>;
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string | string[] }>;
 }) {
   const actor = await requireRole("MAINTAINER");
   const { id, versionId } = await params;
@@ -40,7 +40,11 @@ export default async function TemplateVersionPage({
       versionId,
     });
   } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (
+      isAppError(error) &&
+      (error.code === "NOT_FOUND" || error.code === "VALIDATION_FAILED")
+    )
+      notFound();
     throw error;
   }
   const { saved } = await searchParams;
@@ -77,7 +81,7 @@ export default async function TemplateVersionPage({
       <Link className="text-sm underline" href={`/admin/templates/${id}`}>
         Back to template history
       </Link>
-      {saved && savedMessages[saved] ? (
+      {typeof saved === "string" && Object.hasOwn(savedMessages, saved) ? (
         <p role="status" className="text-sm">
           {savedMessages[saved]}
         </p>
@@ -116,6 +120,7 @@ export default async function TemplateVersionPage({
               and needs its own review.
             </p>
             <EditorForm
+              key={scope.expectedUpdatedAt}
               action={startDraftAction}
               initialValues={scope}
               fields={[]}

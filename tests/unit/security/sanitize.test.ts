@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   assertSafeHttpUrl,
   detectSuspiciousContent,
+  extractEmailAddress,
+  parseAddress,
   sanitiseHeaderValue,
 } from "@/lib/security/sanitize";
 
@@ -36,5 +38,17 @@ describe("header sanitization", () => {
     expect(() =>
       assertSafeHttpUrl("https://user:secret@example.org/privacy", "sourceUrl")
     ).toThrow(/credentials/i);
+  });
+
+  it("handles whitespace-only display names in parseAddress and RFC 2047 display names in extractEmailAddress", () => {
+    expect(parseAddress('"   " <Privacy@Example.ORG>')).toEqual({
+      address: "privacy@example.org",
+    });
+    expect(
+      extractEmailAddress("=?UTF-8?Q?M=C3=BCller?= <bm-abc123@recv.example.org>")
+    ).toBe("bm-abc123@recv.example.org");
+    expect(extractEmailAddress("bm-abc123@recv.example.org")).toBe(
+      "bm-abc123@recv.example.org"
+    );
   });
 });

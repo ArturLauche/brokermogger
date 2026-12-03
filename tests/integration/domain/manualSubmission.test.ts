@@ -309,8 +309,9 @@ describe("uncertain delivery reconciliation", () => {
       approvedSnapshotId: null,
       approvalConsentRecordId: null,
     });
-    expect((await testPrisma.outboundEmail.findFirstOrThrow()).dispatchState).toBe(
-      "CANCELLED"
-    );
+    expect(await testPrisma.outboundEmail.findFirstOrThrow()).toMatchObject({
+      dispatchState: "CANCELLED",
+      providerMessageId: null,
+    });
   });
 });

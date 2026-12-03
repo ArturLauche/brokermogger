@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
+import { confirmedRequestCoverage, requestCoverage } from "@/lib/brokers/coverage";
 import { AppError } from "@/lib/core/errors";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
@@ -24,6 +24,83 @@ const scheduleSchema = z.object({
   maxFollowUps: z.number().int().min(0).max(5),
   kind: followUpKindSchema.optional(),
 });
+
+export async function evaluateRequestManualReviewInTx(
+  tx: PrismaTransaction,
+  request: Decision,
+  delivery: ReturnType<typeof selectRequestDelivery>,
+  legalRuleVersionId: string | null,
+  hasCustomText = false
+) {
+  const selectedContact = request.broker.contactMethods.find(
+    (method) =>
+      !method.deletedAt &&
+      method.isActive &&
+      method.type === delivery.destinationType &&
+      method.value.trim() === (delivery.destinationValue ?? "").trim()
+  );
+  const selectedContactVerified = Boolean(selectedContact?.isVerified);
+  const hasSensitiveIdentifier =
+    request.includedIdentifierIds.length > 0 &&
+    (await tx.profileIdentifier.count({
+      where: {
+        profileId: request.profileId,
+        id: { in: request.includedIdentifierIds },
+        sensitivity: "SENSITIVE",
+        deletedAt: null,
+      },
+    })) > 0;
+  const previouslyRejected =
+    (await tx.removalRequest.count({
+      where: {
+        userId: request.userId,
+        brokerId: request.brokerId,
+        id: { not: request.id },
+        status: "REJECTED",
+        deletedAt: null,
+      },
+    })) > 0;
+  const ruleVersion = legalRuleVersionId
+    ? await tx.legalRuleVersion.findUnique({
+        where: { id: legalRuleVersionId },
+        select: {
+          confidence: true,
+          requiresLegalReview: true,
+          verificationRequirements: true,
+        },
+      })
+    : null;
+  const coverage = requestCoverage(
+    request.broker.jurisdictionCoverage,
+    request.jurisdictionId
+  );
+  const verification = (ruleVersion?.verificationRequirements ?? {}) as {
+    governmentIdExpected?: boolean;
+  };
+  const brokerRequiresId =
+    Boolean(verification.governmentIdExpected) ||
+    Boolean(
+      (request.broker.verificationRequirements as { identityDocument?: boolean } | null)
+        ?.identityDocument
+    );
+  return evaluateManualReview({
+    brokerManualReviewRequired: request.broker.manualReviewRequired,
+    coverageUnconfirmed: !confirmedRequestCoverage(coverage, request.requestType),
+    confidence: ruleVersion?.confidence ?? "LOW",
+    requiresLegalReview: ruleVersion?.requiresLegalReview ?? true,
+    brokerRequiresId,
+    profileIsOtherPerson: request.profile.kind !== "SELF",
+    consentStatus: request.profile.consentStatus,
+    includesSensitiveIdentifiers: hasSensitiveIdentifier,
+    hasVerifiedContactMethod: selectedContactVerified,
+    brokerPreviouslyRejected: previouslyRejected,
+    hasCustomText,
+    targetsRestrictedSource: request.broker.riskTier === "RESTRICTED",
+    riskTier: request.broker.riskTier,
+    destinationUnverified: !selectedContactVerified,
+    unusualVolume: false,
+  });
+}
 
 /** The caller has already checked the request owner; only a yes/no proof is returned. */
 export async function hasSubmittedFollowUpInTx(tx: PrismaTransaction, requestId: string) {
@@ -397,73 +474,13 @@ export async function commitFollowUpDraft(
       ...delivery,
       legalRuleVersionId: input.snapshot.legalRuleVersionId,
     });
-    const selectedContact = request.broker.contactMethods.find(
-      (method) =>
-        !method.deletedAt &&
-        method.isActive &&
-        method.type === delivery.destinationType &&
-        method.value.trim() === (delivery.destinationValue ?? "").trim()
+    const review = await evaluateRequestManualReviewInTx(
+      tx,
+      request,
+      delivery,
+      input.snapshot.legalRuleVersionId,
+      false
     );
-    const selectedContactVerified = Boolean(selectedContact?.isVerified);
-    const hasSensitiveIdentifier =
-      request.includedIdentifierIds.length > 0 &&
-      (await tx.profileIdentifier.count({
-        where: {
-          profileId: request.profileId,
-          id: { in: request.includedIdentifierIds },
-          sensitivity: "SENSITIVE",
-          deletedAt: null,
-        },
-      })) > 0;
-    const previouslyRejected =
-      (await tx.removalRequest.count({
-        where: {
-          userId: request.userId,
-          brokerId: request.brokerId,
-          id: { not: request.id },
-          status: "REJECTED",
-          deletedAt: null,
-        },
-      })) > 0;
-    const ruleVersion = input.snapshot.legalRuleVersionId
-      ? await tx.legalRuleVersion.findUnique({
-          where: { id: input.snapshot.legalRuleVersionId },
-          select: {
-            confidence: true,
-            requiresLegalReview: true,
-            verificationRequirements: true,
-          },
-        })
-      : null;
-    const coverage = request.broker.jurisdictionCoverage.find(
-      (row) => row.jurisdictionId === request.jurisdictionId
-    );
-    const verification = (ruleVersion?.verificationRequirements ?? {}) as {
-      governmentIdExpected?: boolean;
-    };
-    const brokerRequiresId =
-      Boolean(verification.governmentIdExpected) ||
-      Boolean(
-        (request.broker.verificationRequirements as { identityDocument?: boolean } | null)
-          ?.identityDocument
-      );
-    const review = evaluateManualReview({
-      brokerManualReviewRequired: request.broker.manualReviewRequired,
-      coverageUnconfirmed: !confirmedRequestCoverage(coverage, request.requestType),
-      confidence: ruleVersion?.confidence ?? "LOW",
-      requiresLegalReview: ruleVersion?.requiresLegalReview ?? true,
-      brokerRequiresId,
-      profileIsOtherPerson: request.profile.kind !== "SELF",
-      consentStatus: request.profile.consentStatus,
-      includesSensitiveIdentifiers: hasSensitiveIdentifier,
-      hasVerifiedContactMethod: selectedContactVerified,
-      brokerPreviouslyRejected: previouslyRejected,
-      hasCustomText: false,
-      targetsRestrictedSource: request.broker.riskTier === "RESTRICTED",
-      riskTier: request.broker.riskTier,
-      destinationUnverified: !selectedContactVerified,
-      unusualVolume: false,
-    });
     const previouslyResolved = new Set(
       request.manualReviewResolvedAt ? request.manualReviewReasons : []
     );

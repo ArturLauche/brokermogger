@@ -345,6 +345,7 @@ export default async function RequestDetailPage({
               : "Record original receipt date"}
           </summary>
           <ReceiptForm
+            key={`${request.deadlineBasis ?? ""}:${request.deadlineAnchorOn?.toISOString() ?? ""}`}
             initial={{
               requestId: request.id,
               receivedOn:

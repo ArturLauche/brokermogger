@@ -23,11 +23,13 @@ export function InvitationForm() {
     initialActionState(initial)
   );
   const [relationship, setRelationship] = useState(state.values.relationship);
-  const [prevRelationship, setPrevRelationship] = useState(state.values.relationship);
+  const [prevState, setPrevState] = useState(state);
+  const [resetCount, setResetCount] = useState(0);
 
-  if (prevRelationship !== state.values.relationship) {
-    setPrevRelationship(state.values.relationship);
+  if (prevState !== state) {
+    setPrevState(state);
     setRelationship(state.values.relationship);
+    setResetCount((count) => count + 1);
   }
   return (
     <form
@@ -42,7 +44,11 @@ export function InvitationForm() {
         receives a consent link; no broker is contacted by this step.
       </p>
       <FormFeedback state={state} />
-      <ProfileFields values={state.values} errors={state.fieldErrors} />
+      <ProfileFields
+        values={state.values}
+        errors={state.fieldErrors}
+        resetKey={resetCount}
+      />
       <div className="space-y-1.5">
         <Label htmlFor="relationship">Relationship</Label>
         <select

@@ -101,7 +101,14 @@ function explain(code: string | undefined): ErrorExplanation {
  * on this page, so this is the cheapest place to slow down guessing. Returns
  * true when the network is over the limit.
  */
+const KNOWN_AUTH_ERROR_CODES = new Set(["Verification", "AccessDenied", "Configuration"]);
+
+function normalizeAuthErrorCode(code: unknown): string {
+  return typeof code === "string" && KNOWN_AUTH_ERROR_CODES.has(code) ? code : "unknown";
+}
+
 async function countFailedAttempt(code: string | undefined): Promise<boolean> {
+  const safeCode = normalizeAuthErrorCode(code);
   const context = await readRequestContext();
   const decision = await consumePolicy(
     loginErrorPerIp,
@@ -114,7 +121,7 @@ async function countFailedAttempt(code: string | undefined): Promise<boolean> {
 
   const subject = context.ipHash ?? "unknown-network";
   log.warn(
-    { policy: loginErrorPerIp.name, authErrorCode: code ?? "unknown" },
+    { policy: loginErrorPerIp.name, authErrorCode: safeCode },
     "Login error page rate limit exceeded"
   );
   if (shouldAuditLoginErrorLimit(subject)) {
@@ -129,7 +136,7 @@ async function countFailedAttempt(code: string | undefined): Promise<boolean> {
       reason: "Too many failed sign in attempts from one network.",
       metadata: {
         policy: loginErrorPerIp.name,
-        authErrorCode: code ?? "unknown",
+        authErrorCode: safeCode,
         retryAfterSeconds: decision.retryAfterSeconds,
       },
     });
@@ -141,9 +148,10 @@ async function countFailedAttempt(code: string | undefined): Promise<boolean> {
 export default async function LoginErrorPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string | string[] }>;
 }) {
-  const { error } = await searchParams;
+  const { error: rawError } = await searchParams;
+  const error = typeof rawError === "string" ? rawError : undefined;
   const explanation = explain(error);
   const throttled = await countFailedAttempt(error);
 

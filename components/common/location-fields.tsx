@@ -11,19 +11,25 @@ export function LocationFields({
   countryCode,
   region,
   error,
+  resetKey,
 }: {
   countryCode: string;
   region: string;
   error?: string | undefined;
+  resetKey?: string | number | undefined;
 }) {
   const [country, setCountry] = useState(countryCode);
   const [selectedState, setSelectedState] = useState(
     () => normalizeUsState(region) ?? ""
   );
-  const [prevProps, setPrevProps] = useState({ countryCode, region });
+  const [prevProps, setPrevProps] = useState({ countryCode, region, resetKey });
 
-  if (prevProps.countryCode !== countryCode || prevProps.region !== region) {
-    setPrevProps({ countryCode, region });
+  if (
+    prevProps.countryCode !== countryCode ||
+    prevProps.region !== region ||
+    prevProps.resetKey !== resetKey
+  ) {
+    setPrevProps({ countryCode, region, resetKey });
     setCountry(countryCode);
     setSelectedState(normalizeUsState(region) ?? "");
   }
@@ -85,7 +91,7 @@ export function LocationFields({
           </select>
         ) : (
           <Input
-            key={country}
+            key={`${country}:${resetKey ?? ""}`}
             id="region"
             name="region"
             defaultValue={country === countryCode ? region : ""}

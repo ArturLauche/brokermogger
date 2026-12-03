@@ -43,9 +43,13 @@ export function EvidencePicker({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const lastAttempt = useRef<{ query: string; cursor?: string | undefined }>({
+    query: "",
+  });
   useEffect(() => () => controller.current?.abort(), []);
 
   async function load(query: string, nextCursor?: string) {
+    lastAttempt.current = { query, cursor: nextCursor };
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
@@ -135,7 +139,9 @@ export function EvidencePicker({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => void load(appliedSearch, cursor)}
+                  onClick={() =>
+                    void load(lastAttempt.current.query, lastAttempt.current.cursor)
+                  }
                 >
                   Try again
                 </Button>

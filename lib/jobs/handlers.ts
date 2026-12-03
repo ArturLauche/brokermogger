@@ -126,20 +126,35 @@ export function createJobHandlers(): JobHandlerRegistry {
     },
 
     async PURGE_EVIDENCE(job): Promise<JobResult> {
-      const months = await getSetting("retentionEvidenceMonths");
-      const cutoff = job.payload.olderThanIso
-        ? new Date(job.payload.olderThanIso)
-        : monthsAgo(new Date(), months);
-      const files = [
-        ...(await listUnfinishedFilePurges(100)),
-        ...(await listRetentionDueEvidence(cutoff, 100)),
-      ];
+      const unfinished = await listUnfinishedFilePurges(100);
+      // User-triggered erasure/export jobs only drain explicitly marked
+      // PURGE_PENDING / abandoned UPLOADING files and must never trigger
+      // instance-wide retention deletion across other accounts.
+      const runRetention = !job.payload.unfinishedOnly && !job.relatedUserId;
+      let retentionDue: Awaited<ReturnType<typeof listRetentionDueEvidence>> = [];
+      if (runRetention) {
+        const months = await getSetting("retentionEvidenceMonths");
+        const defaultCutoff = monthsAgo(new Date(), months);
+        const requestedTime = job.payload.olderThanIso
+          ? Date.parse(job.payload.olderThanIso)
+          : Number.NaN;
+        const cutoff =
+          Number.isFinite(requestedTime) && requestedTime > 0
+            ? new Date(Math.min(requestedTime, defaultCutoff.getTime()))
+            : defaultCutoff;
+        retentionDue = await listRetentionDueEvidence(cutoff, 100);
+      }
+      const uniqueFiles = new Map(
+        [...unfinished, ...retentionDue].map((file) => [file.id, file])
+      );
+      const files = [...uniqueFiles.values()];
       await mapPool(files, 5, async (file) => {
         await purgePrivateFile(file);
       });
       return {
         message: `Purged ${files.length} evidence files.`,
-        ...(files.length >= 100 && job.idempotencyKey?.startsWith("recurring:")
+        ...((unfinished.length >= 100 || retentionDue.length >= 100) &&
+        job.idempotencyKey?.startsWith("recurring:")
           ? { repeatAfterSeconds: 1 }
           : recurringRepeat(job, RECURRING_INTERVAL_SECONDS.PURGE_EVIDENCE)),
       };

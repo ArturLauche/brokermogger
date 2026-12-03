@@ -209,6 +209,7 @@ export async function recordWebhookEvent(
           const matches = await tx.outboundEmail.findMany({
             where: {
               providerMessageId: messageId,
+              dispatchState: { not: "CANCELLED" },
               provider: { in: ["RESEND", "SANDBOX"] },
             },
             select: { userId: true },

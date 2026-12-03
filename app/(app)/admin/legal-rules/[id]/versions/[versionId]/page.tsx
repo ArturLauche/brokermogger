@@ -33,7 +33,7 @@ export default async function LegalVersionPage({
   searchParams,
 }: {
   params: Promise<{ id: string; versionId: string }>;
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string | string[] }>;
 }) {
   const actor = await requireRole("MAINTAINER");
   const { id, versionId } = await params;
@@ -41,7 +41,11 @@ export default async function LegalVersionPage({
   try {
     version = await getLegalVersionAdministration(actor, { legalRuleId: id, versionId });
   } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (
+      isAppError(error) &&
+      (error.code === "NOT_FOUND" || error.code === "VALIDATION_FAILED")
+    )
+      notFound();
     throw error;
   }
   const scope = {
@@ -91,7 +95,7 @@ export default async function LegalVersionPage({
       <Link className="text-sm underline" href={"/admin/legal-rules/" + id}>
         Back to legal history
       </Link>
-      {saved && savedMessages[saved] ? (
+      {typeof saved === "string" && Object.hasOwn(savedMessages, saved) ? (
         <p role="status" className="text-sm">
           {savedMessages[saved]}
         </p>
@@ -130,6 +134,7 @@ export default async function LegalVersionPage({
               source and needs its own review.
             </p>
             <EditorForm
+              key={scope.expectedUpdatedAt}
               action={startLegalDraftAction}
               initialValues={scope}
               fields={[]}

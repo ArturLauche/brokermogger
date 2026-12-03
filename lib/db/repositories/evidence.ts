@@ -123,11 +123,20 @@ export async function getOwnedEvidenceForDownload(
   evidenceId: string,
   options: { allowAccountExport?: boolean } = {}
 ) {
-  const file = await getOwnedEvidence(actor, evidenceId);
-  if (file.kind === "ACCOUNT_EXPORT" && !options.allowAccountExport) {
+  const file = await prisma.evidenceFile.findFirst({
+    where: {
+      id: evidenceId,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
+  });
+  if (!file) {
     throw new NotFoundError("This file does not exist.");
   }
   requirePermission(actor, "evidence:download", { ownerUserId: file.userId });
+  if (file.kind === "ACCOUNT_EXPORT" && !options.allowAccountExport) {
+    throw new NotFoundError("This file does not exist.");
+  }
   if (
     file.storageState !== "READY" ||
     file.purgedAt ||
@@ -149,8 +158,12 @@ export async function getOwnedEvidenceForDownload(
 }
 
 export async function scheduleOwnedEvidencePurge(actor: ActorContext, id: string) {
-  const ref = await prisma.evidenceFile.findUnique({
-    where: { id },
+  const ref = await prisma.evidenceFile.findFirst({
+    where: {
+      id,
+      deletedAt: null,
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
     select: { userId: true },
   });
   if (!ref) throw new NotFoundError("This file does not exist.");

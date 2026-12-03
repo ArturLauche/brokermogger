@@ -170,6 +170,7 @@ export default async function NewRequestPage({
         </details>
       </section>
       <WorkflowForm
+        key={profile.id}
         directory={{
           total: directory.total,
           nextCursor: directory.nextCursor,

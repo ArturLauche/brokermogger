@@ -118,6 +118,7 @@ export default async function VaultPage({
             <IdentifierTable rows={other} />
           )}
           <IdentifierForm
+            key={`${profile.id}:${other.length}`}
             initial={{
               profileId: profile.id,
               identifierId: "",
@@ -134,6 +135,7 @@ export default async function VaultPage({
             <IdentifierTable rows={addresses} />
           )}
           <IdentifierForm
+            key={`${profile.id}:${addresses.length}`}
             address
             initial={{
               profileId: profile.id,

@@ -183,78 +183,90 @@ export async function deleteConsentRecordsOlderThan(
   cutoff: Date,
   take: number
 ): Promise<number> {
-  return withAppendOnlyDeletes(async (tx) => {
-    // Group by profile and delete only a contiguous oldest prefix of
-    // unreferenced expired records under each profile lock so the per-profile
-    // consent hash chain stays contiguous and open requests retain their proof.
-    const candidateProfiles = await tx.consentRecord.findMany({
-      where: { createdAt: { lt: cutoff } },
+  // Paginate across candidate profiles and lock one profile per transaction so
+  // profiles with protected oldest records never starve later profiles or hold
+  // locks across 100 profiles inside one default-timeout transaction.
+  let remaining = take;
+  let deletedTotal = 0;
+  let profileCursor: string | undefined;
+
+  while (remaining > 0) {
+    const candidateProfiles = await prisma.consentRecord.findMany({
+      where: {
+        createdAt: { lt: cutoff },
+        ...(profileCursor ? { profileId: { gt: profileCursor } } : {}),
+      },
       distinct: ["profileId"],
       select: { profileId: true },
       orderBy: { profileId: "asc" },
       take,
     });
-    if (candidateProfiles.length === 0) return 0;
+    if (candidateProfiles.length === 0) break;
 
-    let remaining = take;
-    let deletedTotal = 0;
     for (const { profileId } of candidateProfiles) {
       if (remaining <= 0) break;
-      await tx.$executeRaw`SELECT 1 FROM "UserProfile" WHERE id = ${profileId} FOR UPDATE`;
-      await tx.$executeRaw`
-        SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_consent_${profileId}`}))
-      `;
-      const ordered = await tx.consentRecord.findMany({
-        where: { profileId },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, createdAt: true },
-        take: remaining + 1,
-      });
-      if (ordered.length === 0) continue;
-      const candidateIds = ordered
-        .filter((row) => row.createdAt < cutoff)
-        .slice(0, remaining)
-        .map((row) => row.id);
-      if (candidateIds.length === 0) continue;
+      const deleted = await withAppendOnlyDeletes(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "UserProfile" WHERE id = ${profileId} FOR UPDATE`;
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_consent_${profileId}`}))
+        `;
+        const ordered = await tx.consentRecord.findMany({
+          where: { profileId },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true, createdAt: true },
+          take: remaining + 1,
+        });
+        if (ordered.length === 0) return 0;
+        const candidateIds = ordered
+          .filter((row) => row.createdAt < cutoff)
+          .slice(0, remaining)
+          .map((row) => row.id);
+        if (candidateIds.length === 0) return 0;
 
-      const activeRequestRefs = await tx.removalRequest.findMany({
-        where: {
-          deletedAt: null,
-          approvalConsentRecordId: { in: candidateIds },
-        },
-        select: { approvalConsentRecordId: true },
-      });
-      const activeEvidenceRefs = await tx.evidenceFile.findMany({
-        where: {
-          storageState: { not: "PURGED" },
-          identityConsentRecordId: { in: candidateIds },
-        },
-        select: { identityConsentRecordId: true },
-      });
-      const protectedIds = new Set<string>();
-      for (const r of activeRequestRefs) {
-        if (r.approvalConsentRecordId) protectedIds.add(r.approvalConsentRecordId);
-      }
-      for (const e of activeEvidenceRefs) {
-        if (e.identityConsentRecordId) protectedIds.add(e.identityConsentRecordId);
-      }
+        const activeRequestRefs = await tx.removalRequest.findMany({
+          where: {
+            deletedAt: null,
+            approvalConsentRecordId: { in: candidateIds },
+          },
+          select: { approvalConsentRecordId: true },
+        });
+        const activeEvidenceRefs = await tx.evidenceFile.findMany({
+          where: {
+            storageState: { not: "PURGED" },
+            identityConsentRecordId: { in: candidateIds },
+          },
+          select: { identityConsentRecordId: true },
+        });
+        const protectedIds = new Set<string>();
+        for (const r of activeRequestRefs) {
+          if (r.approvalConsentRecordId) protectedIds.add(r.approvalConsentRecordId);
+        }
+        for (const e of activeEvidenceRefs) {
+          if (e.identityConsentRecordId) protectedIds.add(e.identityConsentRecordId);
+        }
 
-      const prefixIds: string[] = [];
-      for (const row of ordered) {
-        if (prefixIds.length >= remaining) break;
-        if (row.createdAt >= cutoff || protectedIds.has(row.id)) break;
-        prefixIds.push(row.id);
-      }
-      if (prefixIds.length === 0) continue;
+        const prefixIds: string[] = [];
+        for (const row of ordered) {
+          if (prefixIds.length >= remaining) break;
+          if (row.createdAt >= cutoff || protectedIds.has(row.id)) break;
+          prefixIds.push(row.id);
+        }
+        if (prefixIds.length === 0) return 0;
 
-      const result = await tx.consentRecord.deleteMany({
-        where: { id: { in: prefixIds } },
+        const result = await tx.consentRecord.deleteMany({
+          where: { id: { in: prefixIds } },
+        });
+        return result.count;
       });
-      deletedTotal += result.count;
-      remaining -= result.count;
+      deletedTotal += deleted;
+      remaining -= deleted;
     }
-    return deletedTotal;
-  });
+
+    if (candidateProfiles.length < take) break;
+    profileCursor = candidateProfiles[candidateProfiles.length - 1]!.profileId;
+  }
+
+  return deletedTotal;
 }
 
 export async function countConsentRecordsOlderThan(cutoff: Date): Promise<number> {

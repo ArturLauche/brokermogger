@@ -86,10 +86,17 @@ export async function runClaimedJob(
 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let renewTask: Promise<void> | undefined;
   const scheduleRenew = () => {
     if (stopped) return;
     timer = setTimeout(
-      () => void renew(),
+      () => {
+        if (stopped) return;
+        const task = renew().finally(() => {
+          if (renewTask === task) renewTask = undefined;
+        });
+        renewTask = task;
+      },
       Math.max(1000, (env.JOB_LOCK_SECONDS * 1000) / 3)
     );
     timer.unref();
@@ -121,6 +128,7 @@ export async function runClaimedJob(
   } finally {
     stopped = true;
     clearTimeout(timer);
+    await renewTask?.catch(() => undefined);
   }
 
   const durationMs = Date.now() - started;

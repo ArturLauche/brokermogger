@@ -59,7 +59,11 @@ export default async function AdminLegalRulesPage({
           </Button>
         }
       />
-      <form method="get" className="flex flex-wrap items-end gap-3">
+      <form
+        key={JSON.stringify(filters)}
+        method="get"
+        className="flex flex-wrap items-end gap-3"
+      >
         <div className="w-full min-w-0 space-y-2 sm:w-auto sm:flex-1">
           <Label htmlFor="legal-search">Search legal rules</Label>
           <Input

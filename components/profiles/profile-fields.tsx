@@ -17,9 +17,11 @@ export type ProfileFields = {
 export function ProfileFields({
   values,
   errors,
+  resetKey,
 }: {
   values: ProfileFields;
   errors: Partial<Record<keyof ProfileFields, string>>;
+  resetKey?: string | number | undefined;
 }) {
   return (
     <>
@@ -70,6 +72,7 @@ export function ProfileFields({
         countryCode={values.countryCode}
         region={values.region}
         error={errors.region}
+        resetKey={resetKey}
       />
       <div className="flex items-start gap-3">
         <input

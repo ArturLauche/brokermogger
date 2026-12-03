@@ -11,6 +11,7 @@ import {
 import { canTransition } from "@/lib/requests/stateMachine";
 import type { PreparedDraft } from "./requestGeneration";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
+import { evaluateRequestManualReviewInTx } from "./requestFollowUp";
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
@@ -248,12 +249,24 @@ export async function replaceRequestDraft(
         },
         tx
       );
-      const reasons = draft?.manualReviewReasons ?? [
-        ...new Set([
-          ...request.manualReviewReasons,
-          "The message includes text edited by the account holder.",
-        ]),
-      ];
+      const reasons = draft
+        ? draft.manualReviewReasons
+        : input.regeneratedSnapshot
+          ? (
+              await evaluateRequestManualReviewInTx(
+                tx,
+                request,
+                selectRequestDelivery(request.broker),
+                input.regeneratedSnapshot.legalRuleVersionId,
+                false
+              )
+            ).reasons
+          : [
+              ...new Set([
+                ...request.manualReviewReasons,
+                "The message includes text edited by the account holder.",
+              ]),
+            ];
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
@@ -273,7 +286,7 @@ export async function replaceRequestDraft(
         to: "PREPARED",
         actor: "USER",
         actorUserId: actor.userId,
-        message: draft
+        message: freshSnapshot
           ? "Draft regenerated with current profile and catalogue information."
           : "Edited text saved as a new immutable snapshot.",
       });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
+import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import {
   Table,
@@ -14,6 +15,7 @@ import { requireRole } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
 import { getTemplateAdministration } from "@/lib/db/repositories/adminTemplates";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import { entityIdSchema } from "@/lib/validation/ids";
 import { updateTemplateAction, deactivateTemplateAction } from "../actions";
 import { templateMetadataFields } from "../fields";
 
@@ -27,14 +29,23 @@ export default async function TemplateHistoryPage({
 }) {
   const actor = await requireRole("MAINTAINER");
   const filters = await searchParams;
+  const parsedId = entityIdSchema.safeParse((await params).id);
+  if (!parsedId.success) notFound();
   let result;
   try {
     result = await getTemplateAdministration(actor, {
-      templateId: (await params).id,
+      templateId: parsedId.data,
       cursor: filters.cursor,
     });
   } catch (error) {
     if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (isAppError(error) && error.code === "VALIDATION_FAILED")
+      return (
+        <ListInputErrorPage
+          title="Request template history"
+          path={`/admin/templates/${encodeURIComponent(parsedId.data)}`}
+        />
+      );
     throw error;
   }
   const { template, versions } = result;

@@ -44,7 +44,11 @@ export default async function BrokerEditorPage({
   try {
     broker = await getBrokerAdministration(actor, (await params).id);
   } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (
+      isAppError(error) &&
+      (error.code === "NOT_FOUND" || error.code === "VALIDATION_FAILED")
+    )
+      notFound();
     throw error;
   }
   const jurisdictions = await listActiveJurisdictions();

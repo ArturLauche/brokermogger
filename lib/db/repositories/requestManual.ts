@@ -238,6 +238,26 @@ export async function persistDeliveryReconciliation(
         lockExpiresAt: null,
       },
     });
+    if (accepted && input.providerMessageId) {
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_provider_msg_${input.providerMessageId}`}))
+      `;
+      const duplicate = await tx.outboundEmail.findFirst({
+        where: {
+          id: { not: ledger.id },
+          dispatchState: { not: "CANCELLED" },
+          provider: { in: ["RESEND", "SANDBOX"] },
+          providerMessageId: input.providerMessageId,
+        },
+        select: { id: true },
+      });
+      if (duplicate)
+        throw new AppError({
+          code: "CONFLICT",
+          message:
+            "That provider message identifier is already associated with another delivery record.",
+        });
+    }
     await tx.outboundEmail.update({
       where: { id: ledger.id },
       data: {
@@ -246,7 +266,7 @@ export async function persistDeliveryReconciliation(
         reconciledAt: new Date(),
         reconciledById: actor.userId,
         dispatchToken: null,
-        ...(input.providerMessageId
+        ...(accepted && input.providerMessageId
           ? { providerMessageId: input.providerMessageId }
           : {}),
         ...(accepted

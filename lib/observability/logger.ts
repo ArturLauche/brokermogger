@@ -49,8 +49,12 @@ const REDACT_PATHS = [
   "req.headers.cookie",
 ];
 
+const sanitizedErrors = new WeakSet<object>();
+
 function redactDeep(value: unknown, seen = new WeakSet<object>()): unknown {
   if (!value || typeof value !== "object") return value;
+  if (value instanceof Error) return safeError(value);
+  if (sanitizedErrors.has(value)) return value;
   if (value instanceof Date || value instanceof RegExp) return value;
   if (seen.has(value)) return "[circular]";
   seen.add(value);
@@ -80,7 +84,7 @@ export function shouldUsePrettyTransport(config: {
   return config.APP_ENV === "development" && config.NODE_ENV === "development";
 }
 
-function buildOptions(diagnostic = false): LoggerOptions {
+export function buildLoggerOptions(diagnostic = false): LoggerOptions {
   const base: LoggerOptions = {
     level: diagnostic ? "info" : env.LOG_LEVEL,
     redact: { paths: REDACT_PATHS, censor: REDACTED },
@@ -117,6 +121,7 @@ function buildOptions(diagnostic = false): LoggerOptions {
 /** Error messages/stacks can contain SQL parameters, tokens or provider bodies. */
 export function safeError(error: unknown): Record<string, unknown> {
   if (!error || typeof error !== "object") return { type: "Error" };
+  if (sanitizedErrors.has(error)) return error as Record<string, unknown>;
   const name =
     "name" in error &&
     typeof error.name === "string" &&
@@ -129,13 +134,15 @@ export function safeError(error: unknown): Record<string, unknown> {
     /^[A-Z0-9_]{1,80}$/.test(error.code)
       ? error.code
       : undefined;
-  return { type: name, ...(code ? { code } : {}) };
+  const result = { type: name, ...(code ? { code } : {}) };
+  sanitizedErrors.add(result);
+  return result;
 }
 
 let rootLogger: Logger | undefined;
 
 function getRootLogger(): Logger {
-  rootLogger ??= pino(buildOptions());
+  rootLogger ??= pino(buildLoggerOptions());
   return rootLogger;
 }
 
@@ -150,7 +157,7 @@ export function createLogger(
   // CLI startup diagnostics must work before full environment validation. Keep
   // the same redaction/error serializers, without reconfiguring runtime logging.
   if (options.diagnostic)
-    return pino(buildOptions(true)).child({ component, ...bindings });
+    return pino(buildLoggerOptions(true)).child({ component, ...bindings });
   return getRootLogger().child({ component, ...bindings });
 }
 

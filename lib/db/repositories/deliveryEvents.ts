@@ -34,6 +34,7 @@ export async function applyStoredDeliveryEvent(
       ? await tx.outboundEmail.findMany({
           where: {
             provider: { in: ["RESEND", "SANDBOX"] },
+            dispatchState: { not: "CANCELLED" },
             providerMessageId: payload.data.data.email_id,
           },
           take: 2,
@@ -249,14 +250,12 @@ export async function requeueUnmatchedDeliveryInTx(
       eventType: { not: "email.received" },
       OR: [{ ownerUserId: null }, { ownerUserId: userId }],
     },
-    select: { id: true },
+    select: { id: true, ownerUserId: true },
     take: 100,
   });
   for (const event of events) {
-    await tx.emailWebhookEvent.update({
-      where: { id: event.id },
-      data: { ownerUserId: userId },
-    });
+    // Do not assign ownerUserId from user-supplied reconciliation input; let
+    // applyStoredDeliveryEvent bind ownership after unambiguous ledger matching.
     await tx.backgroundJob.upsert({
       where: { idempotencyKey: `webhook:${event.id}` },
       create: {
@@ -265,7 +264,7 @@ export async function requeueUnmatchedDeliveryInTx(
           webhookEventId: event.id,
         }),
         idempotencyKey: `webhook:${event.id}`,
-        relatedUserId: userId,
+        relatedUserId: event.ownerUserId,
         maxAttempts: 12,
       },
       update: {},
@@ -280,7 +279,7 @@ export async function requeueUnmatchedDeliveryInTx(
         runAt: new Date(),
         attemptCount: 0,
         lastError: null,
-        relatedUserId: userId,
+        relatedUserId: event.ownerUserId,
       },
     });
   }

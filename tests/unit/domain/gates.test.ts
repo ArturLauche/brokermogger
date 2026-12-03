@@ -110,6 +110,13 @@ describe("state machine", () => {
     expect(canTransition("APPROVED", "SENT", "USER")).toBe(false);
     expect(canTransition("APPROVED", "SENT", "SYSTEM")).toBe(true);
   });
+
+  it("allows confirmed broker outcomes when a previously sent follow-up is in DRAFT or FAILED", () => {
+    expect(canTransition("DRAFT", "COMPLETED", "USER")).toBe(true);
+    expect(canTransition("FAILED", "COMPLETED", "USER")).toBe(true);
+    expect(canTransition("DRAFT", "COMPLETED", "SYSTEM")).toBe(false);
+    expect(canTransition("FAILED", "COMPLETED", "SYSTEM")).toBe(false);
+  });
 });
 
 describe("backoff", () => {

@@ -4,7 +4,7 @@ import { AppError } from "@/lib/core/errors";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { currentSendingIdentity } from "@/lib/requests/envelope";
 import { blindIndex, decryptField, encryptField } from "@/lib/security/crypto";
-import { parseAddress } from "@/lib/security/sanitize";
+import { extractEmailAddress } from "@/lib/security/sanitize";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { lockActiveAccount } from "./access";
@@ -75,7 +75,7 @@ export async function receivingOwner(
   const indexes: string[] = [];
   for (const value of recipients) {
     try {
-      indexes.push(blindIndex(parseAddress(value).address, "inbound:recipient", "email"));
+      indexes.push(blindIndex(extractEmailAddress(value), "inbound:recipient", "email"));
     } catch {
       /* An invalid recipient cannot select an owner. */
     }

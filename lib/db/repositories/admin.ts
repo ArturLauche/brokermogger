@@ -188,6 +188,7 @@ export async function createBreakGlassGrant(actor: ActorContext, raw: unknown) {
         action: "admin.break_glass_granted",
         resourceType: "user",
         resourceId: command.targetUserId,
+        targetUserId: command.targetUserId,
       },
       (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
     );
@@ -222,11 +223,11 @@ export async function listActiveBreakGlassGrants(actor: ActorContext) {
 
 export async function revokeAdminAction(actor: ActorContext, id: string) {
   requirePermission(actor, "admin:user:list");
-  parseWithSchema(entityIdSchema, id);
+  const cleanId = parseWithSchema(entityIdSchema, id);
   return prisma.$transaction(async (tx) => {
     await lockAuthorizedAccount(tx, actor, "admin:user:list");
     const existing = await tx.adminAction.findFirst({
-      where: { id, type: "BREAK_GLASS_GRANT", revokedAt: null },
+      where: { id: cleanId, type: "BREAK_GLASS_GRANT", revokedAt: null },
     });
     if (!existing)
       throw new NotFoundError(
@@ -241,7 +242,9 @@ export async function revokeAdminAction(actor: ActorContext, id: string) {
         actor,
         action: "admin.break_glass_revoked",
         resourceType: "user",
-        resourceId: existing.id,
+        resourceId: existing.targetUserId ?? existing.id,
+        targetUserId: existing.targetUserId,
+        metadata: { grantId: existing.id },
       },
       (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
     );
@@ -251,11 +254,11 @@ export async function revokeAdminAction(actor: ActorContext, id: string) {
 
 export async function retryJobRow(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
-  parseWithSchema(entityIdSchema, jobId);
+  const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: jobId, status: { in: ["FAILED", "RETRYABLE"] } },
+      where: { id: cleanJobId, status: { in: ["FAILED", "RETRYABLE"] } },
       data: {
         status: "RETRYABLE",
         runAt: new Date(),
@@ -279,7 +282,7 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
         actor,
         action: "admin.job_retried",
         resourceType: "background_job",
-        resourceId: jobId,
+        resourceId: cleanJobId,
       },
       (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
     );
@@ -289,11 +292,11 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
 
 export async function cancelJobRow(actor: ActorContext, jobId: string) {
   requirePermission(actor, "admin:job:manage");
-  parseWithSchema(entityIdSchema, jobId);
+  const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: jobId, status: { in: ["PENDING", "RETRYABLE", "RUNNING"] } },
+      where: { id: cleanJobId, status: { in: ["PENDING", "RETRYABLE", "RUNNING"] } },
       data: {
         status: "CANCELLED",
         cancelledAt: new Date(),
@@ -315,7 +318,7 @@ export async function cancelJobRow(actor: ActorContext, jobId: string) {
         actor,
         action: "admin.job_cancelled",
         resourceType: "background_job",
-        resourceId: jobId,
+        resourceId: cleanJobId,
       },
       (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
     );

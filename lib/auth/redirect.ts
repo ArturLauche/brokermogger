@@ -21,15 +21,28 @@ export function magicLinkUrlForInstance(url: string, applicationUrl: string): st
 }
 
 /** Ensures relative post-login redirects stay inside the application. */
-export function safeNextPath(raw: string | undefined, fallback = ""): string {
-  const candidate = raw?.trim() ?? "";
+export function safeNextPath(raw: unknown, fallback = ""): string {
+  if (typeof raw !== "string") return fallback;
+  const candidate = raw.trim();
   if (
     !candidate ||
     !candidate.startsWith("/") ||
     candidate.startsWith("//") ||
     candidate.startsWith("/login") ||
-    /[\r\n\\]/.test(candidate)
+    /[\u0000-\u001f\u007f\\]/.test(candidate)
   ) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(candidate, "https://safe.invalid");
+    if (
+      parsed.origin !== "https://safe.invalid" ||
+      !parsed.pathname.startsWith("/") ||
+      parsed.pathname.startsWith("/login")
+    ) {
+      return fallback;
+    }
+  } catch {
     return fallback;
   }
   return candidate.slice(0, 500);

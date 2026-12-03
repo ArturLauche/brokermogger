@@ -51,10 +51,14 @@ describe("safeNextPath", () => {
       "",
       "//evil.example",
       "/\\evil.example",
+      "/\t/evil.example",
+      "/\tlogin",
+      "/dashboard\u0000",
       "/login",
       "/login?next=/dashboard",
       "https://evil.example",
       "/dashboard\r\nSet-Cookie: a=b",
+      ["/dashboard", "/vault"],
     ]) {
       expect(safeNextPath(unsafe, "/dashboard")).toBe("/dashboard");
       expect(safeNextPath(unsafe)).toBe("");

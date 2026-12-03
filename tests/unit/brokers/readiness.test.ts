@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { confirmedRequestCoverage } from "@/lib/brokers/coverage";
 import {
   brokerReadiness,
   evaluateBrokerActivation,
@@ -134,5 +135,19 @@ describe("broker readiness and activation", () => {
     expect(ready.reviewed.state).toBe("stale");
     expect(ready.warnings).toHaveLength(2);
     expect(JSON.stringify(ready)).not.toContain(contact.verificationNote);
+  });
+
+  it("treats inactive jurisdiction coverage as unconfirmed", () => {
+    expect(
+      confirmedRequestCoverage(
+        {
+          jurisdictionId: "jur-1",
+          isActive: false,
+          coverageType: "STATUTORY",
+          supportedRequestTypes: ["DELETION"],
+        },
+        "DELETION"
+      )
+    ).toBe(false);
   });
 });
