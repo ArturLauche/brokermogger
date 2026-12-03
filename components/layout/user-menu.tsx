@@ -22,7 +22,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { maskEmail } from "@/lib/security/masking";
 
 import type { AppRole } from "./navigation";
 
@@ -34,14 +33,12 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 
 export interface UserMenuProps {
   displayName: string;
-  email: string;
+  maskedEmail: string;
   role: AppRole;
   className?: string;
 }
 
-export function UserMenu({ displayName, email, role, className }: UserMenuProps) {
-  const maskedEmail = email.includes("*") ? email : maskEmail(email);
-  const label = displayName === email ? maskedEmail : displayName;
+export function UserMenu({ displayName, maskedEmail, role, className }: UserMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -52,12 +49,12 @@ export function UserMenu({ displayName, email, role, className }: UserMenuProps)
           className={cn("rounded-full", className)}
         >
           <UserIcon aria-hidden="true" className="size-4" />
-          <span className="sr-only">Account menu for {label}</span>
+          <span className="sr-only">Account menu for {displayName}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
         <DropdownMenuLabel className="flex flex-col gap-1 text-foreground">
-          <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
+          <span className="font-medium [overflow-wrap:anywhere]">{displayName}</span>
           <span className="text-xs font-normal [overflow-wrap:anywhere] text-muted-foreground">
             {maskedEmail}
           </span>

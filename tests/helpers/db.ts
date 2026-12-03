@@ -1,11 +1,11 @@
 import { type PrismaClient } from "@prisma/client";
 
-import { TEST_DATABASE_URL } from "../setup/test-env";
+import { TEST_DATABASE_URL } from "../setup/integration-env";
 import { createPrismaClient } from "@/lib/db/createPrismaClient";
 
 /**
  * Prisma client for integration tests. Always bound to TEST_DATABASE_URL by
- * `tests/setup/test-env.ts`, through the same adapter factory the app uses so
+ * `tests/setup/integration-env.ts`, through the same adapter factory the app uses so
  * `?schema=`, pool size and connection timeouts behave identically.
  */
 export const testPrisma: PrismaClient = createPrismaClient({

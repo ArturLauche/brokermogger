@@ -20,30 +20,21 @@ export function magicLinkUrlForInstance(url: string, applicationUrl: string): st
   return link.href;
 }
 
-/** Ensures relative post-login redirects stay inside the application. */
+/** Returns a bounded application page path for post-login navigation. */
 export function safeNextPath(raw: unknown, fallback = ""): string {
-  if (typeof raw !== "string") return fallback;
+  if (typeof raw !== "string" || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
   const candidate = raw.trim();
-  if (
-    !candidate ||
-    !candidate.startsWith("/") ||
-    candidate.startsWith("//") ||
-    candidate.startsWith("/login") ||
-    /[\u0000-\u001f\u007f\\]/.test(candidate)
-  ) {
+  if (candidate.length > 500 || !candidate.startsWith("/") || candidate.startsWith("//")) {
     return fallback;
   }
-  try {
-    const parsed = new URL(candidate, "https://safe.invalid");
-    if (
-      parsed.origin !== "https://safe.invalid" ||
-      !parsed.pathname.startsWith("/") ||
-      parsed.pathname.startsWith("/login")
-    ) {
-      return fallback;
-    }
-  } catch {
+
+  const origin = "https://local.invalid";
+  const target = new URL(candidate, origin);
+  const { pathname, search, hash } = target;
+  if (target.origin !== origin || pathname.startsWith("//") ||
+    /^\/(?:login|api)(?:\/|$)/i.test(pathname)) {
     return fallback;
   }
-  return candidate.slice(0, 500);
+  const normalized = `${pathname}${search}${hash}`;
+  return normalized.length <= 500 ? normalized : fallback;
 }

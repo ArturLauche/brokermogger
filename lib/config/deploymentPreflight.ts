@@ -2,12 +2,11 @@ import type { RawEnv } from "./env";
 
 /** Configuration checks only; the operator must also verify the ingress itself. */
 export function deploymentPreflight(
-  config: Pick<RawEnv, "TRUSTED_PROXY_IP_HEADER" | "RATE_LIMIT_ENABLED"> &
-    Partial<Pick<RawEnv, "APP_ENV">>,
+  config: Pick<RawEnv, "APP_ENV" | "TRUSTED_PROXY_IP_HEADER" | "RATE_LIMIT_ENABLED">,
   publicMultiUser = true
 ): { warnings: string[]; ready: boolean } {
   const warnings: string[] = [];
-  const nonProduction = config.APP_ENV !== undefined && config.APP_ENV !== "production";
+  const nonProduction = config.APP_ENV !== "production";
   if (nonProduction) {
     warnings.push(
       `APP_ENV is "${config.APP_ENV}". Set APP_ENV=production so production security, TLS, cookie and secret checks are enforced.`

@@ -44,8 +44,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <AppShell
       user={{
-        displayName: user.name ?? maskedEmail,
-        email: maskedEmail,
+        displayName: user.name && user.name !== user.email ? user.name : maskedEmail,
+        maskedEmail,
         role: user.role,
       }}
       profiles={profiles.map((profile) => ({

@@ -29,6 +29,30 @@ describe("private-payload upgrade", () => {
     ).toBe(true);
   });
 
+  it("does not skip legacy callbacks when the previous page leaves the selection", async () => {
+    await testPrisma.emailWebhookEvent.createMany({
+      data: ["legacy-a", "legacy-b", "legacy-c"].map((id) => ({
+        id,
+        provider: "resend",
+        eventId: id,
+        eventType: "email.delivered",
+        signatureVerified: false,
+        payloadJson: { legacy: "synthetic" },
+      })),
+    });
+
+    expect((await backfillPrivatePayloads(1)).webhooks).toBe(3);
+    expect(
+      await testPrisma.emailWebhookEvent.count({
+        where: {
+          processingError: "legacy_payload_discarded",
+          payloadJson: { equals: {} },
+        },
+      })
+    ).toBe(3);
+    expect((await backfillPrivatePayloads(1)).webhooks).toBe(0);
+  });
+
   it("preserves snapshot identity and hashes, verifies files, and resumes without rewriting history", async () => {
     const fixture = await workflowFixture();
     const generated = await generateRequests(fixture.actor, fixture.input);

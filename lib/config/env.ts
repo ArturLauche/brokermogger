@@ -61,6 +61,7 @@ const rawSchema = z.object({
     .toLowerCase()
     .max(253)
     .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+    .or(z.literal(""))
     .optional(),
   EMAIL_SANDBOX_REDIRECT_TO: z.email().optional().or(z.literal("")),
   MOCK_EMAIL_DIR: z.string().default(".mail"),

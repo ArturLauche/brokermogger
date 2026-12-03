@@ -1,4 +1,4 @@
-import "./test-env";
+import "./integration-env";
 
 import { afterAll, beforeEach } from "vitest";
 

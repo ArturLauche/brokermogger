@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { deleteConsentRecordsOlderThan } from "@/lib/db/repositories/retention";
 import { runRetentionSweep } from "@/lib/jobs/retentionSweep";
 import { encryptBytes, sha256Hex } from "@/lib/security/crypto";
 import { MemoryStorageAdapter, setStorageForTests } from "@/lib/storage";
@@ -94,4 +95,56 @@ describe("resumable retention cleanup", () => {
       await testPrisma.evidenceFile.count({ where: { storageState: "PURGED" } })
     ).toBe(2001);
   }, 120_000);
+});
+
+it("purges later consent prefixes when the oldest profile retains protected proof", async () => {
+  const cutoff = new Date("2025-01-01");
+  const user = await testPrisma.user.create({ data: { email: "consent@example.org" } });
+  await testPrisma.userProfile.createMany({
+    data: ["a-protected", "b-expired"].map((id) => ({
+      id,
+      ownerUserId: user.id,
+      displayName: "Household member",
+      kind: "HOUSEHOLD_ADULT",
+      countryCode: "US",
+      consentStatus: "PENDING_CONSENT",
+    })),
+  });
+  const fixtures = [
+    { id: "in-use", profileId: "a-protected", createdAt: new Date("2024-01-01") },
+    { id: "after-in-use", profileId: "a-protected", createdAt: new Date("2024-02-01") },
+    { id: "expired", profileId: "b-expired", createdAt: new Date("2024-01-01") },
+  ];
+  await testPrisma.consentRecord.createMany({
+    data: fixtures.map((row) => ({
+      ...row,
+      actorUserId: user.id,
+      purpose: "PROFILE_MANAGEMENT",
+      method: "DOUBLE_OPT_IN_EMAIL",
+      status: "EXPLICIT_CONSENT_OBTAINED",
+      statementText: "Synthetic household consent",
+      statementHash: sha256Hex("Synthetic household consent"),
+      hash: sha256Hex(row.id),
+    })),
+  });
+  await testPrisma.evidenceFile.create({
+    data: {
+      userId: user.id,
+      profileId: "a-protected",
+      kind: "OTHER",
+      storageKey: "synthetic-consent-proof",
+      storageBackend: "memory",
+      contentType: "application/pdf",
+      byteSize: 1,
+      checksumSha256: sha256Hex("x"),
+      identityConsentRecordId: "in-use",
+    },
+  });
+  expect(await deleteConsentRecordsOlderThan(cutoff, 1)).toBe(1);
+  expect(
+    await testPrisma.consentRecord.findMany({
+      select: { id: true },
+      orderBy: { id: "asc" },
+    })
+  ).toEqual([{ id: "after-in-use" }, { id: "in-use" }]);
 });

@@ -71,6 +71,12 @@ npm run check:deployment # strict public configuration check; --single-user for 
 npm run audit:dependencies
 ```
 
+Integration tests require a dedicated PostgreSQL database whose name ends in
+`_test`. Set `TEST_DATABASE_URL` in the shell or in your local `.env`.
+The development Compose stack binds Postgres and MinIO to IPv4 loopback by
+default. Set `DEV_SERVICES_BIND_ADDRESS` when a separate development container
+needs access through a specific trusted host interface.
+
 ## Configuration
 
 Every variable is documented in `.env.example` and validated in `lib/config/env.ts`.

@@ -22,6 +22,10 @@ updates:
       # direct pin. Keep them out of the noise until they are direct deps.
       - dependency-name: effect
       - dependency-name: deepmerge-ts
+  - package-ecosystem: npm
+    directory: /docker/migrate
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

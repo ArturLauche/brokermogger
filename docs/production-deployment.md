@@ -11,7 +11,8 @@ Playwright or Prisma CLI. Development packages are excluded from the worker.
 Compilation bypasses environment validation only during `next build`; the running
 app and worker validate real configuration and reject example cryptography keys.
 
-Copy `.env.example` to an uncommitted `.env`, replace every secret and configure
+Set the values documented in `.env.example` through an uncommitted `.env`,
+`docker compose --env-file`, or exported shell variables. Configure
 `APP_BASE_URL` and `AUTH_URL` for the actual HTTPS origin. Set `POSTGRES_PASSWORD`
 and `DATABASE_URL` independently: the URL must use `postgres:5432` as its host
 inside Compose and percent-encode reserved characters in credentials. Never pass
@@ -100,5 +101,5 @@ starts the production app and worker, uploads synthetic encrypted evidence,
 generates a PDF report and masked and explicitly confirmed sensitive exports,
 and checks authenticated downloads and production metadata/script protection.
 External sending stays disabled. Its exit trap removes only its own containers
-and volumes, and removes its temporary environment file. CI runs the same test.
+and volumes, and removes its temporary credentials, database dump and object archive. CI runs the same test.
 Never substitute a real database or production volume into this fixture.

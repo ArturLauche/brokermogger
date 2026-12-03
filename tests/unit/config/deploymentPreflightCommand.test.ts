@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
-  config: { TRUSTED_PROXY_IP_HEADER: "none", RATE_LIMIT_ENABLED: true },
+  config: {
+    APP_ENV: "production" as const,
+    TRUSTED_PROXY_IP_HEADER: "none",
+    RATE_LIMIT_ENABLED: true,
+  },
   log: { level: "silent", warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/lib/config/env", () => ({ env: fixture.config }));

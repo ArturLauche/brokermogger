@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "./db";
 import { test, expect } from "./fixtures";
-import { resetBrowserAuthenticationLimit } from "./helpers";
+import { readMailLink, resetBrowserAuthenticationLimit } from "./helpers";
 import { env } from "../lib/config/env";
 
 test.beforeEach(resetBrowserAuthenticationLimit);
@@ -68,4 +68,18 @@ test("form and direct Auth.js access share quotas without exposing throttled add
   } finally {
     await db.$disconnect();
   }
+});
+
+test("returns to the requested broker directory after sign-in", async ({ page }) => {
+  const email = `directory-${randomUUID()}@example.org`;
+  await page.goto("/brokers?search=Synthetic");
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await page.getByRole("button", { name: "Send me a sign in link" }).click();
+  await expect(page.getByText("Enter an email address", { exact: false })).toBeVisible();
+  await page.getByLabel("Your email address").fill(email);
+  await page.getByRole("button", { name: "Send me a sign in link" }).click();
+  await expect(page).toHaveURL(/\/login\/check-email/);
+  await page.goto(await readMailLink(email, "/api/auth/callback/"));
+  await expect(page).toHaveURL(/\/brokers\?search=Synthetic$/);
+  await expect(page.getByRole("heading", { name: "Brokers", exact: true })).toBeVisible();
 });

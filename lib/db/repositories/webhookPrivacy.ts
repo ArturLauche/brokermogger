@@ -7,17 +7,17 @@ import { receivingOwner } from "./inboundMailboxes";
 import { getWebhookPayload } from "./outboundEmail";
 
 /** Offline, resumable upgrade: retain only required provider fields and establish ownership. */
-export async function backfillWebhookPayloads(take: number) {
+export async function backfillWebhookPayloads(pageSize: number) {
   let changed = 0;
   let cursor: string | undefined;
-  while (changed < take) {
+  for (;;) {
     const rows = await prisma.emailWebhookEvent.findMany({
       where: {
-        OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }],
         ...(cursor ? { id: { gt: cursor } } : {}),
+        OR: [{ payloadEnc: { not: null } }, { payloadJson: { not: {} } }],
       },
       orderBy: { id: "asc" },
-      take,
+      take: pageSize,
     });
     for (const row of rows) {
       const old = getWebhookPayload(row);
@@ -94,10 +94,8 @@ export async function backfillWebhookPayloads(take: number) {
         });
         changed += 1;
       }
-      if (changed >= take) return changed;
     }
-    if (rows.length < take) break;
+    if (rows.length < pageSize) return changed;
     cursor = rows[rows.length - 1]!.id;
   }
-  return changed;
 }

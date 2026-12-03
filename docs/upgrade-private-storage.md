@@ -32,8 +32,8 @@ reviewing the new sources, scope conditions, version changes and queued requests
    authentication lookup. Never use example or build keys in production.
 3. Deploy the new code, run `npm run db:deploy`, then
    `npm run db:backfill-private` with the runtime environment loaded. The command
-   reports counts without personal values. Run it again until every count is
-   zero. It verifies each snapshot hash and file checksum before clearing the
+   reports counts without personal values. It processes all payload batches
+   and scans legacy webhook data and profile labels before exiting. It verifies each snapshot hash and file checksum before clearing the
    legacy representation. Batches are resumable.
 4. Verify sign-in, an owned request preview and a file download using a test
    account. Review pending approvals before restoring any sending switches.

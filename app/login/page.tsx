@@ -36,11 +36,6 @@ export const metadata: Metadata = {
 // never be served from the static shell.
 export const dynamic = "force-dynamic";
 
-const ERROR_MESSAGES: Record<string, string> = {
-  invalid_email: "Enter an email address in the format name@example.org.",
-  missing_email: "Enter the email address you want to sign in with.",
-};
-
 export default async function LoginPage({
   searchParams,
 }: {
@@ -49,10 +44,10 @@ export default async function LoginPage({
   const { error, next } = await searchParams;
   const nextPath = safeNextPath(next);
   const errorMessage =
-    typeof error === "string" && Object.hasOwn(ERROR_MESSAGES, error)
-      ? ERROR_MESSAGES[error]
+    error === "missing_email"
+      ? "Enter the email address you want to sign in with."
       : error
-        ? ERROR_MESSAGES.invalid_email
+        ? "Enter an email address in the format name@example.org."
         : null;
   const linkMinutes = Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60);
 

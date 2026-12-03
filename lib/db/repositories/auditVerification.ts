@@ -21,9 +21,9 @@ export async function scanAuditChain(job: VerificationJob) {
   parseJobPayload("VERIFY_AUDIT_CHAIN", job.payload);
   if (!(await hasCurrentLease(job))) return null;
   const startedAt = new Date();
-  return prisma.$transaction(
+  const result = await prisma.$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const head = await tx.auditLog.findFirst({
         orderBy: { sequence: "desc" },
         select: { sequence: true, hash: true },
@@ -44,8 +44,6 @@ export async function scanAuditChain(job: VerificationJob) {
         : null;
       const verifier = new AuditChainVerifier(predecessorStillPresent ? null : anchor);
       for (;;) {
-        // Read the current lease outside the fixed snapshot so cancellation and renewal stay visible.
-        if (!(await hasCurrentLease(job))) return null;
         if (!verifier.consume(rows) || rows.length < AUDIT_VERIFICATION_PAGE_SIZE) break;
         rows = await tx.auditLog.findMany({
           where: { sequence: { gt: rows.at(-1)!.sequence } },
@@ -72,6 +70,9 @@ export async function scanAuditChain(job: VerificationJob) {
       maxWait: 5000,
     }
   );
+  // Release the snapshot connection before checking the live lease. A worker
+  // with a one-connection pool must be able to finish the scan.
+  return (await hasCurrentLease(job)) ? result : null;
 }
 
 /** A cancelled or superseded attempt cannot publish a reassuring stale result. */

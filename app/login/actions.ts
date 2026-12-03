@@ -18,8 +18,8 @@ import { z } from "zod";
 
 import { signIn } from "@/lib/auth";
 import { withMagicLinkContext } from "@/lib/auth/magicLinkContext";
-import { safeNextPath } from "@/lib/auth/redirect";
 import { readRequestContext } from "@/lib/auth/requestContext";
+import { safeNextPath } from "@/lib/auth/redirect";
 import { createLogger } from "@/lib/observability/logger";
 
 const log = createLogger("auth.login-action");
@@ -31,7 +31,7 @@ const requestSchema = z.object({
 });
 
 export async function requestMagicLink(formData: FormData): Promise<void> {
-  const redirectTo = safeNextPath(String(formData.get("next") ?? ""), "/dashboard");
+  const redirectTo = safeNextPath(formData.get("next"));
   const parsed = requestSchema.safeParse({
     email: String(formData.get("email") ?? "")
       .trim()
@@ -40,7 +40,7 @@ export async function requestMagicLink(formData: FormData): Promise<void> {
 
   if (!parsed.success) {
     const params = new URLSearchParams({ error: "invalid_email" });
-    if (redirectTo !== "/dashboard") params.set("next", redirectTo);
+    if (redirectTo) params.set("next", redirectTo);
     redirect(`/login?${params.toString()}`);
   }
 
@@ -58,7 +58,7 @@ export async function requestMagicLink(formData: FormData): Promise<void> {
         await signIn("magic-link", {
           email,
           redirect: false,
-          redirectTo,
+          redirectTo: redirectTo || "/dashboard",
         });
       }
     );

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 /**
  * Batch deletes used only by the retention sweep. Personal data is not logged.
  */
@@ -191,16 +192,25 @@ export async function deleteConsentRecordsOlderThan(
   let profileCursor: string | undefined;
 
   while (remaining > 0) {
-    const candidateProfiles = await prisma.consentRecord.findMany({
-      where: {
-        createdAt: { lt: cutoff },
-        ...(profileCursor ? { profileId: { gt: profileCursor } } : {}),
-      },
-      distinct: ["profileId"],
-      select: { profileId: true },
-      orderBy: { profileId: "asc" },
-      take,
-    });
+    const candidateProfiles = await prisma.$queryRaw<{ profileId: string }[]>`
+      SELECT oldest."profileId"
+      FROM (
+        SELECT DISTINCT ON ("profileId") id, "profileId"
+        FROM "ConsentRecord"
+        WHERE "createdAt" < ${cutoff}
+          ${profileCursor === undefined ? Prisma.empty : Prisma.sql`AND "profileId" > ${profileCursor}`}
+        ORDER BY "profileId", "createdAt", id
+      ) AS oldest
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "RemovalRequest" r
+        WHERE r."approvalConsentRecordId" = oldest.id AND r."deletedAt" IS NULL
+      ) AND NOT EXISTS (
+        SELECT 1 FROM "EvidenceFile" e
+        WHERE e."identityConsentRecordId" = oldest.id AND e."storageState" <> 'PURGED'
+      )
+      ORDER BY oldest."profileId"
+      LIMIT ${take}
+    `;
     if (candidateProfiles.length === 0) break;
 
     for (const { profileId } of candidateProfiles) {
@@ -211,17 +221,13 @@ export async function deleteConsentRecordsOlderThan(
           SELECT pg_advisory_xact_lock(hashtext(${`brokermogger_consent_${profileId}`}))
         `;
         const ordered = await tx.consentRecord.findMany({
-          where: { profileId },
+          where: { profileId, createdAt: { lt: cutoff } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: { id: true, createdAt: true },
-          take: remaining + 1,
+          select: { id: true },
+          take: remaining,
         });
         if (ordered.length === 0) return 0;
-        const candidateIds = ordered
-          .filter((row) => row.createdAt < cutoff)
-          .slice(0, remaining)
-          .map((row) => row.id);
-        if (candidateIds.length === 0) return 0;
+        const candidateIds = ordered.map((row) => row.id);
 
         const activeRequestRefs = await tx.removalRequest.findMany({
           where: {
@@ -247,8 +253,7 @@ export async function deleteConsentRecordsOlderThan(
 
         const prefixIds: string[] = [];
         for (const row of ordered) {
-          if (prefixIds.length >= remaining) break;
-          if (row.createdAt >= cutoff || protectedIds.has(row.id)) break;
+          if (protectedIds.has(row.id)) break;
           prefixIds.push(row.id);
         }
         if (prefixIds.length === 0) return 0;

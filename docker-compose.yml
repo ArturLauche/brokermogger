@@ -18,7 +18,7 @@ services:
       POSTGRES_PASSWORD: brokermogger
       POSTGRES_DB: brokermogger
     ports:
-      - "5432:5432"
+      - "${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
       POSTGRES_PASSWORD: brokermogger
       POSTGRES_DB: brokermogger_test
     ports:
-      - "5433:5432"
+      - "${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:5433:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
@@ -54,8 +54,8 @@ services:
       MINIO_ROOT_USER: brokermogger
       MINIO_ROOT_PASSWORD: brokermogger-dev-secret
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:9000:9000"
+      - "${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:9001:9001"
     volumes:
       - minio-data:/data
     healthcheck:
@@ -126,6 +126,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
 
@@ -161,6 +163,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
 

@@ -11,7 +11,10 @@ async function main() {
   while (remaining) {
     const counts = await backfillPrivatePayloads();
     log.info(counts, "Private payload migration batch verified");
-    remaining = Object.values(counts).some((count) => count > 0);
+    // The final webhook and label scans visit every page in one pass.
+    remaining = Object.entries(counts).some(
+      ([category, count]) => category !== "webhooks" && category !== "labels" && count > 0
+    );
   }
 }
 main()
