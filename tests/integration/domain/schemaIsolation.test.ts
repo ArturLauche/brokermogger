@@ -1,18 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { createPrismaClient } from "@/lib/db/createPrismaClient";
+import {
+  createPrismaClient,
+  parseDatabaseConnectionSettings,
+} from "@/lib/db/createPrismaClient";
 import { testPrisma } from "../../helpers/db";
+import { TEST_DATABASE_URL } from "../../setup/integration-env";
 
 function withSchema(connectionString: string, schema?: string): string {
   const url = new URL(connectionString);
   if (schema) url.searchParams.set("schema", schema);
+  else url.searchParams.delete("schema");
   return url.toString();
 }
 
 function quoteIdentifier(value: string): string {
   return `"${value.replaceAll('"', '""')}"`;
 }
+
+const sourceTable = `${quoteIdentifier(parseDatabaseConnectionSettings(TEST_DATABASE_URL).schema)}."User"`;
 
 async function currentDatabase(): Promise<string> {
   const [row] = await testPrisma.$queryRaw<
@@ -48,18 +55,18 @@ describe("database schema selection", () => {
     try {
       for (const schema of [schemaA, schemaB])
         await testPrisma.$executeRawUnsafe(
-          `CREATE TABLE ${quoteIdentifier(schema)}."User" AS TABLE public."User" WITH NO DATA`
+          `CREATE TABLE ${quoteIdentifier(schema)}."User" AS TABLE ${sourceTable} WITH NO DATA`
         );
 
       const user = await testPrisma.user.create({ data: { email } });
       // Only schema B contains a row. Compare with count() because the copied
       // table intentionally has no constraints or indexes.
       await testPrisma.$executeRawUnsafe(
-        `INSERT INTO ${quoteIdentifier(schemaB)}."User" SELECT * FROM public."User" WHERE id = $1`,
+        `INSERT INTO ${quoteIdentifier(schemaB)}."User" SELECT * FROM ${sourceTable} WHERE id = $1`,
         user.id
       );
 
-      const url = process.env.TEST_DATABASE_URL!;
+      const url = TEST_DATABASE_URL;
       clientA = createPrismaClient({ connectionString: withSchema(url, schemaA) });
       clientB = createPrismaClient({ connectionString: withSchema(url, schemaB) });
 
@@ -102,11 +109,11 @@ describe("database schema selection", () => {
     try {
       for (const schema of [schemaA, schemaB])
         await testPrisma.$executeRawUnsafe(
-          `CREATE TABLE ${quoteIdentifier(schema)}."User" AS TABLE public."User" WITH NO DATA`
+          `CREATE TABLE ${quoteIdentifier(schema)}."User" AS TABLE ${sourceTable} WITH NO DATA`
         );
       const user = await testPrisma.user.create({ data: { email } });
       await testPrisma.$executeRawUnsafe(
-        `INSERT INTO ${quoteIdentifier(schemaB)}."User" SELECT * FROM public."User" WHERE id = $1`,
+        `INSERT INTO ${quoteIdentifier(schemaB)}."User" SELECT * FROM ${sourceTable} WHERE id = $1`,
         user.id
       );
       // New connections would default to schema B without an explicit
@@ -115,10 +122,10 @@ describe("database schema selection", () => {
         `ALTER DATABASE ${quoteIdentifier(database)} SET search_path = ${quoteIdentifier(schemaB)}, public`
       );
       await testPrisma.$executeRawUnsafe(
-        `ALTER ROLE ${quoteIdentifier(role)} SET search_path = ${quoteIdentifier(schemaB)}, public`
+        `ALTER ROLE ${quoteIdentifier(role)} IN DATABASE ${quoteIdentifier(database)} SET search_path = ${quoteIdentifier(schemaB)}, public`
       );
 
-      const url = new URL(process.env.TEST_DATABASE_URL!);
+      const url = new URL(TEST_DATABASE_URL);
       url.searchParams.set("schema", schemaA);
       url.searchParams.set("options", "-c statement_timeout=5000");
       client = createPrismaClient({ connectionString: url.toString() });
@@ -145,7 +152,7 @@ describe("database schema selection", () => {
         `ALTER DATABASE ${quoteIdentifier(database)} RESET search_path`
       );
       await testPrisma.$executeRawUnsafe(
-        `ALTER ROLE ${quoteIdentifier(role)} RESET search_path`
+        `ALTER ROLE ${quoteIdentifier(role)} IN DATABASE ${quoteIdentifier(database)} RESET search_path`
       );
       await testPrisma.$executeRawUnsafe(
         `DROP SCHEMA IF EXISTS ${quoteIdentifier(schemaA)} CASCADE`
@@ -166,15 +173,15 @@ describe("database schema selection", () => {
     let client: ReturnType<typeof createPrismaClient> | undefined;
     try {
       await testPrisma.$executeRawUnsafe(
-        `CREATE TABLE ${quoteIdentifier(otherSchema)}."User" AS TABLE public."User" WITH NO DATA`
+        `CREATE TABLE ${quoteIdentifier(otherSchema)}."User" AS TABLE ${sourceTable} WITH NO DATA`
       );
       await testPrisma.$executeRawUnsafe(
         `ALTER DATABASE ${quoteIdentifier(database)} SET search_path = ${quoteIdentifier(otherSchema)}, public`
       );
       await testPrisma.$executeRawUnsafe(
-        `ALTER ROLE ${quoteIdentifier(role)} SET search_path = ${quoteIdentifier(otherSchema)}, public`
+        `ALTER ROLE ${quoteIdentifier(role)} IN DATABASE ${quoteIdentifier(database)} SET search_path = ${quoteIdentifier(otherSchema)}, public`
       );
-      client = createPrismaClient({ connectionString: process.env.TEST_DATABASE_URL! });
+      client = createPrismaClient({ connectionString: withSchema(TEST_DATABASE_URL) });
       expect(
         await client.$queryRawUnsafe<{ schema: string }[]>(
           `SELECT current_schema() AS schema`
@@ -186,7 +193,7 @@ describe("database schema selection", () => {
         `ALTER DATABASE ${quoteIdentifier(database)} RESET search_path`
       );
       await testPrisma.$executeRawUnsafe(
-        `ALTER ROLE ${quoteIdentifier(role)} RESET search_path`
+        `ALTER ROLE ${quoteIdentifier(role)} IN DATABASE ${quoteIdentifier(database)} RESET search_path`
       );
       await testPrisma.$executeRawUnsafe(
         `DROP SCHEMA IF EXISTS ${quoteIdentifier(otherSchema)} CASCADE`
