@@ -54,7 +54,14 @@ After setting up `.env` as above, build and start the app, worker and their serv
 docker compose --profile app up -d --build
 ```
 
-This profile uses mock mail and keeps external sending off.
+This profile uses mock mail and keeps external sending off. After requesting a magic link at [localhost:3000](http://localhost:3000), read it from `/data/mail` in the app container. Docker stores these messages in the `mock-mail` volume, not in the host's `.mail` directory.
+
+```bash
+docker compose --profile app exec app ls -1t /data/mail
+docker compose --profile app exec app cat /data/mail/REPLACE_WITH_FILENAME
+```
+
+Replace `REPLACE_WITH_FILENAME` with the latest message filename, then open the sign-in link in your browser.
 
 ### Checks
 
@@ -67,7 +74,7 @@ This profile uses mock mail and keeps external sending off.
 
 For integration tests, run `docker compose up -d --wait postgres-test` and set `TEST_DATABASE_URL` to a dedicated database whose name ends in `_test`. The sample URL uses port `5433`. Install the browser with `npm run test:e2e:install` before your first Playwright run.
 
-[GitHub Actions](.github/workflows/ci.yml) runs the application checks, a production build, browser tests and the Docker smoke test. The [dependency security workflow](.github/workflows/dependency-security.yml) also audits the app and migration packages on a schedule.
+[GitHub Actions](.github/workflows/ci.yml) runs the application checks, a production build, browser tests and the Docker smoke test. The CI workflow requires no GitHub secrets to be configured. The [dependency security workflow](.github/workflows/dependency-security.yml) also audits the app and migration packages on a schedule.
 
 ## Deploy
 
