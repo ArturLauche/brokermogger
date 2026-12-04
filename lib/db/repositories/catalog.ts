@@ -10,6 +10,7 @@ import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
+import { appliesToLegalRuleSchedule } from "@/lib/catalogue/legalRuleSchedule";
 import { prisma } from "@/lib/db/client";
 import type { JurisdictionRecord, LegalRuleSnapshot } from "@/lib/jurisdiction/types";
 import { brokerCategorySchema } from "@/lib/validation/enums";
@@ -59,31 +60,15 @@ export function selectEffectiveLegalRuleVersions<
   T extends {
     legalRuleId: string;
     status: string;
-    version: number;
     effectiveFrom: Date;
     effectiveUntil: Date | null;
+    updatedAt: Date;
   },
 >(versions: readonly T[], now = new Date()): T[] {
-  const maxEffectivePublishedVersion = new Map<string, number>();
-  for (const version of versions) {
-    if (version.effectiveFrom > now || version.status !== "PUBLISHED") continue;
-    const prev = maxEffectivePublishedVersion.get(version.legalRuleId) ?? -1;
-    if (version.version > prev) {
-      maxEffectivePublishedVersion.set(version.legalRuleId, version.version);
-    }
-  }
   const seen = new Set<string>();
   return versions.filter((version) => {
-    if (version.effectiveFrom > now) return false;
-    // Older archived or superseded versions from a previous publication cycle
-    // must not shadow a newer currently-effective PUBLISHED version.
-    if (
-      version.status !== "PUBLISHED" &&
-      version.version <= (maxEffectivePublishedVersion.get(version.legalRuleId) ?? -1)
-    ) {
+    if (seen.has(version.legalRuleId) || !appliesToLegalRuleSchedule(version, now))
       return false;
-    }
-    if (seen.has(version.legalRuleId)) return false;
     seen.add(version.legalRuleId);
     // An expired/withdrawn replacement must not silently revive its predecessor.
     return (

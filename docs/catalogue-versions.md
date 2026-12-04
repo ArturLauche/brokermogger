@@ -19,10 +19,18 @@ the catalogue before publishing them. A fresh installation still receives the
 published versions declared by the seed catalogue.
 
 Legal selection excludes inactive jurisdictions and rules. Future versions do not
-apply before their effective date; the most recent applicable version wins. An
-expired or withdrawn replacement does not silently restore a predecessor. Cached
-catalogue reads refresh within 60 seconds, and operator writes invalidate the
-local cache immediately. Historical requests keep their original references.
+apply before their effective time. The latest applicable effective time wins, with
+the higher version number breaking ties. Publishing on an active rule preserves
+publications scheduled for other future times. To replace an existing publication,
+save a higher-numbered draft with the same effective time and confirm the
+replacement on the publication form. Publishing on an inactive rule reactivates
+the rule and archives its existing publications.
+
+The catalogue and the publication date guard skip versions retired before their
+effective time. An expired replacement or a version withdrawn after taking effect
+continues to mark the latest effective time until a correction supersedes it.
+Cached catalogue reads refresh within 60 seconds, and operator writes invalidate
+the local cache immediately. Historical requests keep their original references.
 
 Apply the migration before rerunning seeds during an upgrade. It adds guards and
 does not change existing content. A database backup is the rollback boundary for

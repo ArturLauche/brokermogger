@@ -361,10 +361,20 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
     .getByLabel("I reviewed this saved legal version and its sources", { exact: true })
     .check();
   await page.getByRole("button", { name: "Publish legal version", exact: true }).click();
+  const publication = page.getByRole("region", { name: "Publish reviewed rule" });
+  await expect(publication.getByRole("alert")).toContainText(
+    "Confirm replacement at this effective time."
+  );
+  await page
+    .getByLabel("Replace the listed versions when I publish this draft", { exact: true })
+    .check();
+  await page.getByRole("button", { name: "Publish legal version", exact: true }).click();
+  await expect(page).toHaveURL(/saved=published/);
   await page
     .getByRole("button", { name: "Start a new legal draft", exact: true })
     .click();
-  const future = new Date().getUTCFullYear() + 1 + "-01-01T00:00:00.000Z";
+  const nextYear = new Date().getUTCFullYear() + 1;
+  const future = nextYear + "-07-01T00:00:00.000Z";
   await page.getByLabel("Effective from (UTC)", { exact: true }).fill(future);
   await page
     .getByLabel("Review notes", { exact: true })
@@ -382,6 +392,22 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   await expect(
     page.getByText(/Scheduled for .*not selected before that time/)
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Start a new legal draft", exact: true })
+    .click();
+  const earlier = nextYear + "-04-01T00:00:00.000Z";
+  await page.getByLabel("Effective from (UTC)", { exact: true }).fill(earlier);
+  await page
+    .getByLabel("Review notes", { exact: true })
+    .fill("Synthetic April revision before the separate July publication.");
+  await page
+    .getByRole("button", { name: "Save legal draft and preview", exact: true })
+    .click();
+  await page
+    .getByLabel("I reviewed this saved legal version and its sources", { exact: true })
+    .check();
+  await page.getByRole("button", { name: "Publish legal version", exact: true }).click();
+  await expect(page).toHaveURL(/saved=published/);
   await page.getByRole("link", { name: "Back to legal history", exact: true }).click();
   await expect(page.getByRole("region", { name: "Legal version history" })).toContainText(
     "superseded"
@@ -402,11 +428,13 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
       "SUPERSEDED",
       "PUBLISHED",
       "PUBLISHED",
+      "PUBLISHED",
     ]);
     expect(row.versions[0]!.legalBasisText).toBe(
       "Article 17 of Regulation (EU) 2016/679 where its scope and conditions apply"
     );
     expect(row.versions[2]!.effectiveFrom.toISOString()).toBe(future);
+    expect(row.versions[3]!.effectiveFrom.toISOString()).toBe(earlier);
     for (const version of row.versions)
       expect(version.verificationRequirements).toMatchObject({
         allowedChannels: ["API", "EMAIL", "WEB_FORM"],

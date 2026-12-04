@@ -1,92 +1,51 @@
 import { describe, expect, it } from "vitest";
 import { selectEffectiveLegalRuleVersions } from "@/lib/db/repositories/catalog";
 
+function publication(
+  version: number,
+  status: string,
+  effectiveFrom: string,
+  updatedAt: string,
+  effectiveUntil?: string
+) {
+  return {
+    legalRuleId: "rule-1",
+    version,
+    status,
+    effectiveFrom: new Date(effectiveFrom),
+    updatedAt: new Date(updatedAt),
+    effectiveUntil: effectiveUntil ? new Date(effectiveUntil) : null,
+  };
+}
+
+// Rows are ordered by descending effective time, then descending version, as in Prisma.
 describe("selectEffectiveLegalRuleVersions", () => {
-  it("does not let an older archived future version shadow a newer published version", () => {
-    const versions = [
-      // Ordered by legalRuleId ASC, effectiveFrom DESC, version DESC (matching Prisma query)
-      {
-        id: "v2",
-        legalRuleId: "rule-1",
-        status: "ARCHIVED",
-        version: 2,
-        effectiveFrom: new Date("2027-01-01T00:00:00Z"),
-        effectiveUntil: null,
-      },
-      {
-        id: "v3",
-        legalRuleId: "rule-1",
-        status: "PUBLISHED",
-        version: 3,
-        effectiveFrom: new Date("2026-12-05T00:00:00Z"),
-        effectiveUntil: null,
-      },
-      {
-        id: "v1",
-        legalRuleId: "rule-1",
-        status: "ARCHIVED",
-        version: 1,
-        effectiveFrom: new Date("2025-01-01T00:00:00Z"),
-        effectiveUntil: null,
-      },
-    ];
+  it.each(["ARCHIVED", "SUPERSEDED"])(
+    "skips a schedule marked %s before it was due, even after its start time",
+    (status) => {
+      const canceled = publication(3, status, "2027-07-01", "2027-01-02");
+      const current = publication(2, "PUBLISHED", "2027-04-01", "2027-01-03");
 
-    const selected = selectEffectiveLegalRuleVersions(
-      versions,
-      new Date("2027-02-01T00:00:00Z")
-    );
-    expect(selected.map((row) => row.id)).toEqual(["v3"]);
-  });
+      expect(
+        selectEffectiveLegalRuleVersions([canceled, current], new Date("2027-08-01"))
+      ).toEqual([current]);
+    }
+  );
 
-  it("still prevents an expired or archived newer replacement from reviving its predecessor", () => {
-    const expiredReplacement = [
-      {
-        id: "v2",
-        legalRuleId: "rule-expired",
-        status: "PUBLISHED",
-        version: 2,
-        effectiveFrom: new Date("2026-01-01T00:00:00Z"),
-        effectiveUntil: new Date("2026-06-01T00:00:00Z"),
-      },
-      {
-        id: "v1",
-        legalRuleId: "rule-expired",
-        status: "SUPERSEDED",
-        version: 1,
-        effectiveFrom: new Date("2025-01-01T00:00:00Z"),
-        effectiveUntil: null,
-      },
-    ];
-    expect(
-      selectEffectiveLegalRuleVersions(
-        expiredReplacement,
-        new Date("2026-07-01T00:00:00Z")
-      )
-    ).toEqual([]);
+  it.each([
+    ["expired", publication(2, "PUBLISHED", "2027-07-01", "2027-01-02", "2027-08-01")],
+    ["withdrawn", publication(2, "ARCHIVED", "2027-07-01", "2027-07-02")],
+  ] as const)(
+    "does not fall back after a replacement has %s",
+    (_description, replacement) => {
+      const predecessor = publication(3, "PUBLISHED", "2027-04-01", "2027-01-03");
 
-    const archivedReplacement = [
-      {
-        id: "v2",
-        legalRuleId: "rule-archived",
-        status: "ARCHIVED",
-        version: 2,
-        effectiveFrom: new Date("2026-01-01T00:00:00Z"),
-        effectiveUntil: null,
-      },
-      {
-        id: "v1",
-        legalRuleId: "rule-archived",
-        status: "PUBLISHED",
-        version: 1,
-        effectiveFrom: new Date("2025-01-01T00:00:00Z"),
-        effectiveUntil: null,
-      },
-    ];
-    expect(
-      selectEffectiveLegalRuleVersions(
-        archivedReplacement,
-        new Date("2026-07-01T00:00:00Z")
-      )
-    ).toEqual([]);
-  });
+      expect(
+        selectEffectiveLegalRuleVersions(
+          [replacement, predecessor],
+          new Date("2027-08-01")
+        )
+      ).toEqual([]);
+    }
+  );
 });
