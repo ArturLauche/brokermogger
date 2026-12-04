@@ -10,6 +10,7 @@ import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
+import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
 import { prisma } from "@/lib/db/client";
 import type { JurisdictionRecord, LegalRuleSnapshot } from "@/lib/jurisdiction/types";
 import { brokerCategorySchema } from "@/lib/validation/enums";
@@ -68,18 +69,7 @@ export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
       orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
     })
   );
-  const now = new Date();
-  const seen = new Set<string>();
-  const latest = versions.filter((version) => {
-    if (version.effectiveFrom > now) return false;
-    if (seen.has(version.legalRuleId)) return false;
-    seen.add(version.legalRuleId);
-    // An expired/withdrawn replacement must not silently revive its predecessor.
-    return (
-      version.status === "PUBLISHED" &&
-      (!version.effectiveUntil || version.effectiveUntil > now)
-    );
-  });
+  const latest = selectEffectiveLegalRuleVersions(versions, new Date());
 
   return latest.map((version) => ({
     legalRuleId: version.legalRuleId,

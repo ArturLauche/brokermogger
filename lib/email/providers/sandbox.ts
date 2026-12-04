@@ -14,7 +14,11 @@ import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 import { createLogger } from "@/lib/observability/logger";
 import { maskEmail } from "@/lib/security/masking";
-import { assertValidEmailAddress, sanitiseHeaderValue } from "@/lib/security/sanitize";
+import {
+  assertValidEmailAddress,
+  MAX_SUBJECT_LENGTH,
+  sanitiseHeaderValue,
+} from "@/lib/security/sanitize";
 
 import { instanceReplyToAddress } from "../messages";
 import type { SendResult } from "../types";
@@ -48,7 +52,8 @@ export class SandboxEmailProvider extends BaseEmailProvider {
     const maskedOriginal = maskEmail(message.to.address);
     const subject = sanitiseHeaderValue(
       `${SANDBOX_SUBJECT_PREFIX} ${message.subject}`,
-      "subject"
+      "subject",
+      MAX_SUBJECT_LENGTH + SANDBOX_SUBJECT_PREFIX.length + 1
     );
 
     const providerMessageId = await dispatchThroughResend({
