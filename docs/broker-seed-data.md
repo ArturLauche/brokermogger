@@ -1,33 +1,68 @@
 # Broker seed data
 
-The catalogue contains **44 fictional examples** and **three inactive real-company
-drafts**. `prisma/seeds/data/brokers.ts` retains only reserved example domains.
-The separate `real-brokers.ts` data module supplies primary-source manual-method
-drafts for operator review. Neither collection enables real sending.
+The catalogue contains **44 fictional examples**, **two inactive real-company
+drafts** and **one verified manual route**. `prisma/seeds/data/brokers.ts` retains
+only reserved example domains. The separate `real-brokers.ts` data module supplies
+primary-source manual-method entries for operator review. None of them enables
+real sending.
 
-## Sourced drafts
+## Sourced entries
 
-Reviewed on **2026-09-30** from the companies' own published pages:
+Reviewed on **2026-09-30** from the companies' own published pages, except the
+LiveRamp California opt-out route, which was reviewed again on **2026-12-04**:
 
-| Draft         | Primary source                                                                                                                                               | Manual requirements and limits                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Epsilon       | [Consumer Privacy Rights](https://legal.epsilon.com/dsr)                                                                                                     | Use its country/request form yourself. Agent requests require additional written authority. The employee address is a different purpose.                                                                                                     |
-| LiveRamp      | [Your Privacy Choices — USA](https://liveramp.com/privacy/my-privacy-choices)                                                                                | Choose the appropriate opt-out or rights portal. Residence and identity verification can be required. A device/cookie opt-out has narrower scope; access before deletion can preserve the ability to inspect a report.                       |
-| PeopleConnect | [Suppression Center Privacy Center](https://suppression.peopleconnect.us/privacy-center), [website privacy policy](https://peopleconnect.us/privacy-policy/) | Public-search suppression differs from deleting website user data. Website deletion can delete associated suppressions. Email verification and identity settings are completed on its own site; no extra identity fields are collected here. |
+| Entry         | Primary source                                                                                                                                               | Status and manual limits                                                                                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Epsilon       | [Consumer Privacy Rights](https://legal.epsilon.com/dsr)                                                                                                     | Inactive draft. Use its country/request form yourself. Agent requests require additional written authority. The employee address is a different purpose.                                                                                                                                                 |
+| LiveRamp      | [Your Privacy Choices — USA](https://liveramp.com/privacy/my-privacy-choices)                                                                                | **Verified manual opt-out for California.** Use the published Opt Out Request yourself. The page asks for first name, last name and email and describes no identity verification for opt-out. The linked TrustArc form's remaining fields were not rendered. A device/cookie opt-out has narrower scope. |
+| PeopleConnect | [Suppression Center Privacy Center](https://suppression.peopleconnect.us/privacy-center), [website privacy policy](https://peopleconnect.us/privacy-policy/) | Inactive draft. Public-search suppression differs from deleting website user data. Website deletion can delete associated suppressions. Email verification and identity settings are completed on its own site; no extra identity fields are collected here.                                             |
 
-These entries start `isActive=false`, `isDemoData=false`, `SOURCE_FOUND`, with
-unverified contact methods, `UNKNOWN`/`LOW` compatibility rows and
+### LiveRamp California opt-out
+
+The official [Your Privacy Choices — USA](https://liveramp.com/privacy/my-privacy-choices)
+page was reviewed on **2026-12-04**. It describes an **Opt Out Request** (called
+"Do Not Sell or Share My Personal Information" and "Limit the Use of My Sensitive
+Personal Information" in California) that is available to everyone in the US,
+regardless of state of residence. The same page says first and last name plus
+email are required for a comprehensive opt-out, and offers a narrower mobile
+identifier or third-party-cookie choice. It describes no identity verification
+and no free-text message field for opt-out. The linked self-service form is
+hosted by TrustArc; its remaining fields could not be rendered without running
+its client-side script, so only the three fields named by LiveRamp are recorded.
+The user completes the form themselves; the instance never submits it. Because
+the form is structured, the submission confirmation asks the user to confirm
+that they completed the broker's form with the approved details, not that they
+sent the approved letter verbatim.
+
+Only the California opt-out is enabled in the seed. The record is
+`REQUEST_METHOD_VERIFIED`, active for manual preparation and has one `US-CA`
+coverage row of type `VOLUNTARY_OPT_OUT` for `OPT_OUT`. Draft generation scopes
+this reviewed route to that coverage: a profile outside California, or a
+California request that is not an opt-out, is rejected before a draft is
+created. Demo entries and legacy `SOURCE_FOUND` drafts keep the older fallback
+that permits preparation with manual review when no coverage row exists. This is
+not a statutory-scope determination for other states. Access, correction and
+deletion remain unverified and are not enabled by this record. LiveRamp's page
+says an opt-out is not a deletion and publishes a 15-day response claim; no
+response behavior was observed, and no removal is promised. The user keeps any
+confirmation and uploads only a redacted receipt if they choose.
+
+The other two entries start `isActive=false`, `isDemoData=false`, `SOURCE_FOUND`,
+with unverified contact methods, `UNKNOWN`/`LOW` compatibility rows and
 `productionSendingEnabled=false`. Listed types describe preparation compatibility,
 not proven statutory coverage or acceptance. No response behavior was observed.
-No login, submission, scraping or contact verification was performed. Operators
-must check the entity, jurisdiction, exact method and minimum fields before
-activation. PeopleConnect's draft supports suppression only, so its website
-account-deletion action cannot silently replace public-search suppression.
+No login, submission, scraping or contact verification was performed for any
+entry, and the TrustArc form was not rendered or submitted. Operators must check
+the entity, jurisdiction, exact method and minimum fields before activation. PeopleConnect's draft supports suppression only, so its
+website account-deletion action cannot silently replace public-search suppression.
 
-`seedRealBrokerDrafts` creates each draft once. Later runs preserve every existing
+`seedRealBrokerDrafts` creates each entry once. Later runs preserve every existing
 entry and its children, including inactive or archived choices. Competing first
 installs serialize on the same broker lock as the demo writer. There are no
-real-company email destinations in these drafts.
+real-company email destinations in these entries. A fresh install creates the
+LiveRamp route active for manual preparation; an existing installation keeps its
+current LiveRamp record, so an operator must review and activate it in
+`/admin/brokers` if they want the same route.
 
 ## Why the demonstration data is invented
 
