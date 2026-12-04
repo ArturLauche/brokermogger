@@ -390,6 +390,16 @@ export async function publishLegalRuleVersion(actor: ActorContext, raw: unknown)
         },
         data: { status: "SUPERSEDED" },
       });
+    else
+      await tx.legalRuleVersion.updateMany({
+        where: {
+          legalRuleId: rule.id,
+          id: { not: version.id },
+          status: "PUBLISHED",
+          effectiveFrom: { gte: version.effectiveFrom },
+        },
+        data: { status: "SUPERSEDED" },
+      });
     await touchRule(tx, actor, rule, { isActive: true });
     return { legalRuleId: rule.id, versionId: version.id };
   });

@@ -55,6 +55,44 @@ export async function listActiveJurisdictions(): Promise<JurisdictionRecord[]> {
   });
 }
 
+export function selectEffectiveLegalRuleVersions<
+  T extends {
+    legalRuleId: string;
+    status: string;
+    version: number;
+    effectiveFrom: Date;
+    effectiveUntil: Date | null;
+  },
+>(versions: readonly T[], now = new Date()): T[] {
+  const maxEffectivePublishedVersion = new Map<string, number>();
+  for (const version of versions) {
+    if (version.effectiveFrom > now || version.status !== "PUBLISHED") continue;
+    const prev = maxEffectivePublishedVersion.get(version.legalRuleId) ?? -1;
+    if (version.version > prev) {
+      maxEffectivePublishedVersion.set(version.legalRuleId, version.version);
+    }
+  }
+  const seen = new Set<string>();
+  return versions.filter((version) => {
+    if (version.effectiveFrom > now) return false;
+    // Older archived or superseded versions from a previous publication cycle
+    // must not shadow a newer currently-effective PUBLISHED version.
+    if (
+      version.status !== "PUBLISHED" &&
+      version.version <= (maxEffectivePublishedVersion.get(version.legalRuleId) ?? -1)
+    ) {
+      return false;
+    }
+    if (seen.has(version.legalRuleId)) return false;
+    seen.add(version.legalRuleId);
+    // An expired/withdrawn replacement must not silently revive its predecessor.
+    return (
+      version.status === "PUBLISHED" &&
+      (!version.effectiveUntil || version.effectiveUntil > now)
+    );
+  });
+}
+
 export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
   // Cache immutable public versions, not a time-dependent eligibility decision.
   // Scheduled changes and expiry apply on this very read, even inside the TTL.
@@ -68,18 +106,7 @@ export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
       orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
     })
   );
-  const now = new Date();
-  const seen = new Set<string>();
-  const latest = versions.filter((version) => {
-    if (version.effectiveFrom > now) return false;
-    if (seen.has(version.legalRuleId)) return false;
-    seen.add(version.legalRuleId);
-    // An expired/withdrawn replacement must not silently revive its predecessor.
-    return (
-      version.status === "PUBLISHED" &&
-      (!version.effectiveUntil || version.effectiveUntil > now)
-    );
-  });
+  const latest = selectEffectiveLegalRuleVersions(versions, new Date());
 
   return latest.map((version) => ({
     legalRuleId: version.legalRuleId,
