@@ -1,5 +1,25 @@
-import type { BrokerCategory, RequestType } from "@prisma/client";
+import type {
+  BrokerCategory,
+  CoverageType,
+  LegalConfidence,
+  RequestType,
+} from "@prisma/client";
 import { US_PRIVACY_PACKS } from "@/lib/jurisdiction/us";
+
+/**
+ * A reviewed manual route. Its contact and coverage claims come from the
+ * broker's own published page; response behavior is still unobserved.
+ */
+export interface VerifiedManualRouteSeed {
+  /** ISO timestamp of the official-source review. */
+  reviewedAt: string;
+  reviewedBy: string;
+  /** Public evidence note for the verified contact method. */
+  verificationNote: string;
+  coverageType: CoverageType;
+  coverageConfidence: LegalConfidence;
+  coverageNotes: string;
+}
 
 /** Small primary-source drafts. No contact, coverage or response behavior is verified. */
 export interface RealBrokerDraftSeed {
@@ -18,6 +38,11 @@ export interface RealBrokerDraftSeed {
   accountRequired: boolean;
   instructions: string;
   additionalSources?: { title: string; url: string }[];
+  /**
+   * Present only when the manual route itself was checked against the official
+   * source. The entry then becomes active for preparation; sending stays off.
+   */
+  verifiedManualRoute?: VerifiedManualRouteSeed;
 }
 
 const US_COVERAGE = [
@@ -60,12 +85,22 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     sourceUrl: "https://liveramp.com/privacy/my-privacy-choices",
     sourceTitle: "LiveRamp, Your Privacy Choices — USA",
     portalUrl: "https://liveramp.com/privacy/my-privacy-choices",
-    portalLabel: "Official privacy choices and portal instructions",
-    supportedRequestTypes: ["ACCESS", "CORRECTION", "DELETION", "OPT_OUT"],
-    coverageCodes: US_COVERAGE,
+    portalLabel: "Official privacy choices — Opt Out Request instructions",
+    supportedRequestTypes: ["OPT_OUT"],
+    coverageCodes: ["US-CA"],
     accountRequired: false,
+    verifiedManualRoute: {
+      reviewedAt: "2026-12-04T00:00:00.000Z",
+      reviewedBy: "Brokermogger maintainers",
+      verificationNote:
+        "Official LiveRamp page reviewed on 2026-12-04. Its Opt Out Request section says the route is available to everyone in the US, requires first and last name plus email, and links to a self-service form. No identity verification is described for opt-out. The user completes the form; this record only prepares the request.",
+      coverageType: "VOLUNTARY_OPT_OUT",
+      coverageConfidence: "LOW",
+      coverageNotes:
+        "Official LiveRamp page reviewed on 2026-12-04. The Opt Out Request is available to everyone in the US and is separate from access, correction and deletion. Only the California opt-out route is enabled here; statutory applicability and other jurisdictions remain unconfirmed.",
+    },
     instructions:
-      "Operator verification required. Choose the matching consumer opt-out or rights-request route on the official page. Deletion/access can require residence and identity verification performed directly with the provider. Access before deletion can preserve the ability to inspect its report. Opt-out restricts future uses and differs from deletion; a device or cookie-only choice has narrower scope. Verify each jurisdiction and agent requirement, and decline unnecessary identity disclosure. No portal automation or observed response claim is supplied.",
+      "Reviewed 2026-12-04. On the official LiveRamp 'Your Privacy Choices — USA' page, choose 'Opt Out Request'. LiveRamp says the route is available to everyone in the US and asks for first name, last name and email. No identity document is described for opt-out. Complete the form yourself and keep any confirmation; the instance never submits it. A cookie or mobile-identifier opt-out has a narrower scope than the name-and-email route. An opt-out stops future sale and sharing; it is not a deletion and does not guarantee removal. Access, correction and deletion are separate routes with different verification and are not enabled by this record.",
   },
   {
     slug: "peopleconnect",

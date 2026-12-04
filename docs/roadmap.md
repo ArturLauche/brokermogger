@@ -12,7 +12,9 @@ versions, adjust fair-use settings and inspect worker and audit health. Coverage
 includes 30 EU/EEA countries and 20 current US state packs, with voluntary requests
 where statutory support is absent. Separately sourced future laws remain inactive
 or unpublished until their recorded commencement and required operator review.
-The three sourced real broker drafts start disabled and unverified.
+Two sourced real broker drafts start disabled and unverified. LiveRamp's California
+opt-out route is verified as a manual method and active for preparation; the user
+submits it directly and sending remains disabled.
 
 See [implementation and verification](implementation-progress.md),
 [legal sources](legal-sources.md), [interface comparisons](interface-verification.md)

@@ -1,0 +1,98 @@
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "./db";
+import { seedJurisdictions } from "../prisma/seeds/jurisdictions";
+import { seedLegalRules } from "../prisma/seeds/legalRules";
+import { seedRealBrokerDrafts } from "../prisma/seeds/realBrokers";
+import { seedRequestTemplates } from "../prisma/seeds/templates";
+import { expect, test } from "./fixtures";
+import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
+
+test.beforeAll(resetBrowserAuthenticationLimit);
+
+test("prepares and records a synthetic LiveRamp California opt-out without sending or promising removal", async ({
+  page,
+}) => {
+  const db = new PrismaClient();
+  let brokerId: string;
+  try {
+    await seedJurisdictions(db);
+    await seedLegalRules(db);
+    await seedRequestTemplates(db);
+    await seedRealBrokerDrafts(db);
+    brokerId = (
+      await db.broker.findUniqueOrThrow({
+        where: { slug: "liveramp" },
+        select: { id: true },
+      })
+    ).id;
+  } finally {
+    await db.$disconnect();
+  }
+
+  const email = `liveramp-${randomUUID()}@example.org`;
+  await signIn(page, email);
+  await page.goto("/onboarding");
+  await fillProfile(page, email, "Alex Sample");
+  await page.getByRole("button", { name: "Finish setup" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+
+  await page.goto(`/requests/new?brokers=${brokerId}`);
+  await page.getByRole("radio", { name: /opt out/i }).check();
+  await page.getByRole("button", { name: "Generate drafts" }).click();
+  await expect(page).toHaveURL(/\/requests\?created=1/);
+  await page.getByRole("link", { name: "LiveRamp", exact: true }).click();
+  await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+
+  await page.getByRole("link", { name: "Review", exact: true }).click();
+  await expect(
+    page.getByText(/opt out of the sale or sharing of personal information/i).first()
+  ).toBeVisible();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Approve for manual submission" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Ready for you to submit" })
+  ).toBeVisible();
+  await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
+  await page.getByRole("link", { name: "Submit manually", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Submit it yourself" })).toBeVisible();
+  await expect(
+    page.getByText(/Approval alone has not submitted anything/i)
+  ).toBeVisible();
+  await expect(
+    page.getByText(/A recorded submission is not confirmation of removal/i)
+  ).toBeVisible();
+  await expect(page.getByText(/guaranteed removal/i)).toHaveCount(0);
+  await expect(
+    page.locator('input[name="dateOfBirth"], input[name="governmentId"]')
+  ).toHaveCount(0);
+
+  await page
+    .getByLabel(
+      "I submitted this exact approved message myself, and these dates are accurate."
+    )
+    .check();
+  await page.getByRole("button", { name: "Record submission", exact: true }).click();
+  await expect(page).toHaveURL(/saved=submission/);
+
+  const verify = new PrismaClient();
+  try {
+    const request = await verify.removalRequest.findUniqueOrThrow({
+      where: { id },
+      include: {
+        manualSubmissions: true,
+        legalRuleVersion: { include: { legalRule: true } },
+        broker: { select: { slug: true } },
+      },
+    });
+    expect(request.status).toBe("WAITING_FOR_BROKER");
+    expect(request.manualSubmissions).toHaveLength(1);
+    expect(request.broker.slug).toBe("liveramp");
+    expect(request.legalRuleVersion!.legalRule.key).toBe("ccpa-opt-out-sale-sharing");
+    expect(await verify.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
+  } finally {
+    await verify.$disconnect();
+  }
+});
