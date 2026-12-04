@@ -21,7 +21,8 @@ import {
 import { legalSourceFromVersion, prepareLegalSource } from "@/lib/jurisdiction/authoring";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import { seedLegalRules } from "@/prisma/seeds/legalRules";
-import { generateRequests } from "@/lib/requests/lifecycle";
+import { approveRequest, generateRequests } from "@/lib/requests/lifecycle";
+import { assertCurrentLegalBasisInTx } from "@/lib/db/repositories/requestLegalEligibility";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
@@ -60,7 +61,8 @@ async function scope(legalRuleId: string, versionId?: string) {
 }
 async function publish(
   actor: ReturnType<typeof testActor>,
-  result: { legalRuleId: string; versionId: string }
+  result: { legalRuleId: string; versionId: string },
+  replaceSameDate = false
 ) {
   const row = await testPrisma.legalRuleVersion.findUniqueOrThrow({
     where: { id: result.versionId },
@@ -69,8 +71,37 @@ async function publish(
     ...(await scope(result.legalRuleId, result.versionId)),
     checksum: prepareLegalSource(legalSourceFromVersion(row)).checksum,
     reviewed: "yes",
+    replaceSameDate: replaceSameDate ? "yes" : "",
   });
 }
+async function draftFor(
+  f: Awaited<ReturnType<typeof fixture>>,
+  source: { legalRuleId: string; versionId: string },
+  effectiveFrom: string
+) {
+  const draft = await startLegalDraft(
+    f.actor,
+    await scope(source.legalRuleId, source.versionId)
+  );
+  await saveLegalDraft(f.actor, {
+    ...f.command,
+    ...(await scope(draft.legalRuleId, draft.versionId)),
+    effectiveFrom,
+  });
+  return draft;
+}
+
+function checkLockedBasis(jurisdictionId: string, legalRuleVersionId: string) {
+  return testPrisma.$transaction((tx) =>
+    assertCurrentLegalBasisInTx(tx, {
+      jurisdictionId,
+      legalRuleVersionId,
+      requestType: "DELETION",
+      channel: "EMAIL",
+    })
+  );
+}
+
 describe("operator legal rule authoring", () => {
   it("does not reactivate a withdrawn current version when publishing a future successor", async () => {
     const f = await fixture();
@@ -231,7 +262,7 @@ describe("operator legal rule authoring", () => {
       ...source,
       ...(await scope(next.legalRuleId, next.versionId)),
     });
-    await publish(f.actor, next);
+    await publish(f.actor, next, true);
     await seedLegalRules(testPrisma);
     invalidateCatalogCache();
     expect(
@@ -262,54 +293,236 @@ describe("operator legal rule authoring", () => {
       })
     ).rejects.toThrow();
   });
-  it("keeps current law active before a future effective date and does not revive it after the replacement expires", async () => {
+  it.each([
+    ["April", "July"],
+    ["July", "April"],
+  ] as const)(
+    "keeps both schedules when drafts are created for %s then %s and July is published first",
+    async (first, second) => {
+      const f = await fixture();
+      const current = await createLegalRule(f.actor, f.command);
+      await publish(f.actor, current);
+      const year = new Date().getUTCFullYear() + 1;
+      const dates = {
+        April: year + "-04-01T00:00:00.000Z",
+        July: year + "-07-01T00:00:00.000Z",
+      };
+      const firstDraft = await draftFor(f, current, dates[first]);
+      const secondDraft = await draftFor(f, current, dates[second]);
+      const [april, july] =
+        first === "April" ? [firstDraft, secondDraft] : [secondDraft, firstDraft];
+      await publish(f.actor, july);
+      await publish(f.actor, april);
+      expect(
+        await testPrisma.legalRuleVersion.count({
+          where: { legalRuleId: current.legalRuleId, status: "PUBLISHED" },
+        })
+      ).toBe(3);
+      expect((await listPublishedLegalRules())[0]?.legalRuleVersionId).toBe(
+        current.versionId
+      );
+      await expect(
+        checkLockedBasis(f.command.jurisdictionId, current.versionId)
+      ).resolves.toMatchObject({ legalBasisText: f.command.legalBasisText });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(dates.April));
+        expect((await listPublishedLegalRules())[0]?.legalRuleVersionId).toBe(
+          april.versionId
+        );
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, april.versionId)
+        ).resolves.toMatchObject({ legalBasisText: f.command.legalBasisText });
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, july.versionId)
+        ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
+        vi.setSystemTime(new Date(dates.July));
+        expect((await listPublishedLegalRules())[0]?.legalRuleVersionId).toBe(
+          july.versionId
+        );
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, july.versionId)
+        ).resolves.toMatchObject({ legalBasisText: f.command.legalBasisText });
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, april.versionId)
+        ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
+      } finally {
+        vi.useRealTimers();
+        invalidateCatalogCache();
+      }
+    }
+  );
+  it("requires explicit same-time replacement and rejects a lower-numbered draft", async () => {
     const f = await fixture();
     const current = await createLegalRule(f.actor, f.command);
     await publish(f.actor, current);
-    const next = await startLegalDraft(
-      f.actor,
-      await scope(current.legalRuleId, current.versionId)
-    );
-    const nextYear = new Date().getUTCFullYear() + 1;
-    const from = nextYear + "-01-01T00:00:00.000Z";
-    const until = nextYear + "-01-03T00:00:00.000Z";
-    await saveLegalDraft(f.actor, {
-      ...f.command,
-      ...(await scope(next.legalRuleId, next.versionId)),
-      effectiveFrom: from,
-      effectiveUntil: until,
+    const from = new Date().getUTCFullYear() + 1 + "-07-01T00:00:00.000Z";
+    const staleDraft = await draftFor(f, current, from);
+    const scheduled = await draftFor(f, current, from);
+    await publish(f.actor, scheduled);
+    await expect(publish(f.actor, staleDraft, true)).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      message: expect.stringContaining("higher-numbered version"),
     });
-    await publish(f.actor, next);
-    expect((await listPublishedLegalRules())[0]!.legalRuleVersionId).toBe(
-      current.versionId
-    );
+    const replacement = await draftFor(f, scheduled, from);
+    await expect(publish(f.actor, replacement)).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      details: { fieldErrors: { replaceSameDate: expect.any(String) } },
+    });
+    await publish(f.actor, replacement, true);
     expect(
-      (
-        await testPrisma.legalRuleVersion.findUniqueOrThrow({
-          where: { id: current.versionId },
-        })
-      ).status
-    ).toBe("PUBLISHED");
-    expect(
-      (await listLegalRuleAdministration(f.actor, { status: "scheduled" })).total
-    ).toBe(1);
+      await testPrisma.legalRuleVersion.findMany({
+        where: { legalRuleId: current.legalRuleId },
+        orderBy: { version: "asc" },
+        select: { status: true },
+      })
+    ).toEqual([
+      { status: "PUBLISHED" },
+      { status: "DRAFT" },
+      { status: "SUPERSEDED" },
+      { status: "PUBLISHED" },
+    ]);
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(new Date(nextYear + "-01-02T00:00:00.000Z"));
-      invalidateCatalogCache();
-      expect((await listPublishedLegalRules())[0]!.legalRuleVersionId).toBe(
-        next.versionId
+      vi.setSystemTime(new Date(from));
+      expect((await listPublishedLegalRules())[0]?.legalRuleVersionId).toBe(
+        replacement.versionId
       );
-      vi.setSystemTime(new Date(nextYear + "-01-04T00:00:00.000Z"));
-      invalidateCatalogCache();
-      expect(await listPublishedLegalRules()).toHaveLength(0);
     } finally {
       vi.useRealTimers();
       invalidateCatalogCache();
     }
-    await deactivateLegalRule(f.actor, await scope(current.legalRuleId));
-    expect(await listPublishedLegalRules()).toHaveLength(0);
   });
+  it.each(["SUPERSEDED", "ARCHIVED"] as const)(
+    "uses the earlier correction throughout request checks after a schedule retired early as %s",
+    async (status) => {
+      const workflow = await workflowFixture();
+      const f = await fixture();
+      await testPrisma.legalRule.updateMany({
+        where: { jurisdictionId: f.command.jurisdictionId },
+        data: { isActive: false },
+      });
+      const current = await createLegalRule(f.actor, f.command);
+      await publish(f.actor, current);
+      const year = new Date().getUTCFullYear() + 1;
+      const canceled = await draftFor(f, current, year + "-07-01T00:00:00.000Z");
+      await publish(f.actor, canceled);
+      const april = await draftFor(f, current, year + "-04-01T00:00:00.000Z");
+      await publish(f.actor, april);
+      // Reproduce legacy history: July was retired before it could take effect.
+      await testPrisma.legalRuleVersion.update({
+        where: { id: canceled.versionId },
+        data: { status, updatedAt: new Date() },
+      });
+      const correction = await draftFor(f, april, year + "-05-01T00:00:00.000Z");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(year + "-08-01T00:00:00.000Z"));
+        const selectedVersion = async () =>
+          (await listPublishedLegalRules()).find(
+            (row) => row.legalRuleId === current.legalRuleId
+          )?.legalRuleVersionId;
+        expect(await selectedVersion()).toBe(april.versionId);
+        const {
+          requestIds: [requestId],
+        } = await generateRequests(workflow.actor, workflow.input);
+        const request = await getOwnedRequest(workflow.actor, requestId!);
+        expect(request.legalRuleVersionId).toBe(april.versionId);
+        expect(request.snapshots[0]!.legalRuleVersionId).toBe(april.versionId);
+        await expect(
+          approveRequest(workflow.actor, {
+            requestId: request.id,
+            envelopeHash: request.snapshots[0]!.envelopeHash!,
+            confirmationAccepted: true,
+          })
+        ).resolves.toMatchObject({ alreadyApproved: false });
+        // Check the basis used at dispatch without invoking the mail provider.
+        await expect(
+          testPrisma.$transaction((tx) => assertCurrentLegalBasisInTx(tx, request))
+        ).resolves.toMatchObject({ legalBasisText: f.command.legalBasisText });
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, canceled.versionId)
+        ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
+        await publish(f.actor, correction);
+        expect(await selectedVersion()).toBe(correction.versionId);
+      } finally {
+        vi.useRealTimers();
+        invalidateCatalogCache();
+      }
+    }
+  );
+  it.each(["expires", "is withdrawn"] as const)(
+    "keeps current law active before the replacement starts and does not revive it after the replacement %s",
+    async (ending) => {
+      const f = await fixture();
+      const current = await createLegalRule(f.actor, f.command);
+      await publish(f.actor, current);
+      const next = await startLegalDraft(
+        f.actor,
+        await scope(current.legalRuleId, current.versionId)
+      );
+      const nextYear = new Date().getUTCFullYear() + 1;
+      const from = nextYear + "-01-01T00:00:00.000Z";
+      const until = new Date(nextYear + "-01-03T00:00:00.000Z");
+      await saveLegalDraft(f.actor, {
+        ...f.command,
+        ...(await scope(next.legalRuleId, next.versionId)),
+        effectiveFrom: from,
+        effectiveUntil: ending === "expires" ? until.toISOString() : "",
+      });
+      await publish(f.actor, next);
+      expect((await listPublishedLegalRules())[0]!.legalRuleVersionId).toBe(
+        current.versionId
+      );
+      expect(
+        (
+          await testPrisma.legalRuleVersion.findUniqueOrThrow({
+            where: { id: current.versionId },
+          })
+        ).status
+      ).toBe("PUBLISHED");
+      expect(
+        (await listLegalRuleAdministration(f.actor, { status: "scheduled" })).total
+      ).toBe(1);
+      const backdated = await draftFor(f, current, nextYear - 1 + "-12-31T00:00:00.000Z");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(nextYear + "-01-02T00:00:00.000Z"));
+        invalidateCatalogCache();
+        expect((await listPublishedLegalRules())[0]!.legalRuleVersionId).toBe(
+          next.versionId
+        );
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, next.versionId)
+        ).resolves.toMatchObject({ legalBasisText: f.command.legalBasisText });
+        if (ending === "expires") {
+          vi.setSystemTime(until);
+        } else {
+          await testPrisma.legalRuleVersion.update({
+            where: { id: next.versionId },
+            data: { status: "ARCHIVED", updatedAt: new Date() },
+          });
+        }
+        invalidateCatalogCache();
+        expect(await listPublishedLegalRules()).toHaveLength(0);
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, current.versionId)
+        ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
+        await expect(
+          checkLockedBasis(f.command.jurisdictionId, next.versionId)
+        ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
+        await expect(publish(f.actor, backdated)).rejects.toMatchObject({
+          code: "VALIDATION_FAILED",
+          message: "This version would precede the current publication.",
+        });
+      } finally {
+        vi.useRealTimers();
+        invalidateCatalogCache();
+      }
+      await deactivateLegalRule(f.actor, await scope(current.legalRuleId));
+      expect(await listPublishedLegalRules()).toHaveLength(0);
+    }
+  );
   it("rolls back parent creation and publication when a version write fails", async () => {
     const f = await fixture();
     const first = await createLegalRule(f.actor, f.command);
@@ -332,7 +545,9 @@ describe("operator legal rule authoring", () => {
       await expect(
         createLegalRule(f.actor, { ...f.command, key: "operator.failed" })
       ).rejects.toThrow();
-      await expect(publish(f.actor, next)).rejects.toThrow();
+      await expect(publish(f.actor, next, true)).rejects.toThrow(
+        "Injected legal version failure"
+      );
       expect(await testPrisma.legalRule.count()).toBe(1);
       expect((await listPublishedLegalRules())[0]!.legalRuleVersionId).toBe(
         first.versionId
@@ -415,7 +630,7 @@ describe("operator legal rule authoring", () => {
       ...f.command,
       ...(await scope(next.legalRuleId, next.versionId)),
     });
-    await publish(f.actor, next);
+    await publish(f.actor, next, true);
     expect(
       (
         await testPrisma.legalRuleVersion.findUniqueOrThrow({

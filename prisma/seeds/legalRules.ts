@@ -1,10 +1,27 @@
 /** Seed updates append versions; published and operator-maintained history stays intact. */
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { LEGAL_RULES, RETIRED_DEFAULT_LEGAL_RULES } from "./data/legal-rules";
 import { loadJurisdictionIds, requireJurisdictionId } from "./jurisdictions";
 import { emptyResult, type SeedStepResult } from "./types";
 import { hasSameSeedContent } from "./versioning";
+
+function archiveSeedPublications(
+  tx: Prisma.TransactionClient,
+  legalRuleId: string,
+  before?: Date
+) {
+  // Keep the first retirement time when archiving a superseded schedule.
+  return tx.$executeRaw`
+    UPDATE "LegalRuleVersion"
+    SET status = 'ARCHIVED',
+        "updatedAt" = CASE WHEN status = 'PUBLISHED' THEN ${new Date()} ELSE "updatedAt" END
+    WHERE "legalRuleId" = ${legalRuleId}
+      AND "createdById" IS NULL
+      AND status IN ('PUBLISHED', 'SUPERSEDED')
+      ${before ? Prisma.sql`AND "effectiveFrom" < ${before}` : Prisma.empty}
+  `;
+}
 
 export async function seedLegalRules(prisma: PrismaClient): Promise<SeedStepResult> {
   const result = emptyResult("Legal rules");
@@ -37,15 +54,8 @@ export async function seedLegalRules(prisma: PrismaClient): Promise<SeedStepResu
       )
         return { retired: 0, skipped: true };
       await tx.legalRule.update({ where: { id: stored.id }, data: { isActive: false } });
-      const archived = await tx.legalRuleVersion.updateMany({
-        where: {
-          legalRuleId: stored.id,
-          createdById: null,
-          status: { in: ["PUBLISHED", "SUPERSEDED"] },
-        },
-        data: { status: "ARCHIVED" },
-      });
-      return { retired: archived.count, skipped: false };
+      const archived = await archiveSeedPublications(tx, stored.id);
+      return { retired: archived, skipped: false };
     });
     retiredVersions += resultForRule.retired;
     if (resultForRule.skipped) result.skipped += 1;
@@ -82,16 +92,11 @@ export async function seedLegalRules(prisma: PrismaClient): Promise<SeedStepResu
           where: { legalRuleId: stored.id, createdById: { not: null } },
         });
         if (!stored.createdById && !stored.updatedById && !operatorVersions) {
-          const retired = await tx.legalRuleVersion.updateMany({
-            where: {
-              legalRuleId: stored.id,
-              createdById: null,
-              status: { in: ["PUBLISHED", "SUPERSEDED"] },
-              effectiveFrom: { lt: new Date(rule.retirePublishedBefore) },
-            },
-            data: { status: "ARCHIVED" },
-          });
-          retiredVersions += retired.count;
+          retiredVersions += await archiveSeedPublications(
+            tx,
+            stored.id,
+            new Date(rule.retirePublishedBefore)
+          );
         }
       }
       for (const version of rule.versions) {
