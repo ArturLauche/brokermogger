@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectEffectiveLegalRuleVersions } from "@/lib/db/repositories/catalog";
+import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
 
 function publication(
   version: number,

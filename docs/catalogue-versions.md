@@ -26,9 +26,10 @@ save a higher-numbered draft with the same effective time and confirm the
 replacement on the publication form. Publishing on an inactive rule reactivates
 the rule and archives its existing publications.
 
-The catalogue and the publication date guard skip versions retired before their
-effective time. An expired replacement or a version withdrawn after taking effect
-continues to mark the latest effective time until a correction supersedes it.
+The catalogue, publication date guard and request eligibility checks skip versions
+retired before their effective time. An expired replacement or a version withdrawn
+after taking effect continues to mark the latest effective time until a correction
+supersedes it. Archiving a superseded version preserves its original retirement time.
 Cached catalogue reads refresh within 60 seconds, and operator writes invalidate
 the local cache immediately. Historical requests keep their original references.
 

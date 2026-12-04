@@ -14,3 +14,26 @@ export function appliesToLegalRuleSchedule(
       version.updatedAt >= version.effectiveFrom)
   );
 }
+
+/** Select from rows ordered by effective time and version number, newest first per rule. */
+export function selectEffectiveLegalRuleVersions<
+  T extends {
+    legalRuleId: string;
+    status: string;
+    effectiveFrom: Date;
+    effectiveUntil: Date | null;
+    updatedAt: Date;
+  },
+>(versions: readonly T[], now = new Date()): T[] {
+  const seen = new Set<string>();
+  return versions.filter((version) => {
+    if (seen.has(version.legalRuleId) || !appliesToLegalRuleSchedule(version, now))
+      return false;
+    seen.add(version.legalRuleId);
+    // An expired/withdrawn replacement must not silently revive its predecessor.
+    return (
+      version.status === "PUBLISHED" &&
+      (!version.effectiveUntil || version.effectiveUntil > now)
+    );
+  });
+}

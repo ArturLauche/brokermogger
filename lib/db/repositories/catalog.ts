@@ -10,7 +10,7 @@ import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
-import { appliesToLegalRuleSchedule } from "@/lib/catalogue/legalRuleSchedule";
+import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
 import { prisma } from "@/lib/db/client";
 import type { JurisdictionRecord, LegalRuleSnapshot } from "@/lib/jurisdiction/types";
 import { brokerCategorySchema } from "@/lib/validation/enums";
@@ -53,28 +53,6 @@ export async function listActiveJurisdictions(): Promise<JurisdictionRecord[]> {
       region: row.region,
       isActive: row.isActive,
     }));
-  });
-}
-
-export function selectEffectiveLegalRuleVersions<
-  T extends {
-    legalRuleId: string;
-    status: string;
-    effectiveFrom: Date;
-    effectiveUntil: Date | null;
-    updatedAt: Date;
-  },
->(versions: readonly T[], now = new Date()): T[] {
-  const seen = new Set<string>();
-  return versions.filter((version) => {
-    if (seen.has(version.legalRuleId) || !appliesToLegalRuleSchedule(version, now))
-      return false;
-    seen.add(version.legalRuleId);
-    // An expired/withdrawn replacement must not silently revive its predecessor.
-    return (
-      version.status === "PUBLISHED" &&
-      (!version.effectiveUntil || version.effectiveUntil > now)
-    );
   });
 }
 
