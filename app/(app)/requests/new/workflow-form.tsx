@@ -19,6 +19,7 @@ type BrokerChoice = {
   label: string;
   active: boolean;
   supportedTypes: RequestType[];
+  coverageConfirmed: boolean;
   coverageScoped: boolean;
   readinessLabel?: string;
 };
@@ -212,7 +213,8 @@ export function WorkflowForm({
             const compatible =
               broker.active &&
               (broker.coverageScoped
-                ? broker.supportedTypes.some((type) => type === requestType)
+                ? broker.coverageConfirmed &&
+                  broker.supportedTypes.some((type) => type === requestType)
                 : !broker.supportedTypes.length ||
                   broker.supportedTypes.some((type) => type === requestType));
             return (
@@ -264,9 +266,11 @@ export function WorkflowForm({
                       id={`broker-${broker.id}-compatibility`}
                       className="block text-muted-foreground"
                     >
-                      {broker.active
-                        ? "This request type is not listed for your jurisdiction."
-                        : "This broker is inactive."}
+                      {!broker.active
+                        ? "This broker is inactive."
+                        : broker.coverageScoped && !broker.coverageConfirmed
+                          ? "This broker’s reviewed coverage is not confirmed for your jurisdiction."
+                          : "This request type is not listed for your jurisdiction."}
                     </span>
                   ) : null}
                 </span>
