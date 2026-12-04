@@ -58,9 +58,9 @@ export async function seedRealBrokerDrafts(
             typicalResponseDays: null,
             autoResponder: false,
             commonRejectionReasons: [],
-            notes: verified
-              ? "No response behavior was observed. LiveRamp publishes a 15-day opt-out response claim; this record does not treat that claim as observed."
-              : "No response behavior was observed. Published instructions are a source draft, not proof of acceptance or completion.",
+            notes:
+              verified?.responseBehaviorNotes ??
+              "No response behavior was observed. Published instructions are a source draft, not proof of acceptance or completion.",
           },
           contactMethods: {
             create: {
@@ -113,7 +113,7 @@ export async function seedRealBrokerDrafts(
     result[created ? "created" : "skipped"] += 1;
   }
   result.notes.push(
-    "LiveRamp's reviewed California opt-out route is active for manual preparation; the other sourced entries remain inactive drafts. Sending stays disabled, and existing entries and operator decisions are never overwritten."
+    "Reviewed routes are active for manual preparation; the other sourced entries remain inactive drafts. Sending stays disabled, and existing entries and operator decisions are never overwritten."
   );
   return result;
 }

@@ -14,6 +14,7 @@ import {
   listPublishedTemplateTypes,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
+import { requiresReviewedCoverage } from "@/lib/brokers/coverage";
 import { resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
@@ -204,6 +205,7 @@ export default async function NewRequestPage({
             broker.jurisdictionCoverage.find(
               (row) => row.isActive && row.jurisdictionId === resolved.jurisdiction.id
             )?.supportedRequestTypes ?? [],
+          coverageScoped: requiresReviewedCoverage(broker),
         }))}
       />
     </div>

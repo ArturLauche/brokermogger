@@ -19,6 +19,7 @@ type BrokerChoice = {
   label: string;
   active: boolean;
   supportedTypes: RequestType[];
+  coverageScoped: boolean;
   readinessLabel?: string;
 };
 
@@ -210,8 +211,10 @@ export function WorkflowForm({
           {visibleBrokers.map((broker) => {
             const compatible =
               broker.active &&
-              (!broker.supportedTypes.length ||
-                broker.supportedTypes.some((type) => type === requestType));
+              (broker.coverageScoped
+                ? broker.supportedTypes.some((type) => type === requestType)
+                : !broker.supportedTypes.length ||
+                  broker.supportedTypes.some((type) => type === requestType));
             return (
               <label
                 key={broker.id}

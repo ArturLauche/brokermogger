@@ -64,6 +64,17 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
   await expect(
     page.getByText(/A recorded submission is not confirmation of removal/i)
   ).toBeVisible();
+  await expect(
+    page.getByText(/may not accept the full approved message verbatim/i)
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /liveramp\.com\/privacy\/my-privacy-choices/i })
+  ).toHaveAttribute("href", "https://liveramp.com/privacy/my-privacy-choices");
+  await expect(
+    page.getByText(
+      "I submitted this exact approved message myself, and these dates are accurate."
+    )
+  ).toHaveCount(0);
   await expect(page.getByText(/guaranteed removal/i)).toHaveCount(0);
   await expect(
     page.locator('input[name="dateOfBirth"], input[name="governmentId"]')
@@ -71,7 +82,7 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
 
   await page
     .getByLabel(
-      "I submitted this exact approved message myself, and these dates are accurate."
+      "I completed the broker’s form using the approved details myself, and these dates are accurate."
     )
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();

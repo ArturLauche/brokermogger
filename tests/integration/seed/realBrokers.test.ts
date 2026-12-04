@@ -47,6 +47,9 @@ describe("sourced broker entries", () => {
     expect(liveRamp.jurisdictionCoverage[0]!.notes).toMatch(
       /available to everyone in the US/
     );
+    expect((liveRamp.knownResponseBehavior as { notes?: string }).notes).toMatch(
+      /15-day opt-out response claim/
+    );
     expect(liveRamp.seedSources).toHaveLength(1);
     expect(liveRamp.seedSources[0]).toMatchObject({
       sourceType: "OFFICIAL_PRIVACY_PAGE",

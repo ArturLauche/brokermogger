@@ -19,6 +19,8 @@ export interface VerifiedManualRouteSeed {
   coverageType: CoverageType;
   coverageConfidence: LegalConfidence;
   coverageNotes: string;
+  /** Public wording for knownResponseBehavior; never an observed claim. */
+  responseBehaviorNotes: string;
 }
 
 /** Small primary-source drafts. No contact, coverage or response behavior is verified. */
@@ -93,14 +95,16 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedAt: "2026-12-04T00:00:00.000Z",
       reviewedBy: "Brokermogger maintainers",
       verificationNote:
-        "Official LiveRamp page reviewed on 2026-12-04. Its Opt Out Request section says the route is available to everyone in the US, requires first and last name plus email, and links to a self-service form. No identity verification is described for opt-out. The user completes the form; this record only prepares the request.",
+        "Official LiveRamp page reviewed on 2026-12-04. Its Opt Out Request section says the route is available to everyone in the US, requires first and last name plus email, and links to a TrustArc-hosted self-service form. The page describes no identity verification and no free-text message field for opt-out; the linked form's remaining fields could not be rendered without its client-side script. The user completes the form; this record only prepares the request.",
       coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Official LiveRamp page reviewed on 2026-12-04. The Opt Out Request is available to everyone in the US and is separate from access, correction and deletion. Only the California opt-out route is enabled here; statutory applicability and other jurisdictions remain unconfirmed.",
+      responseBehaviorNotes:
+        "No response behavior was observed. LiveRamp publishes a 15-day opt-out response claim; this record does not treat that claim as observed.",
     },
     instructions:
-      "Reviewed 2026-12-04. On the official LiveRamp 'Your Privacy Choices — USA' page, choose 'Opt Out Request'. LiveRamp says the route is available to everyone in the US and asks for first name, last name and email. No identity document is described for opt-out. Complete the form yourself and keep any confirmation; the instance never submits it. A cookie or mobile-identifier opt-out has a narrower scope than the name-and-email route. An opt-out stops future sale and sharing; it is not a deletion and does not guarantee removal. Access, correction and deletion are separate routes with different verification and are not enabled by this record.",
+      "Reviewed 2026-12-04. On the official LiveRamp 'Your Privacy Choices — USA' page, choose 'Opt Out Request'. LiveRamp says the route is available to everyone in the US and asks for first name, last name and email. The page describes no free-text message field, and the linked TrustArc form's remaining fields were not rendered. No identity document is described for opt-out. Complete the form yourself and keep any confirmation; the instance never submits it. A cookie or mobile-identifier opt-out has a narrower scope than the name-and-email route. An opt-out stops future sale and sharing; it is not a deletion and does not guarantee removal. Access, correction and deletion are separate routes with different verification and are not enabled by this record.",
   },
   {
     slug: "peopleconnect",

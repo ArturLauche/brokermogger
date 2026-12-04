@@ -115,6 +115,8 @@ export async function createPreparedDrafts(
             id: true,
             isActive: true,
             deletedAt: true,
+            isDemoData: true,
+            verificationStatus: true,
             jurisdictionCoverage: true,
             contactMethods: {
               select: {

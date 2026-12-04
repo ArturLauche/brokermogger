@@ -88,13 +88,13 @@ export function ManualSubmissionForm({
   today,
   approvedOn,
   timeZone,
-  instructionsOnly = false,
+  confirmationLabel = "I submitted this exact approved message myself, and these dates are accurate.",
 }: {
   initial: SubmissionFields;
   today: string;
   approvedOn: string;
   timeZone: string;
-  instructionsOnly?: boolean;
+  confirmationLabel?: string;
 }) {
   const [state, action, pending] = useActionState(
     submitManuallyAction,
@@ -106,7 +106,7 @@ export function ManualSubmissionForm({
       <input type="hidden" name="snapshotId" value={initial.snapshotId} />
       <FormFeedback state={state} />
       <p className="text-sm text-muted-foreground">
-        Record these dates after you submit the approved message yourself. Dates use{" "}
+        Record these dates after you complete the approved submission yourself. Dates use{" "}
         {timeZone}. A recorded submission is not confirmation of removal.
       </p>
       <div className="grid gap-5 sm:grid-cols-2">
@@ -171,11 +171,7 @@ export function ManualSubmissionForm({
           name="confirmationAccepted"
           required
         />
-        <span>
-          {instructionsOnly
-            ? "I followed these approved instructions and personally submitted the platform request for this broker. These dates are accurate."
-            : "I submitted this exact approved message myself, and these dates are accurate."}
-        </span>
+        <span>{confirmationLabel}</span>
       </label>
       <Button className="self-start" disabled={pending}>
         {pending ? "Recording…" : "Record submission"}

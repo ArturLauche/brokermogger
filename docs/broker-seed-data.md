@@ -11,11 +11,11 @@ real sending.
 Reviewed on **2026-09-30** from the companies' own published pages, except the
 LiveRamp California opt-out route, which was reviewed again on **2026-12-04**:
 
-| Entry         | Primary source                                                                                                                                               | Status and manual limits                                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Epsilon       | [Consumer Privacy Rights](https://legal.epsilon.com/dsr)                                                                                                     | Inactive draft. Use its country/request form yourself. Agent requests require additional written authority. The employee address is a different purpose.                                                                                                     |
-| LiveRamp      | [Your Privacy Choices — USA](https://liveramp.com/privacy/my-privacy-choices)                                                                                | **Verified manual opt-out for California.** Use the published Opt Out Request yourself. The page asks for first name, last name and email and describes no identity verification for opt-out. A device/cookie opt-out has narrower scope.                    |
-| PeopleConnect | [Suppression Center Privacy Center](https://suppression.peopleconnect.us/privacy-center), [website privacy policy](https://peopleconnect.us/privacy-policy/) | Inactive draft. Public-search suppression differs from deleting website user data. Website deletion can delete associated suppressions. Email verification and identity settings are completed on its own site; no extra identity fields are collected here. |
+| Entry         | Primary source                                                                                                                                               | Status and manual limits                                                                                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Epsilon       | [Consumer Privacy Rights](https://legal.epsilon.com/dsr)                                                                                                     | Inactive draft. Use its country/request form yourself. Agent requests require additional written authority. The employee address is a different purpose.                                                                                                                                                 |
+| LiveRamp      | [Your Privacy Choices — USA](https://liveramp.com/privacy/my-privacy-choices)                                                                                | **Verified manual opt-out for California.** Use the published Opt Out Request yourself. The page asks for first name, last name and email and describes no identity verification for opt-out. The linked TrustArc form's remaining fields were not rendered. A device/cookie opt-out has narrower scope. |
+| PeopleConnect | [Suppression Center Privacy Center](https://suppression.peopleconnect.us/privacy-center), [website privacy policy](https://peopleconnect.us/privacy-policy/) | Inactive draft. Public-search suppression differs from deleting website user data. Website deletion can delete associated suppressions. Email verification and identity settings are completed on its own site; no extra identity fields are collected here.                                             |
 
 ### LiveRamp California opt-out
 
@@ -26,16 +26,25 @@ Personal Information" in California) that is available to everyone in the US,
 regardless of state of residence. The same page says first and last name plus
 email are required for a comprehensive opt-out, and offers a narrower mobile
 identifier or third-party-cookie choice. It describes no identity verification
-for opt-out. The user completes the form themselves; the instance never submits
-it.
+and no free-text message field for opt-out. The linked self-service form is
+hosted by TrustArc; its remaining fields could not be rendered without running
+its client-side script, so only the three fields named by LiveRamp are recorded.
+The user completes the form themselves; the instance never submits it. Because
+the form is structured, the submission confirmation asks the user to confirm
+that they completed the broker's form with the approved details, not that they
+sent the approved letter verbatim.
 
 Only the California opt-out is enabled in the seed. The record is
 `REQUEST_METHOD_VERIFIED`, active for manual preparation and has one `US-CA`
-coverage row of type `VOLUNTARY_OPT_OUT` for `OPT_OUT`. This is not a
-statutory-scope determination for other states. Access, correction and deletion
-remain unverified and are not enabled by this record. LiveRamp's page says an
-opt-out is not a deletion and publishes a 15-day response claim; no response
-behavior was observed, and no removal is promised. The user keeps any
+coverage row of type `VOLUNTARY_OPT_OUT` for `OPT_OUT`. Draft generation scopes
+this reviewed route to that coverage: a profile outside California, or a
+California request that is not an opt-out, is rejected before a draft is
+created. Demo entries and legacy `SOURCE_FOUND` drafts keep the older fallback
+that permits preparation with manual review when no coverage row exists. This is
+not a statutory-scope determination for other states. Access, correction and
+deletion remain unverified and are not enabled by this record. LiveRamp's page
+says an opt-out is not a deletion and publishes a 15-day response claim; no
+response behavior was observed, and no removal is promised. The user keeps any
 confirmation and uploads only a redacted receipt if they choose.
 
 The other two entries start `isActive=false`, `isDemoData=false`, `SOURCE_FOUND`,
@@ -43,8 +52,8 @@ with unverified contact methods, `UNKNOWN`/`LOW` compatibility rows and
 `productionSendingEnabled=false`. Listed types describe preparation compatibility,
 not proven statutory coverage or acceptance. No response behavior was observed.
 No login, submission, scraping or contact verification was performed for any
-entry. Operators must check the entity, jurisdiction, exact method and minimum
-fields before activation. PeopleConnect's draft supports suppression only, so its
+entry, and the TrustArc form was not rendered or submitted. Operators must check
+the entity, jurisdiction, exact method and minimum fields before activation. PeopleConnect's draft supports suppression only, so its
 website account-deletion action cannot silently replace public-search suppression.
 
 `seedRealBrokerDrafts` creates each entry once. Later runs preserve every existing

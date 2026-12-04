@@ -25,7 +25,7 @@ import { testPrisma } from "../../helpers/db";
 
 afterEach(() => clearMemoryStorage());
 
-async function fixture() {
+async function fixture(region = "CA") {
   await seedJurisdictions(testPrisma);
   await seedLegalRules(testPrisma);
   await seedRequestTemplates(testPrisma);
@@ -42,7 +42,7 @@ async function fixture() {
       displayName: "My profile",
       legalName: "Alex Sample",
       countryCode: "US",
-      region: "CA",
+      region,
       residencyConfirmed: true,
       contactEmail: "alex@example.org",
     },
@@ -195,5 +195,35 @@ describe("LiveRamp California opt-out manual route", () => {
       where: { id: request.legalRuleVersionId! },
     });
     expect(legalVersion.riskNotes).toMatch(/not a deletion/i);
+  });
+
+  it("rejects the reviewed route for a non-California profile", async () => {
+    const f = await fixture("NY");
+    await expect(
+      generateRequests(f.actor, {
+        profileId: f.profile.id,
+        brokerIds: [f.broker.id],
+        requestType: "OPT_OUT",
+        identifierIds: [f.identifier.id],
+      })
+    ).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+    expect(
+      await testPrisma.removalRequest.count({ where: { profileId: f.profile.id } })
+    ).toBe(0);
+  });
+
+  it("rejects a California deletion because only opt-out was reviewed", async () => {
+    const f = await fixture();
+    await expect(
+      generateRequests(f.actor, {
+        profileId: f.profile.id,
+        brokerIds: [f.broker.id],
+        requestType: "DELETION",
+        identifierIds: [f.identifier.id],
+      })
+    ).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+    expect(
+      await testPrisma.removalRequest.count({ where: { profileId: f.profile.id } })
+    ).toBe(0);
   });
 });
