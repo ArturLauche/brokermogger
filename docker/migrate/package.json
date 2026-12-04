@@ -6,7 +6,7 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "dependencies": {
-    "dotenv": "17.4.2",
+    "dotenv": "18.0.10",
     "prisma": "7.10.1"
   },
   "overrides": {
