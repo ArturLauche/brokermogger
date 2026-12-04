@@ -1,136 +1,106 @@
 # Brokermogger
 
-Brokermogger is a free, open source privacy request desk. You prepare, review, approve, send and track privacy requests to data brokers. Nothing leaves the instance until you have read the exact text and confirmed it.
+Brokermogger is a free, open-source workspace for preparing, approving and tracking privacy requests to data brokers. Review the exact message, recipient and delivery channel before authorising a request. External broker email is disabled by default.
 
-It is not a law firm. It does not guarantee removal. The shipped catalogue contains fictional examples and three inactive, sourced broker drafts. Real methods and coverage require operator verification; sending is disabled by default.
+The included catalogue contains fictional examples and three inactive, sourced drafts. An operator must verify real broker contacts, methods and coverage before enabling sending. Brokermogger does not provide legal advice or guarantee removal.
 
-## What it does
+[Run locally](#run-locally) · [Deploy](#deploy) · [Documentation](#documentation) · [Security](#security)
 
-1. You sign in with a magic link.
-2. You save and resume a minimised profile, edit identifiers and obtain consent from any other adult whose requests you manage. No date of birth, government ID, biometrics or children's data is collected by default.
-3. The instance selects an applicable published country/state pack. Unsupported statutory cases use clearly labelled voluntary requests; future unpublished laws never authorize present requests.
-4. You choose brokers, generate and edit a letter, and review its exact text, recipient, channel and reply address.
-5. You approve that immutable snapshot. Eligible email delivery still requires current consent and the instance's sending switches. Portal, platform and postal submissions remain explicit manual tasks.
-6. You record submission and receipt, review correspondence, confirm its classification, and prepare reminders or an escalation summary when their prerequisites are met.
-7. You receive in-app updates, generate complete reports, and download a masked export or explicitly confirmed sensitive copy. Optional notification email is opt-in. Account deletion blocks access immediately and queues resumable content/file cleanup.
+## How it works
 
-Operators maintain verified broker contacts, versioned legal rules/templates and
-fair-use settings. The console exposes job recovery, worker health and background
-audit verification without revealing other accounts' private correspondence.
+1. **Set up a profile.** Sign in with a magic link and provide only the identifiers you need. Acting on behalf of another adult requires their consent. Dates of birth, government IDs, biometrics and children's data are not collected by default.
+2. **Prepare a request.** Choose brokers and edit the letter. Brokermogger uses published jurisdiction rules and labels voluntary requests when no supported statutory basis applies.
+3. **Review and approve.** Confirm the exact message, recipient, reply address and delivery channel. Approval locks that version. Email still requires valid consent, a verified broker method and enabled sending. Portal and postal submissions stay manual.
+4. **Track the outcome.** Record submissions and receipts, review correspondence and prepare follow-ups when eligible. Export a masked report or explicitly confirm a sensitive copy. Account deletion blocks access immediately and queues cleanup.
 
-See [workflow and catalogue documentation](docs/operator-catalogue.md),
-[correspondence](docs/correspondence.md), [exports](docs/account-exports.md),
-[privacy and upgrades](docs/upgrade-private-storage.md), and
-[interface](docs/interface-verification.md) and [performance verification](docs/performance.md).
+Operators maintain broker contacts, templates, legal rules and fair-use settings. The admin console includes job recovery, worker health and audit verification.
 
-## Requirements
+## Run locally
 
-- Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (`.nvmrc` pins 22.23.2)
-- PostgreSQL 16
-- An email provider for production (`resend` or `sandbox`). Development uses `mock`.
+Use the Node.js version in [`.nvmrc`](.nvmrc) (the same version CI uses), npm and Docker Compose with PostgreSQL 16.
 
-## Quick start
+From a checkout, copy the example environment file:
 
 ```bash
 cp .env.example .env
-# Generate secrets:
-#   openssl rand -base64 32   # AUTH_SECRET, ENCRYPTION_KEYS material, BLIND_INDEX_KEY
-docker compose up -d postgres postgres-test
+```
+
+Set `AUTH_SECRET` to a random value, for example from `openssl rand -base64 32`. If you replace the local encryption settings, generate separate values for `ENCRYPTION_KEYS` (keep the `v1:` prefix when using key ID `v1`) and `BLIND_INDEX_KEY`. Never reuse the example secrets in production.
+
+```bash
+docker compose up -d --wait postgres
 npm ci
-npx prisma generate
+npm run prisma:generate
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-In another terminal:
+In a second terminal, start the background worker:
 
 ```bash
 npm run worker
 ```
 
-Open http://localhost:3000. Magic links are written to `MOCK_EMAIL_DIR` (default `.mail`).
+Open [localhost:3000](http://localhost:3000) and request a magic link. The mock provider writes it to `MOCK_EMAIL_DIR` (by default `.mail`); it does not send an email. Leave `ALLOW_EXTERNAL_SENDING=false` for local work.
 
-If Postgres runs in Docker on a remote daemon, set `DATABASE_URL` to that host (for example `docker:5432`) instead of `localhost`.
+If the Docker daemon is remote, set `DATABASE_URL` to the database host reachable from your machine instead of `localhost`. Development Postgres and MinIO ports bind to IPv4 loopback by default. Change `DEV_SERVICES_BIND_ADDRESS` only if you need to use a specific trusted interface.
 
-## Commands
+### Run the development stack in Docker
 
-```bash
-npm run dev              # Next.js
-npm run worker           # PostgreSQL job worker
-npm run typecheck
-npm run lint
-npm run format
-npm run test             # unit + component
-npm run test:integration # needs postgres-test on port 5433
-npm run test:e2e
-npm run db:migrate
-npm run db:seed
-npm run check:env
-npm run check:deployment # strict public configuration check; --single-user for private use
-npm run audit:dependencies
-```
-
-Integration tests require a dedicated PostgreSQL database whose name ends in
-`_test`. Set `TEST_DATABASE_URL` in the shell or in your local `.env`.
-The development Compose stack binds Postgres and MinIO to IPv4 loopback by
-default. Set `DEV_SERVICES_BIND_ADDRESS` when a separate development container
-needs access through a specific trusted host interface.
-
-## Configuration
-
-Every variable is documented in `.env.example` and validated in `lib/config/env.ts`.
-
-Important switches:
-
-- `ALLOW_EXTERNAL_SENDING` must be true before a real provider may send broker mail.
-- `EMAIL_PROVIDER=mock` never leaves the machine. Local approval-and-send still works.
-- Demo brokers have `productionSendingEnabled=false`. The database rejects production sending without verification.
-
-## Docker
+After setting up `.env` as above, build and start the app, worker and their services:
 
 ```bash
 docker compose --profile app up -d --build
 ```
 
-Production uses separate app, worker and migration images with shared encrypted
-object storage. Configure real secrets, an HTTPS origin and a URL-encoded
-`DATABASE_URL` using the `postgres` service hostname in your uncommitted `.env`.
+This profile uses mock mail and keeps external sending off. After requesting a magic link at [localhost:3000](http://localhost:3000), read it from `/data/mail` in the app container. Docker stores these messages in the `mock-mail` volume, not in the host's `.mail` directory.
+
+```bash
+docker compose --profile app exec app ls -1t /data/mail
+docker compose --profile app exec app cat /data/mail/REPLACE_WITH_FILENAME
+```
+
+Replace `REPLACE_WITH_FILENAME` with the latest message filename, then open the sign-in link in your browser.
+
+### Checks
+
+| Command                      | What it checks                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `npm run verify`             | Environment consistency, TypeScript, ESLint, formatting, unit and component tests |
+| `npm run test:integration`   | PostgreSQL integration tests                                                      |
+| `npm run test:e2e`           | Playwright browser journeys                                                       |
+| `npm run audit:dependencies` | Repository dependency policy                                                      |
+
+For integration tests, run `docker compose up -d --wait postgres-test` and set `TEST_DATABASE_URL` to a dedicated database whose name ends in `_test`. The sample URL uses port `5433`. Install the browser with `npm run test:e2e:install` before your first Playwright run.
+
+[GitHub Actions](.github/workflows/ci.yml) runs the application checks, a production build, browser tests and the Docker smoke test. The CI workflow requires no GitHub secrets to be configured. The [dependency security workflow](.github/workflows/dependency-security.yml) also audits the app and migration packages on a schedule.
+
+## Deploy
+
+Read the [production deployment guide](docs/production-deployment.md) before starting or upgrading an instance. Production uses separate app, worker and migration images. The app and worker share private storage for encrypted objects.
+
+- Use a real HTTPS origin, unique secrets and private storage. For the bundled production Compose network, use the `postgres` service hostname in `DATABASE_URL`, URL-encode credentials, and set the explicit TLS mode described in the deployment guide.
+- Before a public deployment, configure [reverse-proxy trust](docs/authentication-abuse-controls.md) and run `npm run check:deployment` with the actual environment. The `-- --single-user` mode is for private single-user instances only.
+- Leave `ALLOW_EXTERNAL_SENDING=false` until the email provider, broker methods and consent flow are ready. See [catalogue administration](docs/operator-catalogue.md) for the separate sending gates.
+
+Once configured, start the production stack:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-See [production configuration and disposable smoke tests](docs/production-deployment.md).
-Images: `ghcr.io/arturlauche/brokermogger`, `brokermogger-worker` and
-`brokermogger-migrate` under the same registry account.
+GitHub Container Registry images: `ghcr.io/arturlauche/brokermogger`, `ghcr.io/arturlauche/brokermogger-worker` and `ghcr.io/arturlauche/brokermogger-migrate`. Only pushes to `main` and `v*` tags publish images; PR builds do not.
 
-## Continuous integration
+## Documentation
 
-GitHub Actions runs on every push to `main` and on pull requests. Node is installed from `.nvmrc`.
-
-1. `npm ci --include=dev` (lockfile must match `package.json`; no `--legacy-peer-deps`)
-2. Prisma generate + migrate against a Postgres 16 service on port 5433
-3. Production auditing at moderate severity, the full [dependency security gate](docs/dependency-security.md) and `npm run check:env`, `typecheck`, `lint`, `format:check`, `test`, `test:integration`
-4. Production build and Playwright (`npm run test:e2e`)
-
-Browser fixtures preload the existing `tsx` loader for worker-side TypeScript
-imports. The browser job uses one absolute local storage path so its standalone server and
-leased job handlers can read and purge the same encrypted objects.
-
-CI also rehearses all three Docker runtimes, authenticated encrypted downloads,
-database/object backup restoration and pending deletion recovery. No GitHub secrets
-are required. The Docker workflow builds the images on pull requests and
-`workflow_dispatch`, and pushes to GHCR only from `main` and `v*` tag pushes,
-using `GITHUB_TOKEN`.
+- **Operators:** [Catalogue and administration](docs/operator-catalogue.md), [correspondence](docs/correspondence.md), [account exports](docs/account-exports.md)
+- **Deployment:** [Environment reference](.env.example), [private-storage upgrade](docs/upgrade-private-storage.md), [privacy and retention](docs/privacy-retention.md)
+- **Verification:** [Interface](docs/interface-verification.md), [performance](docs/performance.md), [dependency security](docs/dependency-security.md)
 
 ## Security
 
-See [magic-link abuse controls and reverse-proxy IP trust](docs/authentication-abuse-controls.md)
-before exposing or upgrading a multi-user instance. Forwarding headers are ignored
-by default; untrusted callers share the operational network allowance.
-
-See [SECURITY.md](SECURITY.md), [docs/asvs.md](docs/asvs.md) and [docs/privacy-retention.md](docs/privacy-retention.md). Report vulnerabilities to the address in `SECURITY_CONTACT_EMAIL`.
+Report vulnerabilities privately using the process in [SECURITY.md](SECURITY.md). Operators should configure a monitored `SECURITY_CONTACT_EMAIL`. See [security verification](docs/asvs.md) for the project's application security checks.
 
 ## Licence
 
