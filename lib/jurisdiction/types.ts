@@ -67,6 +67,7 @@ export const COUNTRY_NAMES: Record<string, string> = {
   IN: "India",
   AU: "Australia",
   SG: "Singapore",
+  CA: "Canada",
   AT: "Austria",
   BE: "Belgium",
   FR: "France",

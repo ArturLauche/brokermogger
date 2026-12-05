@@ -113,6 +113,15 @@ export const JURISDICTIONS: readonly JurisdictionSeed[] = [
     isActive: true,
     sortOrder: 80,
   },
+  {
+    code: "CA",
+    name: "Canada",
+    countryCode: "CA",
+    description:
+      "Canada residents under the federal Personal Information Protection and Electronic Documents Act (PIPEDA). Access, correction and consent withdrawal; provincial laws such as Quebec Law 25, Alberta PIPA and BC PIPA may apply instead.",
+    isActive: true,
+    sortOrder: 90,
+  },
 ] as const;
 
 export const JURISDICTION_CODES: readonly string[] = JURISDICTIONS.map(
