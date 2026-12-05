@@ -14,6 +14,7 @@ import {
   listPublishedTemplateTypes,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
+import { requiresReviewedCoverage } from "@/lib/brokers/coverage";
 import { resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
@@ -195,16 +196,20 @@ export default async function NewRequestPage({
           id: row.id,
           label: `${IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
         }))}
-        brokers={brokers.map((broker) => ({
-          id: broker.id,
-          label: `${broker.legalName}${broker.isDemoData ? " (demo)" : ""}`,
-          active: broker.isActive,
-          readinessLabel: broker.readiness.label,
-          supportedTypes:
-            broker.jurisdictionCoverage.find(
-              (row) => row.isActive && row.jurisdictionId === resolved.jurisdiction.id
-            )?.supportedRequestTypes ?? [],
-        }))}
+        brokers={brokers.map((broker) => {
+          const coverage = broker.jurisdictionCoverage.find(
+            (row) => row.isActive && row.jurisdictionId === resolved.jurisdiction.id
+          );
+          return {
+            id: broker.id,
+            label: `${broker.legalName}${broker.isDemoData ? " (demo)" : ""}`,
+            active: broker.isActive,
+            readinessLabel: broker.readiness.label,
+            supportedTypes: coverage?.supportedRequestTypes ?? [],
+            coverageConfirmed: Boolean(coverage && coverage.coverageType !== "UNKNOWN"),
+            coverageScoped: requiresReviewedCoverage(broker),
+          };
+        })}
       />
     </div>
   );

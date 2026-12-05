@@ -10,9 +10,12 @@ processing/status cycles do not become an ordinary letter deadline.
 Portal, postal and other manual channels never submit anything automatically.
 After reviewing and approving a message, open **Submit manually** on the request.
 Download or reveal the approved text, complete the broker's published steps and
-keep its receipt. Record the date you submitted it and, if known, the confirmed
-receipt date. Dates use the account timezone. A receipt is optional, encrypted
-evidence; uploading one does not transmit it to the broker.
+keep its receipt. A web form or portal may not provide a field for the full
+message; the approved text is then the user's record, and the confirmation asks
+only that they completed the broker's form with the approved details. Record the
+date you submitted it and, if known, the confirmed receipt date. Dates use the
+account timezone. A receipt is optional, encrypted evidence; uploading one does
+not transmit it to the broker.
 
 The first submission starts a response target based on its immutable legal
 version. An unknown receipt produces an estimate. **Record original receipt

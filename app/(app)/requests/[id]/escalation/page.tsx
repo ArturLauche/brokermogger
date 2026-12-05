@@ -25,7 +25,11 @@ export default async function EscalationPage({
   try {
     summary = await getEscalationSummary(actor, id);
   } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    if (
+      isAppError(error) &&
+      ["NOT_FOUND", "FORBIDDEN", "VALIDATION_FAILED"].includes(error.code)
+    )
+      notFound();
     if (!isAppError(error)) throw error;
     return (
       <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">

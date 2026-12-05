@@ -1,6 +1,7 @@
 /** Public legal configuration; writes are fenced by current role and parent revision. */
 import { Prisma, type LegalRule, type LegalRuleVersion } from "@prisma/client";
 import { z } from "zod";
+import { appliesToLegalRuleSchedule } from "@/lib/catalogue/legalRuleSchedule";
 import { LEGAL_REVIEW_INTERVAL_DAYS, reviewCutoff } from "@/lib/catalogue/reviewAge";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError, NotFoundError, ValidationError } from "@/lib/core/errors";
@@ -166,7 +167,19 @@ export async function getLegalVersionAdministration(actor: ActorContext, raw: un
   });
   if (!version)
     throw new NotFoundError("This version does not belong to this legal rule.");
-  return version;
+  const sameDatePublications =
+    version.status === "DRAFT"
+      ? await prisma.legalRuleVersion.findMany({
+          where: {
+            legalRuleId: version.legalRuleId,
+            effectiveFrom: version.effectiveFrom,
+            status: "PUBLISHED",
+          },
+          orderBy: { version: "desc" },
+          select: { version: true },
+        })
+      : [];
+  return { ...version, sameDatePublications };
 }
 
 async function lockRule(
@@ -354,15 +367,16 @@ export async function publishLegalRuleVersion(actor: ActorContext, raw: unknown)
         "This jurisdiction is inactive. It cannot publish new rules."
       );
     const now = new Date();
-    const current = await tx.legalRuleVersion.findFirst({
+    const publications = await tx.legalRuleVersion.findMany({
       where: {
         legalRuleId: rule.id,
         status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
-        effectiveFrom: { lte: now },
+        OR: [{ effectiveFrom: { lte: now } }, { effectiveFrom: version.effectiveFrom }],
       },
       orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
-      select: { effectiveFrom: true },
+      select: { status: true, effectiveFrom: true, updatedAt: true, version: true },
     });
+    const current = publications.find((row) => appliesToLegalRuleSchedule(row, now));
     if (current && version.effectiveFrom < current.effectiveFrom)
       throw new ValidationError("This version would precede the current publication.", {
         fieldErrors: {
@@ -370,26 +384,46 @@ export async function publishLegalRuleVersion(actor: ActorContext, raw: unknown)
             "Use an effective start on or after the current version, or leave this version as a historical draft.",
         },
       });
+    const sameDate = publications.filter(
+      (row) => row.effectiveFrom.getTime() === version.effectiveFrom.getTime()
+    );
+    if (
+      sameDate.some(
+        (row) =>
+          row.version > version.version &&
+          appliesToLegalRuleSchedule(row, version.effectiveFrom)
+      )
+    )
+      throw new ValidationError(
+        "A higher-numbered version already takes precedence at this effective time. Start a new draft to replace it."
+      );
+    if (
+      sameDate.some((row) => row.status === "PUBLISHED") &&
+      command.replaceSameDate !== "yes"
+    )
+      throw new ValidationError("Confirm replacement at this effective time.", {
+        fieldErrors: {
+          replaceSameDate: "Confirm that this draft replaces the listed publications.",
+        },
+      });
     await tx.legalRuleVersion.update({
       where: { id: version.id },
       data: { status: "PUBLISHED" },
     });
-    // Scheduling a future version must leave currently applicable content published.
-    if (!rule.isActive)
-      await tx.legalRuleVersion.updateMany({
-        where: { legalRuleId: rule.id, id: { not: version.id }, status: "PUBLISHED" },
-        data: { status: "ARCHIVED" },
-      });
-    else if (version.effectiveFrom <= now)
-      await tx.legalRuleVersion.updateMany({
-        where: {
-          legalRuleId: rule.id,
-          id: { not: version.id },
-          status: "PUBLISHED",
-          effectiveFrom: { lte: version.effectiveFrom },
-        },
-        data: { status: "SUPERSEDED" },
-      });
+    // A scheduled publication replaces only its exact effective time.
+    const effectiveFrom =
+      version.effectiveFrom <= now
+        ? { lte: version.effectiveFrom }
+        : version.effectiveFrom;
+    await tx.legalRuleVersion.updateMany({
+      where: {
+        legalRuleId: rule.id,
+        id: { not: version.id },
+        status: "PUBLISHED",
+        ...(rule.isActive ? { effectiveFrom } : {}),
+      },
+      data: { status: rule.isActive ? "SUPERSEDED" : "ARCHIVED", updatedAt: now },
+    });
     await touchRule(tx, actor, rule, { isActive: true });
     return { legalRuleId: rule.id, versionId: version.id };
   });

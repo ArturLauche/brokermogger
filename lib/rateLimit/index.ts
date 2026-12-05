@@ -334,7 +334,10 @@ export async function reserveRequestCreateQuota(input: {
   if (result.reserved) {
     return {
       allowed: true,
-      remaining: Math.max(input.dailyLimit - input.requestedCount, 0),
+      remaining: Math.max(
+        input.dailyLimit - (result.dailyCount ?? input.requestedCount),
+        0
+      ),
       retryAfterSeconds: 0,
       limit: input.dailyLimit,
       bucket: null,

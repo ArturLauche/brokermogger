@@ -32,6 +32,7 @@ export interface RequestCreateQuotaReservation {
   reserved: boolean;
   rejectedBucket: "daily" | "monthly" | null;
   rollingCount: number;
+  dailyCount?: number | undefined;
 }
 
 class MonthlyQuotaRollback extends AppError {
@@ -259,7 +260,12 @@ export async function reserveWeightedRequestCreate(
         throw new MonthlyQuotaRollback();
       }
 
-      return { reserved: true, rejectedBucket: null, rollingCount };
+      return {
+        reserved: true,
+        rejectedBucket: null,
+        rollingCount,
+        dailyCount: daily.count,
+      };
     };
     return await (transaction ? reserve(transaction) : prisma.$transaction(reserve));
   } catch (error) {
