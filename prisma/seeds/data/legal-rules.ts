@@ -30,6 +30,7 @@ import {
   UK_GDPR_RESPONSE_POLICY,
   CCPA_RESPONSE_POLICY,
   CCPA_OPT_OUT_POLICY,
+  PIPEDA_ACCESS_RESPONSE_POLICY,
 } from "./deadline-policies";
 
 /**
@@ -123,6 +124,35 @@ const INITIAL_CHANGE_NOTES = "Initial demo rule shipped with the seed data set."
 
 const NO_IDENTITY_DOCUMENT_NOTE =
   "Ask for the least intrusive verification that identifies the record. Government identity documents, dates of birth and financial data are not provided by default.";
+
+const PIPEDA_VERSION_COMMON = {
+  version: 1,
+  status: "PUBLISHED",
+  verificationRequirements: {
+    identityVerificationExpected: true,
+    governmentIdExpected: false,
+    accountRequired: false,
+    authorisedAgentSupported: null,
+    notarisationExpected: false,
+    dataMinimisationNote:
+      "Organizations may ask only for sufficient information to confirm identity and locate records; avoid sending government ID unless specifically required.",
+  },
+  riskNotes:
+    "PIPEDA applies to private-sector commercial activities across Canada where substantially similar provincial legislation (Quebec Law 25, Alberta PIPA, British Columbia PIPA) does not govern. It does not establish a general unconditional right to erasure. Not reviewed by counsel.",
+  requiresLegalReview: true,
+  confidence: "LOW",
+  sourceTitle:
+    "Justice Laws Website (Canada), Personal Information Protection and Electronic Documents Act (PIPEDA)",
+  additionalSources: [
+    {
+      title: "Office of the Privacy Commissioner of Canada — Report a concern",
+      url: "https://www.priv.gc.ca/en/report-a-concern/",
+    },
+  ],
+  lastReviewedAt: "2026-12-05T00:00:00.000Z",
+  reviewedBy: REVIEWED_BY,
+  effectiveFrom: "2001-01-01T00:00:00.000Z",
+} satisfies Partial<LegalRuleVersionSeed>;
 
 const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   // -------------------------------------------------------------------------
@@ -1498,6 +1528,126 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
         lastReviewedAt: LAST_REVIEWED_AT,
         reviewedBy: REVIEWED_BY,
         effectiveFrom: "2014-07-02T00:00:00.000Z",
+        changeNotes: INITIAL_CHANGE_NOTES,
+      },
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // Canada (PIPEDA)
+  // -------------------------------------------------------------------------
+  {
+    jurisdictionCode: "CA",
+    key: "pipeda-access",
+    lawName:
+      "Personal Information Protection and Electronic Documents Act (S.C. 2000, c. 5)",
+    shortName: "PIPEDA (Canada)",
+    description:
+      "Written access requests to commercial organizations subject to federal PIPEDA. Substantially similar provincial laws (Quebec Law 25, Alberta PIPA, British Columbia PIPA) may apply instead.",
+    isActive: true,
+    versions: [
+      {
+        ...PIPEDA_VERSION_COMMON,
+        supportedRequestTypes: ["ACCESS"],
+        legalBasisText:
+          "PIPEDA sections 8–9 and Schedule 1 Principle 4.9 (Individual Access)",
+        deadlineDays: 30,
+        deadlineRule: {
+          policy: PIPEDA_ACCESS_RESPONSE_POLICY,
+          baseDays: 30,
+          dayType: "CALENDAR",
+          startsFrom: "recorded receipt of the written request",
+          extension: {
+            possible: true,
+            additionalDays: 30,
+            maxTotalDays: null,
+            noticeRequired: true,
+            conditions: [
+              "PIPEDA section 8(4)(a) allows up to 30 additional days in specified circumstances; section 8(4)(b) separately allows as much time as alternative-format conversion needs. Both require timely notice.",
+            ],
+          },
+          conditions: PIPEDA_ACCESS_RESPONSE_POLICY.conditions,
+          verified: PIPEDA_ACCESS_RESPONSE_POLICY.verified,
+          notes: PIPEDA_ACCESS_RESPONSE_POLICY.notes,
+        },
+        escalationPath:
+          "If the organization does not respond within the statutory period or refuses the request without a valid exemption, the individual may file a complaint with the Office of the Privacy Commissioner of Canada (OPC), or the applicable provincial privacy commissioner.",
+        escalationAuthority: "Office of the Privacy Commissioner of Canada (OPC)",
+        escalationUrl: "https://www.priv.gc.ca/en/report-a-concern/",
+        templateClauses: [
+          "request-identification",
+          "legal-basis",
+          "identifier-list",
+          "scope-limitation",
+          "verification-minimisation",
+          "confirmation-request",
+          "household-consent-statement",
+        ],
+        sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/P-8.6/section-8.html",
+        changeNotes: INITIAL_CHANGE_NOTES,
+      },
+    ],
+  },
+  {
+    jurisdictionCode: "CA",
+    key: "pipeda-correction-withdrawal",
+    lawName:
+      "Personal Information Protection and Electronic Documents Act (S.C. 2000, c. 5)",
+    shortName: "PIPEDA (Canada)",
+    description:
+      "Standalone correction and consent withdrawal requests to commercial organizations subject to federal PIPEDA. Substantially similar provincial laws (Quebec Law 25, Alberta PIPA, British Columbia PIPA) may apply instead.",
+    isActive: true,
+    versions: [
+      {
+        ...PIPEDA_VERSION_COMMON,
+        supportedRequestTypes: ["CORRECTION", "CONSENT_WITHDRAWAL"],
+        legalBasisText:
+          "PIPEDA Schedule 1 Principles 4.3.8 (Withdrawal of Consent) and 4.9.4–4.9.5 (Accuracy Challenges)",
+        deadlineDays: null,
+        deadlineRule: {
+          policy: {
+            version: 1,
+            unit: "NONE",
+            period: null,
+            startsFrom: "RECEIPT",
+            sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/P-8.6/page-7.html",
+            verified: false,
+            rollForward: "NONE",
+            calendar: null,
+            extension: null,
+            conditions: PIPEDA_ACCESS_RESPONSE_POLICY.conditions,
+            notes:
+              "No fixed response date is assigned here. Standalone consent withdrawal is subject to legal or contractual restrictions and reasonable notice; corrections tied to a written access request should be reviewed in that context.",
+          },
+          baseDays: null,
+          dayType: "CALENDAR",
+          startsFrom: "no supported fixed response clock",
+          extension: {
+            possible: false,
+            additionalDays: null,
+            maxTotalDays: null,
+            noticeRequired: false,
+            conditions: [],
+          },
+          conditions: PIPEDA_ACCESS_RESPONSE_POLICY.conditions,
+          verified: false,
+          notes: "Review the applicable law and request context before setting a date.",
+        },
+        escalationPath:
+          "If the concern remains unresolved, check whether to contact the Office of the Privacy Commissioner of Canada (OPC) or the applicable provincial privacy commissioner.",
+        escalationAuthority: "Office of the Privacy Commissioner of Canada (OPC)",
+        escalationUrl: "https://www.priv.gc.ca/en/report-a-concern/",
+        templateClauses: [
+          "request-identification",
+          "legal-basis",
+          "identifier-list",
+          "consent-withdrawal",
+          "scope-limitation",
+          "verification-minimisation",
+          "confirmation-request",
+          "household-consent-statement",
+        ],
+        sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/P-8.6/page-7.html",
         changeNotes: INITIAL_CHANGE_NOTES,
       },
     ],

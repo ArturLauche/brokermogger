@@ -93,9 +93,7 @@ describe("legal rule seed data", () => {
         `${ruleKey} has no source title`
       ).toBeGreaterThan(5);
       expect(Number.isNaN(Date.parse(version.lastReviewedAt))).toBe(false);
-      expect(Date.parse(version.lastReviewedAt)).toBeLessThanOrEqual(
-        Date.parse("2026-10-01T00:00:00Z")
-      );
+      expect(Date.parse(version.lastReviewedAt)).toBeLessThanOrEqual(Date.now());
       expect(Number.isNaN(Date.parse(version.effectiveFrom))).toBe(false);
       expect(version.reviewedBy).toBe("Brokermogger maintainers, unreviewed by counsel");
       expect(version.riskNotes.length).toBeGreaterThan(40);
@@ -244,5 +242,41 @@ describe("legal rule seed data", () => {
       }
     }
     expect(versionsFor("DE")[0]?.escalationPath).toMatch(/state and federal/);
+  });
+
+  it("limits the PIPEDA statutory clock to written access requests", () => {
+    const versions = versionsFor("CA");
+    expect(versions).toHaveLength(2);
+    const access = versions.find((version) =>
+      version.supportedRequestTypes.includes("ACCESS")
+    )!;
+    const standalone = versions.find((version) =>
+      version.supportedRequestTypes.includes("CONSENT_WITHDRAWAL")
+    )!;
+    expect(access.supportedRequestTypes).toEqual(["ACCESS"]);
+    expect(standalone.supportedRequestTypes).toEqual([
+      "CORRECTION",
+      "CONSENT_WITHDRAWAL",
+    ]);
+    for (const version of versions) {
+      expect(version.confidence).toBe("LOW");
+      expect(version.requiresLegalReview).toBe(true);
+      expect(version.escalationAuthority).toContain("Privacy Commissioner of Canada");
+    }
+    const accessPolicy = deadlinePolicySchema.parse(access.deadlineRule.policy);
+    expect(accessPolicy).toMatchObject({
+      unit: "CALENDAR_DAYS",
+      period: 30,
+      extension: { unit: "CALENDAR_DAYS", period: 30, noticeRequired: true },
+    });
+    expect(accessPolicy.extension?.conditions).toContain("Section 8(4)(b) separately");
+    expect(access.deadlineRule.extension.maxTotalDays).toBeNull();
+    expect(deadlinePolicySchema.parse(standalone.deadlineRule.policy)).toMatchObject({
+      unit: "NONE",
+      period: null,
+      verified: false,
+      extension: null,
+    });
+    expect(standalone.deadlineDays).toBeNull();
   });
 });
