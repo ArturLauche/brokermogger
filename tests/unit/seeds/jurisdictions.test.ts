@@ -72,6 +72,7 @@ const EXPECTED_CODES = [
   "IN",
   "AU",
   "SG",
+  "CA",
 ];
 
 describe("jurisdiction seed data", () => {

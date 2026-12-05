@@ -75,3 +75,27 @@ export const CCPA_OPT_OUT_POLICY: DeadlinePolicy = {
   notes:
     "California Attorney General CCPA opt-out FAQ. The 15-business-day period is sourced; the applicable non-working-day and holiday calendar requires operator verification. Without it the calculation is explicitly estimated.",
 };
+
+export const PIPEDA_ACCESS_RESPONSE_POLICY: DeadlinePolicy = {
+  version: 1,
+  unit: "CALENDAR_DAYS",
+  period: 30,
+  startsFrom: "RECEIPT",
+  sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/P-8.6/section-8.html",
+  verified: true,
+  rollForward: "NONE",
+  calendar: null,
+  extension: {
+    unit: "CALENDAR_DAYS",
+    period: 30,
+    noticeRequired: true,
+    conditions:
+      "Section 8(4)(a) allows up to 30 additional days for unreasonable interference with operations or necessary consultations. Section 8(4)(b) separately allows the time necessary to convert to an alternative format. Both require timely notice.",
+  },
+  conditions: [
+    "Applies to commercial organizations subject to federal PIPEDA. Substantially similar provincial laws (Quebec Law 25, Alberta PIPA, British Columbia PIPA) may apply instead for intra-provincial matters.",
+    "PIPEDA provides statutory rights of access, correction and consent withdrawal; it does not grant a general unconditional erasure right.",
+  ],
+  notes:
+    "PIPEDA section 8(3)–(4) timing for a written access request under Schedule 1 clause 4.9. Verify applicability and any extension; this policy does not supply a deadline for standalone correction or consent withdrawal.",
+};
