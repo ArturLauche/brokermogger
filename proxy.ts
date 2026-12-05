@@ -76,7 +76,6 @@ export function proxy(request: NextRequest): NextResponse {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
-  response.headers.set("x-nonce", nonce);
   if (!INDEXABLE_PATHS.some((path) => path === pathname))
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;

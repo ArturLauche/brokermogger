@@ -254,16 +254,19 @@ export default async function LegalVersionPage({
               Publish reviewed rule
             </h2>
             <p className="text-sm">
-              Current publication supersedes earlier applicable versions of this rule.
-              Future publication keeps the current version in use until its effective
-              time. Individual requests still need user approval.
+              Versions take effect in effective-time order. Individual requests still need
+              user approval.
             </p>
-            {!version.legalRule.isActive ? (
+            {version.legalRule.isActive ? (
               <p className="text-sm">
-                This rule is inactive. Publication retires its earlier published versions
-                and enables this reviewed version only at its effective time.
+                Publishing keeps versions scheduled for other future times.
               </p>
-            ) : null}
+            ) : (
+              <p className="text-sm">
+                This rule is inactive. Publishing reactivates the rule, retires all its
+                previous publications and enables this version at its effective time.
+              </p>
+            )}
             {publicationErrors.length ? (
               <div className="space-y-2 text-sm">
                 <p className="font-medium">
@@ -279,7 +282,12 @@ export default async function LegalVersionPage({
               <EditorForm
                 key={scope.expectedUpdatedAt}
                 action={publishLegalRuleAction}
-                initialValues={{ ...scope, checksum: prepared.checksum, reviewed: "" }}
+                initialValues={{
+                  ...scope,
+                  checksum: prepared.checksum,
+                  reviewed: "",
+                  replaceSameDate: "",
+                }}
                 fields={[
                   {
                     name: "reviewed",
@@ -294,6 +302,29 @@ export default async function LegalVersionPage({
                       },
                     ],
                   },
+                  ...(version.sameDatePublications.length
+                    ? [
+                        {
+                          name: "replaceSameDate",
+                          label: "Replacement at the same effective time",
+                          kind: "checkboxes" as const,
+                          description:
+                            "Published version numbers at " +
+                            version.effectiveFrom.toISOString() +
+                            " · " +
+                            version.sameDatePublications
+                              .map((row) => row.version)
+                              .join(", "),
+                          options: [
+                            {
+                              value: "yes",
+                              label:
+                                "Replace the listed versions when I publish this draft",
+                            },
+                          ],
+                        },
+                      ]
+                    : []),
                 ]}
                 submitLabel="Publish legal version"
               />

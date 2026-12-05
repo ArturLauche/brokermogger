@@ -371,6 +371,7 @@ export default async function RequestDetailPage({
         {canManage &&
         snapshot &&
         !request.outboundEmails.length &&
+        !request.currentSnapshotSubmitted &&
         (request.status === "DRAFT" || canTransition(request.status, "DRAFT", "USER")) ? (
           request.status === "APPROVED" ? (
             <form action={returnToDraftAction}>

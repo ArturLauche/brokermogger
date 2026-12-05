@@ -46,4 +46,5 @@ export const publishLegalRuleSchema = legalRuleVersionScopeSchema.extend({
     error:
       "Confirm that you reviewed this saved version, its primary sources and applicability.",
   }),
+  replaceSameDate: z.enum(["", "yes"]).default(""),
 });

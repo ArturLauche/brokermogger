@@ -43,6 +43,7 @@ describe("reserveRequestCreateQuota", () => {
       reserved: true,
       rejectedBucket: null,
       rollingCount: 10,
+      dailyCount: 65,
     });
 
     const result = await reserveRequestCreateQuota({
@@ -52,6 +53,7 @@ describe("reserveRequestCreateQuota", () => {
     });
 
     expect(result.allowed).toBe(true);
+    expect(result.remaining).toBe(35);
     expect(mocks.reserveWeightedRequestCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: "user_ada",
