@@ -104,19 +104,42 @@ describe("PDF report streaming", () => {
   it("observes a PDF stream error while waiting for a database page", async () => {
     const job = makeJob();
     const error = new Error("PDF stream failed");
+    const page = Promise.withResolvers<ReturnType<typeof makeRow>[]>();
+    const pageRequested = Promise.withResolvers<void>();
+    const document = Promise.withResolvers<PDFKit.PDFDocument>();
     vi.spyOn(PDFDocument.prototype, "text").mockImplementationOnce(function (
       this: PDFKit.PDFDocument
     ) {
-      setImmediate(() => this.destroy(error));
+      document.resolve(this);
       return this;
     });
-    mocks.loadReportPage.mockImplementationOnce(
-      () => new Promise((resolve) => setTimeout(() => resolve([makeRow(0)]), 20))
-    );
+    mocks.loadReportPage.mockImplementationOnce(() => {
+      pageRequested.resolve();
+      return page.promise;
+    });
 
-    await expect(renderReportForJob(job)).rejects.toBe(error);
+    const rendering = renderReportForJob(job);
+    const rejected = expect(rendering).rejects.toBe(error);
+    await pageRequested.promise;
+    const doc = await document.promise;
+    const closed = new Promise<void>((resolve) => doc.once("close", resolve));
+    doc.destroy(error);
+    await closed;
+    const readRow = vi.fn(() => "req_0000");
+    page.resolve([
+      {
+        ...makeRow(0),
+        get id() {
+          return readRow();
+        },
+      },
+    ]);
+
+    await rejected;
+    expect(readRow).not.toHaveBeenCalled();
     expect(mocks.failReportGeneration).toHaveBeenCalledWith(job);
     expect(mocks.storePrivateFile).not.toHaveBeenCalled();
+    expect(mocks.publishReportFile).not.toHaveBeenCalled();
   });
 
   it("streams multi-page PDF reports, yields between pages, and publishes accurate counts", async () => {

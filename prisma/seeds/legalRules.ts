@@ -23,13 +23,18 @@ function archiveSeedPublications(
   `;
 }
 
-export async function seedLegalRules(prisma: PrismaClient): Promise<SeedStepResult> {
+export async function seedLegalRules(
+  prisma: PrismaClient,
+  jurisdictionCodes?: readonly string[]
+): Promise<SeedStepResult> {
   const result = emptyResult("Legal rules");
   const jurisdictionIds = await loadJurisdictionIds(prisma);
   let addedVersions = 0;
   let retiredVersions = 0;
 
   for (const retired of RETIRED_DEFAULT_LEGAL_RULES) {
+    if (jurisdictionCodes && !jurisdictionCodes.includes(retired.jurisdictionCode))
+      continue;
     const jurisdictionId = requireJurisdictionId(
       jurisdictionIds,
       retired.jurisdictionCode
@@ -62,6 +67,7 @@ export async function seedLegalRules(prisma: PrismaClient): Promise<SeedStepResu
   }
 
   for (const rule of LEGAL_RULES) {
+    if (jurisdictionCodes && !jurisdictionCodes.includes(rule.jurisdictionCode)) continue;
     const jurisdictionId = requireJurisdictionId(jurisdictionIds, rule.jurisdictionCode);
 
     const existed = await prisma.$transaction(async (tx) => {

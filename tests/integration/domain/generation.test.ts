@@ -105,7 +105,7 @@ describe("seeded generation", () => {
   });
 
   it("does not write a partial batch or consume quota when rendering fails", async () => {
-    const fixture = await workflowFixture(2);
+    const fixture = await workflowFixture({ brokerCount: 2 });
     const render = renderer.renderTemplate;
     vi.spyOn(renderer, "renderTemplate")
       .mockImplementationOnce(render)
@@ -121,7 +121,7 @@ describe("seeded generation", () => {
   });
 
   it("rolls back request rows and quota if snapshot persistence fails", async () => {
-    const fixture = await workflowFixture(2);
+    const fixture = await workflowFixture({ brokerCount: 2 });
     await testPrisma.$executeRawUnsafe(
       `CREATE FUNCTION test_reject_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Injected snapshot failure'; END $$`
     );

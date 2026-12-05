@@ -8,7 +8,7 @@ import { workflowFixture } from "../../helpers/workflow";
 import { testPrisma } from "../../helpers/db";
 
 async function california(contactType: "EMAIL" | "DROP_PLATFORM") {
-  const f = await workflowFixture();
+  const f = await workflowFixture({ catalogue: ["DE", "US-CA", "US-CO"] });
   await updateOwnedProfile(f.actor, f.profile.id, {
     displayName: "My profile",
     legalName: "Alex Sample",

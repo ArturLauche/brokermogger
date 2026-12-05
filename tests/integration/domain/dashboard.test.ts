@@ -7,7 +7,7 @@ import { workflowFixture } from "../../helpers/workflow";
 
 describe("dashboard scope and counts", () => {
   it("counts every waiting deadline while bounding previews and excluding completed work", async () => {
-    const fixture = await workflowFixture(8);
+    const fixture = await workflowFixture({ brokerCount: 8 });
     const now = new Date("2026-09-30T10:00:00Z");
     const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
       where: { code: "DE" },
@@ -57,7 +57,7 @@ describe("dashboard scope and counts", () => {
   });
 
   it("keeps action previews bounded without understating the real status counts", async () => {
-    const fixture = await workflowFixture(8);
+    const fixture = await workflowFixture({ brokerCount: 8 });
     const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
       where: { code: "DE" },
     });

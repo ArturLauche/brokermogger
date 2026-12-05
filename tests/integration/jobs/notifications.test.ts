@@ -17,7 +17,7 @@ import { systemActor } from "@/lib/permissions/actor";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { workflowProfileFixture } from "../../helpers/workflow";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -195,7 +195,7 @@ describe("owned notification inbox and explicit email preference", () => {
     await expect(
       updateNotificationPreferences(systemActor("unapproved"), { emailEnabled: true })
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    const other = await workflowFixture();
+    const other = await workflowProfileFixture();
     await expect(
       createNotification(f.actor, {
         ...f.input,
