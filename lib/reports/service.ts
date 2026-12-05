@@ -1,5 +1,5 @@
 /** Report orchestration; all persistence and worker fencing lives in repositories. */
-import { PassThrough } from "node:stream";
+import { finished } from "node:stream/promises";
 import PDFDocument from "pdfkit";
 import { recordAudit } from "@/lib/audit/service";
 import {
@@ -143,21 +143,13 @@ async function streamPdfReport(
     }
 > {
   const doc = new PDFDocument({ margin: 50, size: "A4", compress: true });
-  const stream = new PassThrough();
   const chunks: Buffer[] = [];
-  let streamError: unknown;
-  const done = new Promise<Buffer>((resolve, reject) => {
-    const fail = (error: unknown) => {
-      streamError = error;
-      stream.destroy();
-      reject(error);
-    };
-    doc.on("error", fail);
-    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
-    stream.on("end", () => resolve(Buffer.concat(chunks)));
-    stream.on("error", fail);
-  });
-  doc.pipe(stream);
+  // Observe failure from the start, including while a database page is pending.
+  const done = finished(doc, { cleanup: true }).then(
+    () => ({ ok: true as const }),
+    (error: unknown) => ({ ok: false as const, error })
+  );
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
 
   let fontSize = 0;
   const setFontSize = (size: number) => {
@@ -167,35 +159,38 @@ async function streamPdfReport(
     }
   };
 
-  setFontSize(16);
-  doc.text("Brokermogger privacy request report");
-  doc.moveDown();
-  setFontSize(11);
-  doc.text(`Generated: ${new Date().toISOString()}`);
-  doc.text(
-    `Range: ${report.dateFrom.toISOString().slice(0, 10)} to ${report.dateTo.toISOString().slice(0, 10)} (${report.timeZone})`
-  );
-  doc.text(`Profile: ${report.profileLabel}`);
-  doc.moveDown();
-  setFontSize(13);
-  doc.text("Requests");
-
-  let requestCount = 0;
-  let completedCount = 0;
-  let openActionsCount = 0;
-  const brokersContacted = new Set<string>();
-  let cursor: string | undefined;
-  let truncated = false;
-
   try {
+    setFontSize(16);
+    doc.text("Brokermogger privacy request report");
+    doc.moveDown();
+    setFontSize(11);
+    doc.text(`Generated: ${new Date().toISOString()}`);
+    doc.text(
+      `Range: ${report.dateFrom.toISOString().slice(0, 10)} to ${report.dateTo.toISOString().slice(0, 10)} (${report.timeZone})`
+    );
+    doc.text(`Profile: ${report.profileLabel}`);
+    doc.moveDown();
+    setFontSize(13);
+    doc.text("Requests");
+
+    let requestCount = 0;
+    let completedCount = 0;
+    let openActionsCount = 0;
+    const brokersContacted = new Set<string>();
+    let cursor: string | undefined;
+    let truncated = false;
+
     for (;;) {
       const page = await loadReportPage(job, cursor);
+      if (doc.destroyed) {
+        const outcome = await done;
+        if (!outcome.ok) throw outcome.error;
+      }
       if (!page) {
-        doc.end();
-        await done.catch(() => undefined);
+        doc.destroy();
+        await done;
         return { cancelled: true };
       }
-      if (streamError) throw streamError;
 
       for (const raw of page) {
         if (requestCount >= MAX_REPORT_REQUESTS) {
@@ -250,10 +245,11 @@ async function streamPdfReport(
       doc.text(`• ${line}`);
     }
     doc.end();
-    const body = await done;
+    const outcome = await done;
+    if (!outcome.ok) throw outcome.error;
     return {
       cancelled: false,
-      body,
+      body: Buffer.concat(chunks),
       summary: {
         requests: requestCount,
         brokers: brokersContacted.size,
@@ -261,8 +257,8 @@ async function streamPdfReport(
       },
     };
   } catch (error) {
-    stream.destroy();
-    await done.catch(() => undefined);
+    doc.destroy();
+    await done;
     throw error;
   }
 }
