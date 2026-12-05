@@ -64,14 +64,19 @@ export function confirmedCatalogueCoverage(row: ReadinessCoverage) {
 }
 
 export function evaluateBrokerActivation(broker: BrokerReadinessInput, now = new Date()) {
-  return evaluateBrokerSendable({
-    ...broker,
-    productionSendingEnabled: true,
-    contactMethods: broker.contactMethods.filter((method) =>
-      contactVerificationComplete(method, now)
-    ),
-    hasJurisdictionCoverage: broker.jurisdictionCoverage.some(confirmedCatalogueCoverage),
-  });
+  return evaluateBrokerSendable(
+    {
+      ...broker,
+      productionSendingEnabled: true,
+      contactMethods: broker.contactMethods.filter((method) =>
+        contactVerificationComplete(method, now)
+      ),
+      hasJurisdictionCoverage: broker.jurisdictionCoverage.some(
+        confirmedCatalogueCoverage
+      ),
+    },
+    now
+  );
 }
 
 export function brokerReadiness(broker: BrokerReadinessInput, now = new Date()) {

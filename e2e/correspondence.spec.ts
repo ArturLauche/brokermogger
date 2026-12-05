@@ -107,7 +107,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   expect((await download).suggestedFilename()).toMatch(/\.txt$/);
   await page
     .getByLabel(
-      "I submitted this exact approved message myself, and these dates are accurate."
+      "I completed the broker’s form using the approved details myself, and these dates are accurate."
     )
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();
@@ -182,7 +182,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: "Submit manually" }).click();
   await page
     .getByLabel(
-      "I submitted this exact approved message myself, and these dates are accurate."
+      "I completed the broker’s form using the approved details myself, and these dates are accurate."
     )
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();
@@ -205,7 +205,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: "Submit manually" }).click();
   await page
     .getByLabel(
-      "I submitted this exact approved message myself, and these dates are accurate."
+      "I completed the broker’s form using the approved details myself, and these dates are accurate."
     )
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();

@@ -28,11 +28,11 @@ export default async function ReviewRequestPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string }>;
 }) {
   const actor = await requireActorOrRedirect();
   const { id } = await params;
-  const { error } = await searchParams;
+  const { error, saved } = await searchParams;
   const request = await loadPrivateRequest(actor, id);
   const snapshot = request.snapshots[0];
   const legalVersion = request.legalRuleVersion;
@@ -71,6 +71,13 @@ export default async function ReviewRequestPage({
         }
         actions={<StatusBadge kind="request" status={request.status} />}
       />
+      {saved === "1" ? (
+        <Alert role="status" className="border-success/30 bg-success/8">
+          <AlertTitle>
+            Draft saved. Review the complete message before approving.
+          </AlertTitle>
+        </Alert>
+      ) : null}
       {error ? (
         <Alert variant="destructive">
           <AlertTitle>This request could not be approved</AlertTitle>

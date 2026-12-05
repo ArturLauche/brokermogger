@@ -1,4 +1,5 @@
 import type { RequestType, RequestChannel } from "@prisma/client";
+import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
 import { legalRuleAllowsChannel } from "@/lib/jurisdiction/channels";
 
 import { AppError } from "@/lib/core/errors";
@@ -36,7 +37,7 @@ export async function assertCurrentLegalBasisInTx(
   await tx.$executeRaw`SELECT 1 FROM "Jurisdiction" WHERE id = ${request.jurisdictionId} FOR SHARE`;
   await tx.$executeRaw`SELECT 1 FROM "LegalRule" WHERE id = ${reference.legalRuleId} FOR SHARE`;
   const now = new Date();
-  const current = await tx.legalRuleVersion.findFirst({
+  const versions = await tx.legalRuleVersion.findMany({
     where: {
       legalRuleId: reference.legalRuleId,
       status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
@@ -51,21 +52,21 @@ export async function assertCurrentLegalBasisInTx(
     orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
     select: {
       id: true,
+      legalRuleId: true,
       status: true,
+      effectiveFrom: true,
       effectiveUntil: true,
+      updatedAt: true,
       supportedRequestTypes: true,
       verificationRequirements: true,
       legalBasisText: true,
       deadlineDays: true,
     },
   });
-  // Include withdrawn versions when picking the latest: their predecessors must
-  // not silently become eligible again. A future replacement stays inactive.
+  const [current] = selectEffectiveLegalRuleVersions(versions, now);
   if (
     !current ||
     current.id !== request.legalRuleVersionId ||
-    current.status !== "PUBLISHED" ||
-    (current.effectiveUntil && current.effectiveUntil <= now) ||
     !current.supportedRequestTypes.includes(request.requestType) ||
     !legalRuleAllowsChannel(current.verificationRequirements, request.channel)
   )

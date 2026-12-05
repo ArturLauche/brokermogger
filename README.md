@@ -2,7 +2,7 @@
 
 Brokermogger is a free, open-source workspace for preparing, approving and tracking privacy requests to data brokers. Review the exact message, recipient and delivery channel before authorising a request. External broker email is disabled by default.
 
-The included catalogue contains fictional examples and three inactive, sourced drafts. An operator must verify real broker contacts, methods and coverage before enabling sending. Brokermogger does not provide legal advice or guarantee removal.
+The included catalogue contains fictional examples, two inactive sourced drafts and one verified manual route: LiveRamp's California opt-out. An operator must verify real broker contacts, methods and coverage before enabling sending. The LiveRamp route prepares a manual submission only; the user completes the broker's form. Brokermogger does not provide legal advice or guarantee removal.
 
 [Run locally](#run-locally) · [Deploy](#deploy) · [Documentation](#documentation) · [Security](#security)
 

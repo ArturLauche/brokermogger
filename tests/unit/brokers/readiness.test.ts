@@ -170,4 +170,15 @@ describe("broker readiness and activation", () => {
       )
     ).toBe(false);
   });
+
+  it("evaluates broker lastVerifiedAt against the supplied now timestamp", () => {
+    const fixedNow = new Date("2026-10-05T12:00:00Z");
+    const verifiedAfterFixedNow = new Date("2026-10-06T00:00:00Z");
+    expect(
+      evaluateBrokerActivation(
+        broker({ lastVerifiedAt: verifiedAfterFixedNow }),
+        fixedNow
+      ).sendable
+    ).toBe(false);
+  });
 });

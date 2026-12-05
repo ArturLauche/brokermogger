@@ -102,6 +102,20 @@ describe("immutable catalogue versions", () => {
         legalBasisText: "Synthetic prematurely published DPDP rights",
       },
     });
+    const canceledAt = new Date("2023-08-11T00:00:00Z");
+    const canceled = await testPrisma.legalRuleVersion.create({
+      data: {
+        ...content,
+        deadlineRule: content.deadlineRule ?? Prisma.JsonNull,
+        verificationRequirements: content.verificationRequirements ?? Prisma.JsonNull,
+        templateClauses: content.templateClauses ?? Prisma.JsonNull,
+        additionalSources: content.additionalSources ?? Prisma.JsonNull,
+        version: 3,
+        status: "SUPERSEDED",
+        effectiveFrom: new Date("2024-01-01T00:00:00Z"),
+        updatedAt: canceledAt,
+      },
+    });
     const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
       where: { code: "US-OTHER" },
     });
@@ -132,6 +146,9 @@ describe("immutable catalogue versions", () => {
     });
     expect(archived.status).toBe("ARCHIVED");
     expect(archived.legalBasisText).toBe(legacy.legalBasisText);
+    await expect(
+      testPrisma.legalRuleVersion.findUniqueOrThrow({ where: { id: canceled.id } })
+    ).resolves.toMatchObject({ status: "ARCHIVED", updatedAt: canceledAt });
     expect(
       (await testPrisma.legalRule.findUniqueOrThrow({ where: { id: generic.id } }))
         .isActive

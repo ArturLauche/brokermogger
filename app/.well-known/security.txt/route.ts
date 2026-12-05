@@ -29,7 +29,9 @@ export async function GET(): Promise<Response> {
       ? { canonicalUrl: absoluteUrl(env.APP_BASE_URL, "/.well-known/security.txt") }
       : {}),
     expiresAt,
-    policyUrl: `${repositoryUrl}/blob/main/SECURITY.md`,
+    ...(new URL(repositoryUrl).protocol === "https:"
+      ? { policyUrl: `${repositoryUrl}/blob/main/SECURITY.md` }
+      : {}),
   });
 
   return new Response(body, {

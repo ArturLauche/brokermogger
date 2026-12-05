@@ -48,7 +48,8 @@ export interface BrokerSendableDecision {
 }
 
 export function evaluateBrokerSendable(
-  broker: BrokerSendableInput
+  broker: BrokerSendableInput,
+  now = new Date()
 ): BrokerSendableDecision {
   const reasons: string[] = [];
 
@@ -66,7 +67,7 @@ export function evaluateBrokerSendable(
   if (!broker.lastVerifiedAt) reasons.push("The broker has no last verified date.");
   else if (!Number.isFinite(broker.lastVerifiedAt.getTime()))
     reasons.push("The broker has an invalid last verified date.");
-  else if (broker.lastVerifiedAt.getTime() > Date.now())
+  else if (broker.lastVerifiedAt.getTime() > now.getTime())
     reasons.push("The broker’s last verified date is in the future.");
 
   if (!broker.sourceUrl) reasons.push("The broker has no source URL.");
