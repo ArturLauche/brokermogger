@@ -1,6 +1,42 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import next from "@next/eslint-plugin-next";
+import importX from "eslint-plugin-import-x";
+import jsxA11y from "eslint-plugin-jsx-a11y-x";
+import reactDom from "eslint-plugin-react-dom";
+import hooks from "eslint-plugin-react-hooks";
+import reactJsx from "eslint-plugin-react-jsx";
+import reactX from "eslint-plugin-react-x";
+import globals from "globals";
+import tseslint from "typescript-eslint";
+
+const sourceFiles = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+
+const reactSyntax = [
+  {
+    selector: `JSXText[raw=/['">}]/]`,
+    message: "Escape punctuation in JSX text or put it in a string expression.",
+  },
+  {
+    selector:
+      "CallExpression[callee.type='MemberExpression'][callee.object.type='ThisExpression'][callee.property.name='isMounted']",
+    message: "Do not use the removed React isMounted API.",
+  },
+  {
+    selector: "JSXAttribute[name.name='ref'] > Literal[value=/./]",
+    message: "Use a ref object or callback instead of a string ref.",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value='react-dom/server'] > ImportSpecifier[imported.name='renderToNodeStream'], MemberExpression[object.name='ReactDOMServer'][property.name='renderToNodeStream']",
+    message:
+      "Use renderToPipeableStream instead of the deprecated renderToNodeStream API.",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value='react-dom'] > ImportSpecifier[imported.name=/^(render|hydrate|unmountComponentAtNode|findDOMNode)$/], MemberExpression[object.name='ReactDOM'][property.name=/^(render|hydrate|unmountComponentAtNode|findDOMNode)$/]",
+    message: "Use the React 19 root APIs or a ref instead of the removed ReactDOM API.",
+  },
+];
 
 /**
  * Architectural guard rails that are enforced by the linter:
@@ -14,8 +50,48 @@ import nextTs from "eslint-config-next/typescript";
  *     logger so that redaction is always applied.
  */
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  {
+    name: "brokermogger/framework",
+    files: sourceFiles,
+    extends: [next.configs["core-web-vitals"], hooks.configs.flat.recommended],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+    plugins: {
+      "import-x": importX,
+      "jsx-a11y": jsxA11y,
+      "react-dom": reactDom,
+      "react-jsx": reactJsx,
+      "react-x": reactX,
+    },
+    rules: {
+      "import-x/no-anonymous-default-export": "warn",
+      "jsx-a11y/alt-text": ["warn", { elements: ["img"], img: ["Image"] }],
+      "jsx-a11y/aria-props": "warn",
+      "jsx-a11y/aria-proptypes": "warn",
+      "jsx-a11y/aria-unsupported-elements": "warn",
+      "jsx-a11y/role-has-required-aria-props": "warn",
+      "jsx-a11y/role-supports-aria-props": "warn",
+      "react-dom/no-dangerously-set-innerhtml-with-children": "error",
+      "react-dom/no-find-dom-node": "error",
+      "react-dom/no-hydrate": "error",
+      "react-dom/no-render": "error",
+      "react-dom/no-render-return-value": "error",
+      "react-jsx/no-children-prop": "error",
+      "react-jsx/no-comment-textnodes": "error",
+      "react-x/no-component-will-mount": "error",
+      "react-x/no-component-will-receive-props": "error",
+      "react-x/no-component-will-update": "error",
+      "react-x/no-direct-mutation-state": "error",
+      "react-x/no-missing-component-display-name": "error",
+      "react-x/no-missing-key": "error",
+    },
+  },
+  ...tseslint.configs.recommended,
+  {
+    rules: { "@typescript-eslint/no-unused-expressions": "warn" },
+  },
   globalIgnores([
     ".tmp/**",
     ".next/**",
@@ -64,6 +140,7 @@ const eslintConfig = defineConfig([
       ],
       "no-restricted-syntax": [
         "error",
+        ...reactSyntax,
         {
           selector:
             "MemberExpression[object.object.name='process'][object.property.name='env']",
@@ -149,7 +226,7 @@ const eslintConfig = defineConfig([
       "instrumentation.ts",
     ],
     rules: {
-      "no-restricted-syntax": "off",
+      "no-restricted-syntax": ["error", ...reactSyntax],
       "no-console": "off",
     },
   },
