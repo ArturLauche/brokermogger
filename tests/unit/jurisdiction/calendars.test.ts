@@ -36,6 +36,33 @@ describe("public-holiday calendars", () => {
     expect(acrossJuly.deadlineIsEstimate).toBe(false);
     expect(target("2025-12-30").deadlineIsEstimate).toBe(true);
     expect(target("2027-12-31").deadlineIsEstimate).toBe(true);
+
+    const boundaryPolicy = {
+      ...policy,
+      calendar: {
+        ...calendar,
+        validFrom: "2026-01-05",
+        validThrough: "2026-01-09",
+        holidays: ["2026-01-05"],
+        reviewedOn: "2026-01-05",
+        sourceUrl: "https://example.invalid/calendar",
+      },
+    };
+    const boundaries = [
+      { receipt: "2026-01-01", due: "2026-01-02", estimated: true },
+      { receipt: "2026-01-04", due: "2026-01-06", estimated: false },
+      { receipt: "2026-01-08", due: "2026-01-09", estimated: false },
+      { receipt: "2026-01-09", due: "2026-01-12", estimated: true },
+    ];
+    for (const { receipt, due, estimated } of boundaries) {
+      expect(
+        responseTarget({ policy: boundaryPolicy, receiptOn: receipt, timeZone: "UTC" }),
+        receipt
+      ).toMatchObject({
+        deadlineOn: new Date(`${due}T00:00:00Z`),
+        deadlineIsEstimate: estimated,
+      });
+    }
   });
 
   it("reports active, expiring, expired, missing, and unverified coverage", () => {

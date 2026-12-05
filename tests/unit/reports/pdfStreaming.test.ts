@@ -104,19 +104,20 @@ describe("PDF report streaming", () => {
   it("observes a PDF stream error while waiting for a database page", async () => {
     const job = makeJob();
     const error = new Error("PDF stream failed");
+    const page = Promise.withResolvers<ReturnType<typeof makeRow>[]>();
     vi.spyOn(PDFDocument.prototype, "text").mockImplementationOnce(function (
       this: PDFKit.PDFDocument
     ) {
+      this.once("close", () => page.resolve([makeRow(0)]));
       setImmediate(() => this.destroy(error));
       return this;
     });
-    mocks.loadReportPage.mockImplementationOnce(
-      () => new Promise((resolve) => setTimeout(() => resolve([makeRow(0)]), 20))
-    );
+    mocks.loadReportPage.mockReturnValueOnce(page.promise);
 
     await expect(renderReportForJob(job)).rejects.toBe(error);
     expect(mocks.failReportGeneration).toHaveBeenCalledWith(job);
     expect(mocks.storePrivateFile).not.toHaveBeenCalled();
+    expect(mocks.publishReportFile).not.toHaveBeenCalled();
   });
 
   it("streams multi-page PDF reports, yields between pages, and publishes accurate counts", async () => {

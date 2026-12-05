@@ -239,16 +239,19 @@ describe("private, complete and recoverable reports", () => {
       await changeReportJob(f.actor, { id: report.id, operation: "cancel" });
       return put(object);
     });
-    await renderReportForJob(current);
+    await expect(renderReportForJob(current)).resolves.toEqual({
+      message: "Report generation was cancelled before publication.",
+    });
     const row = await testPrisma.report.findUniqueOrThrow({ where: { id: report.id } });
     expect(row).toMatchObject({
       status: "FAILED",
       evidenceFileId: null,
       generationLeaseToken: null,
     });
-    expect(
-      await testPrisma.evidenceFile.count({ where: { storageState: "PURGED" } })
-    ).toBe(1);
+    const files = await testPrisma.evidenceFile.findMany();
+    expect(files).toHaveLength(1);
+    expect(files[0]!.storageState).toBe("PURGED");
+    await expect(storage.exists(files[0]!.storageKey)).resolves.toBe(false);
     expect(await testPrisma.notification.count({ where: { type: "REPORT_READY" } })).toBe(
       0
     );
