@@ -36,13 +36,13 @@ export function suggestClassification(text: string): BrokerResponseClassificatio
   // Guard against future-tense promises ("we will delete within 30 days"),
   // which are acknowledgements rather than completed removals.
   const hasFuturePromise =
-    /\b(will (be )?(deleted|removed|processed|completed)|within \d+ (business |calendar )?days)\b/.test(
+    /\b(will (be )?(deleted|removed|processed|completed|opted out|suppressed|added to)|within \d+ (business |calendar )?days)\b/.test(
       lower
     );
 
   if (
     !hasFuturePromise &&
-    /\b(we have (deleted|removed|opted you out|suppressed)|your (data|information) has been (deleted|removed|suppressed)|request has been (completed|processed|fulfilled)|opted out of (the )?(sale|sharing)|added to our suppression list|no personal (data|information|records) (was |were )?found)\b/.test(
+    /\b(we have (?:(?:deleted|removed|suppressed) your (?:data|personal information|information|records)|opted you out)|your (?:data|information|personal information) has been (?:deleted|removed|suppressed)|(?:your )?request has been (?:completed|fulfilled)|you have been opted out of (?:the )?(?:sale|sharing)|(?:you have|your email has|your data has) been added to our suppression list)\b/.test(
       lower
     )
   ) {

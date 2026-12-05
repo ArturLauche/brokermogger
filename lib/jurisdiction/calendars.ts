@@ -14,47 +14,31 @@ export type HolidayCalendar = NonNullable<DeadlinePolicy["calendar"]>;
 export const CALENDAR_EXPIRY_WARNING_DAYS = 60;
 
 /**
- * California State Holidays (2026–2027) per California Government Code § 6700
- * and California Secretary of State published schedule.
- * Observed dates are included where a fixed holiday falls on a weekend
- * (e.g., 2026-07-03 observed for Saturday July 4; 2027-07-05 observed for
- * Sunday July 4; 2027-12-24 observed for Saturday December 25).
+ * California Secretary of State's published 2026 closure schedule.
+ * This is reference data only: applicability to CCPA response timing has not
+ * been verified. In particular, Saturday July 4 does not move to Friday here.
  */
-export const US_CA_STATE_HOLIDAYS_2026_2027: HolidayCalendar =
-  holidayCalendarSchema.parse({
-    validFrom: "2026-01-01",
-    validThrough: "2027-12-31",
-    holidays: [
-      // 2026
-      "2026-01-01", // New Year's Day
-      "2026-01-19", // Martin Luther King Jr. Day
-      "2026-02-16", // Presidents' Day
-      "2026-03-31", // Cesar Chavez Day
-      "2026-05-25", // Memorial Day
-      "2026-07-03", // Independence Day (observed)
-      "2026-09-07", // Labor Day
-      "2026-11-11", // Veterans Day
-      "2026-11-26", // Thanksgiving Day
-      "2026-11-27", // Day after Thanksgiving
-      "2026-12-25", // Christmas Day
-      // 2027
-      "2027-01-01", // New Year's Day
-      "2027-01-18", // Martin Luther King Jr. Day
-      "2027-02-15", // Presidents' Day
-      "2027-03-31", // Cesar Chavez Day
-      "2027-05-31", // Memorial Day
-      "2027-07-05", // Independence Day (observed)
-      "2027-09-06", // Labor Day
-      "2027-11-11", // Veterans Day
-      "2027-11-25", // Thanksgiving Day
-      "2027-11-26", // Day after Thanksgiving
-      "2027-12-24", // Christmas Day (observed)
-    ],
-    nonWorkingWeekdays: [0, 6],
-    sourceUrl: "https://www.sos.ca.gov/state-holidays",
-    reviewedOn: "2026-12-05",
-    verified: true,
-  });
+export const US_CA_STATE_HOLIDAYS_2026: HolidayCalendar = holidayCalendarSchema.parse({
+  validFrom: "2026-01-01",
+  validThrough: "2026-12-31",
+  holidays: [
+    "2026-01-01",
+    "2026-01-19",
+    "2026-02-16",
+    "2026-03-31",
+    "2026-05-25",
+    "2026-07-04",
+    "2026-09-07",
+    "2026-11-11",
+    "2026-11-26",
+    "2026-11-27",
+    "2026-12-25",
+  ],
+  nonWorkingWeekdays: [0, 6],
+  sourceUrl: "https://www.sos.ca.gov/state-holidays",
+  reviewedOn: "2026-12-05",
+  verified: false,
+});
 
 /**
  * U.S. Federal Holidays (2026–2027) per U.S. Office of Personnel Management

@@ -51,6 +51,20 @@ describe("suggestClassification", () => {
     ).toBe("AUTO_ACKNOWLEDGEMENT");
   });
 
+  it("does not mistake pending, negated, or ambiguous responses for completion", () => {
+    expect(
+      suggestClassification(
+        "We received your request. You will be opted out of the sale of your personal information."
+      )
+    ).toBe("AUTO_ACKNOWLEDGEMENT");
+    expect(
+      suggestClassification("You have not been added to our suppression list.")
+    ).toBe("UNCLEAR");
+    expect(
+      suggestClassification("Your request has been processed and is pending review.")
+    ).toBe("UNCLEAR");
+  });
+
   it("classifies acknowledgements, extensions, and out-of-scope bounces conservatively", () => {
     expect(
       suggestClassification(
