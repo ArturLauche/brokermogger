@@ -30,6 +30,7 @@ import {
   UK_GDPR_RESPONSE_POLICY,
   CCPA_RESPONSE_POLICY,
   CCPA_OPT_OUT_POLICY,
+  PIPEDA_RESPONSE_POLICY,
 } from "./deadline-policies";
 
 /**
@@ -1498,6 +1499,89 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
         lastReviewedAt: LAST_REVIEWED_AT,
         reviewedBy: REVIEWED_BY,
         effectiveFrom: "2014-07-02T00:00:00.000Z",
+        changeNotes: INITIAL_CHANGE_NOTES,
+      },
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // Canada (PIPEDA)
+  // -------------------------------------------------------------------------
+  {
+    jurisdictionCode: "CA",
+    key: "pipeda-access-correction-withdrawal",
+    lawName:
+      "Personal Information Protection and Electronic Documents Act (S.C. 2000, c. 5)",
+    shortName: "PIPEDA (Canada)",
+    description:
+      "Access, correction and withdrawal of consent for commercial organizations subject to federal PIPEDA. Substantially similar provincial laws (Quebec Law 25, Alberta PIPA, British Columbia PIPA) may apply instead.",
+    isActive: true,
+    versions: [
+      {
+        version: 1,
+        status: "PUBLISHED",
+        supportedRequestTypes: ["ACCESS", "CORRECTION", "CONSENT_WITHDRAWAL", "OPT_OUT"],
+        legalBasisText:
+          "PIPEDA sections 8–9 and Schedule 1 Principles 4.3.8 (Withdrawal of Consent) and 4.9 (Individual Access and Correction)",
+        deadlineDays: 30,
+        deadlineRule: {
+          policy: PIPEDA_RESPONSE_POLICY,
+          baseDays: 30,
+          dayType: "CALENDAR",
+          startsFrom: "recorded receipt of the written request",
+          extension: {
+            possible: true,
+            additionalDays: 30,
+            maxTotalDays: 60,
+            noticeRequired: true,
+            conditions: [
+              "PIPEDA section 8(4) allows up to 30 additional calendar days with written notice within the initial 30 days.",
+            ],
+          },
+          conditions: PIPEDA_RESPONSE_POLICY.conditions,
+          verified: PIPEDA_RESPONSE_POLICY.verified,
+          notes: PIPEDA_RESPONSE_POLICY.notes,
+        },
+        verificationRequirements: {
+          identityVerificationExpected: true,
+          governmentIdExpected: false,
+          accountRequired: false,
+          authorisedAgentSupported: null,
+          notarisationExpected: false,
+          dataMinimisationNote:
+            "Organizations may ask only for sufficient information to confirm identity and locate records; avoid sending government ID unless specifically required.",
+        },
+        escalationPath:
+          "If the organization does not respond within the statutory period or refuses the request without a valid exemption, the individual may file a complaint with the Office of the Privacy Commissioner of Canada (OPC), or the applicable provincial privacy commissioner.",
+        escalationAuthority: "Office of the Privacy Commissioner of Canada (OPC)",
+        escalationUrl: "https://www.priv.gc.ca/en/report-a-concern/",
+        templateClauses: [
+          "request-identification",
+          "legal-basis",
+          "identifier-list",
+          "consent-withdrawal",
+          "direct-marketing-objection",
+          "scope-limitation",
+          "verification-minimisation",
+          "confirmation-request",
+          "household-consent-statement",
+        ],
+        riskNotes:
+          "PIPEDA applies to private-sector commercial activities across Canada where substantially similar provincial legislation (Quebec Law 25, Alberta PIPA, British Columbia PIPA) does not govern. It does not establish a general unconditional right to erasure. Not reviewed by counsel.",
+        requiresLegalReview: true,
+        confidence: "LOW",
+        sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/p-8.6/page-2.html",
+        sourceTitle:
+          "Justice Laws Website (Canada), Personal Information Protection and Electronic Documents Act (PIPEDA)",
+        additionalSources: [
+          {
+            title: "Office of the Privacy Commissioner of Canada — Report a concern",
+            url: "https://www.priv.gc.ca/en/report-a-concern/",
+          },
+        ],
+        lastReviewedAt: LAST_REVIEWED_AT,
+        reviewedBy: REVIEWED_BY,
+        effectiveFrom: "2001-01-01T00:00:00.000Z",
         changeNotes: INITIAL_CHANGE_NOTES,
       },
     ],

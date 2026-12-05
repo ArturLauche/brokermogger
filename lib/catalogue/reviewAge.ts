@@ -1,4 +1,7 @@
 /** Operational review reminders; these do not alter legal or sending eligibility. */
+import { calendarCoverageStatus } from "@/lib/jurisdiction/calendars";
+import { readDeadlinePolicy } from "@/lib/jurisdiction/deadlines";
+
 export const BROKER_REVIEW_INTERVAL_DAYS = 90;
 export const LEGAL_REVIEW_INTERVAL_DAYS = 180;
 const DAY_MS = 86_400_000;
@@ -28,4 +31,10 @@ export function reviewAge(
     days,
     label: `Reviewed ${days} ${days === 1 ? "day" : "days"} ago${state === "stale" ? " · review due" : ""}`,
   };
+}
+
+/** Advisory check for holiday calendar coverage embedded in a legal rule's deadlineRule. */
+export function calendarCoverageReview(deadlineRule: unknown, now = new Date()) {
+  const policy = readDeadlinePolicy(deadlineRule);
+  return calendarCoverageStatus(policy?.calendar, now);
 }

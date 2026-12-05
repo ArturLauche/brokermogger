@@ -245,4 +245,24 @@ describe("legal rule seed data", () => {
     }
     expect(versionsFor("DE")[0]?.escalationPath).toMatch(/state and federal/);
   });
+
+  it("includes sourced Canada PIPEDA rights without claiming an unconditional erasure right", () => {
+    const versions = versionsFor("CA");
+    expect(versions).toHaveLength(1);
+    const pipeda = versions[0]!;
+    expect(pipeda.supportedRequestTypes).toEqual([
+      "ACCESS",
+      "CORRECTION",
+      "CONSENT_WITHDRAWAL",
+      "OPT_OUT",
+    ]);
+    expect(pipeda.confidence).toBe("LOW");
+    expect(pipeda.requiresLegalReview).toBe(true);
+    expect(pipeda.escalationAuthority).toContain("Privacy Commissioner of Canada");
+    expect(deadlinePolicySchema.parse(pipeda.deadlineRule.policy)).toMatchObject({
+      unit: "CALENDAR_DAYS",
+      period: 30,
+      extension: { unit: "CALENDAR_DAYS", period: 30, noticeRequired: true },
+    });
+  });
 });

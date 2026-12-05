@@ -1,4 +1,5 @@
 import type { DeadlinePolicy } from "@/lib/jurisdiction/deadlines";
+import { US_CA_STATE_HOLIDAYS_2026_2027 } from "@/lib/jurisdiction/calendars";
 
 /** Primary-source timing review: 2026-09-30. Holiday coverage is deliberately not invented. */
 export const GDPR_RESPONSE_POLICY: DeadlinePolicy = {
@@ -68,10 +69,35 @@ export const CCPA_OPT_OUT_POLICY: DeadlinePolicy = {
   ...CCPA_RESPONSE_POLICY,
   unit: "BUSINESS_DAYS",
   period: 15,
+  calendar: US_CA_STATE_HOLIDAYS_2026_2027,
   extension: null,
   conditions: [
     "Sale or sharing opt-out must be implemented as soon as feasible. It is distinct from deletion.",
   ],
   notes:
-    "California Attorney General CCPA opt-out FAQ. The 15-business-day period is sourced; the applicable non-working-day and holiday calendar requires operator verification. Without it the calculation is explicitly estimated.",
+    "California Attorney General CCPA opt-out FAQ. The 15-business-day period uses the verified California state holiday calendar for 2026–2027 (sos.ca.gov/state-holidays); dates outside that declared coverage revert to estimated targets.",
+};
+
+export const PIPEDA_RESPONSE_POLICY: DeadlinePolicy = {
+  version: 1,
+  unit: "CALENDAR_DAYS",
+  period: 30,
+  startsFrom: "RECEIPT",
+  sourceUrl: "https://laws-lois.justice.gc.ca/eng/acts/p-8.6/page-2.html",
+  verified: true,
+  rollForward: "NONE",
+  calendar: null,
+  extension: {
+    unit: "CALENDAR_DAYS",
+    period: 30,
+    noticeRequired: true,
+    conditions:
+      "PIPEDA section 8(4) allows an extension of up to 30 additional days if meeting the time limit would unreasonably interfere with the organization's activities, or if time is needed for consultations or conversion to an alternative format, with written notice within the initial 30 days.",
+  },
+  conditions: [
+    "Applies to commercial organizations subject to federal PIPEDA. Substantially similar provincial laws (Quebec Law 25, Alberta PIPA, British Columbia PIPA) may apply instead for intra-provincial matters.",
+    "PIPEDA provides statutory rights of access, correction and consent withdrawal; it does not grant a general unconditional erasure right.",
+  ],
+  notes:
+    "PIPEDA section 8(3)–(4) response timing for access requests. Correction and consent withdrawal follow reasonable-time principles; verify provincial scope and legal retention exceptions.",
 };
