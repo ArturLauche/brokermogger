@@ -45,4 +45,15 @@ describe("ESLint framework diagnostics", () => {
       )
     ).toEqual([]);
   }, 30_000);
+  it("reports legacy React APIs even when imported under an alias", async () => {
+    const issues = await diagnostics(`
+      import { renderToNodeStream as render } from "react-dom/server";
+      import ReactDOM from "react-dom";
+      export const legacy = [render, ReactDOM.unmountComponentAtNode];
+    `);
+    expect(issues.filter(({ ruleId }) => ruleId === "no-restricted-syntax")).toEqual([
+      { ruleId: "no-restricted-syntax", severity: 2 },
+      { ruleId: "no-restricted-syntax", severity: 2 },
+    ]);
+  }, 30_000);
 });

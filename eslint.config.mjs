@@ -11,6 +11,33 @@ import tseslint from "typescript-eslint";
 
 const sourceFiles = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
 
+const reactSyntax = [
+  {
+    selector: `JSXText[raw=/['">}]/]`,
+    message: "Escape punctuation in JSX text or put it in a string expression.",
+  },
+  {
+    selector:
+      "CallExpression[callee.type='MemberExpression'][callee.object.type='ThisExpression'][callee.property.name='isMounted']",
+    message: "Do not use the removed React isMounted API.",
+  },
+  {
+    selector: "JSXAttribute[name.name='ref'] > Literal[value=/./]",
+    message: "Use a ref object or callback instead of a string ref.",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value='react-dom/server'] > ImportSpecifier[imported.name='renderToNodeStream'], MemberExpression[object.name='ReactDOMServer'][property.name='renderToNodeStream']",
+    message:
+      "Use renderToPipeableStream instead of the deprecated renderToNodeStream API.",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value='react-dom'] > ImportSpecifier[imported.name=/^(render|hydrate|unmountComponentAtNode|findDOMNode)$/], MemberExpression[object.name='ReactDOM'][property.name=/^(render|hydrate|unmountComponentAtNode|findDOMNode)$/]",
+    message: "Use the React 19 root APIs or a ref instead of the removed ReactDOM API.",
+  },
+];
+
 /**
  * Architectural guard rails that are enforced by the linter:
  *
@@ -113,19 +140,7 @@ const eslintConfig = defineConfig([
       ],
       "no-restricted-syntax": [
         "error",
-        {
-          selector: `JSXText[raw=/['">}]/]`,
-          message: "Escape punctuation in JSX text or put it in a string expression.",
-        },
-        {
-          selector:
-            "CallExpression[callee.type='MemberExpression'][callee.object.type='ThisExpression'][callee.property.name='isMounted']",
-          message: "Do not use the removed React isMounted API.",
-        },
-        {
-          selector: "JSXAttribute[name.name='ref'] > Literal[value=/./]",
-          message: "Use a ref object or callback instead of a string ref.",
-        },
+        ...reactSyntax,
         {
           selector:
             "MemberExpression[object.object.name='process'][object.property.name='env']",
@@ -211,7 +226,7 @@ const eslintConfig = defineConfig([
       "instrumentation.ts",
     ],
     rules: {
-      "no-restricted-syntax": "off",
+      "no-restricted-syntax": ["error", ...reactSyntax],
       "no-console": "off",
     },
   },
