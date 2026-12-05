@@ -106,11 +106,11 @@ describe("PDF report streaming", () => {
     const error = new Error("PDF stream failed");
     const page = Promise.withResolvers<ReturnType<typeof makeRow>[]>();
     const pageRequested = Promise.withResolvers<void>();
-    let document: PDFKit.PDFDocument | undefined;
+    const document = Promise.withResolvers<PDFKit.PDFDocument>();
     vi.spyOn(PDFDocument.prototype, "text").mockImplementationOnce(function (
       this: PDFKit.PDFDocument
     ) {
-      document = this;
+      document.resolve(this);
       return this;
     });
     mocks.loadReportPage.mockImplementationOnce(() => {
@@ -121,7 +121,7 @@ describe("PDF report streaming", () => {
     const rendering = renderReportForJob(job);
     const rejected = expect(rendering).rejects.toBe(error);
     await pageRequested.promise;
-    const doc = document!;
+    const doc = await document.promise;
     const closed = new Promise<void>((resolve) => doc.once("close", resolve));
     doc.destroy(error);
     await closed;
