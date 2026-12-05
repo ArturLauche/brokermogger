@@ -7,12 +7,19 @@ import { emptyResult, type SeedStepResult } from "./types";
 import { hasSameSeedContent } from "./versioning";
 
 export async function seedRequestTemplates(
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  jurisdictionCodes?: readonly string[]
 ): Promise<SeedStepResult> {
   const result = emptyResult("Request templates");
   const jurisdictionIds = await loadJurisdictionIds(prisma);
   let addedVersions = 0;
   for (const template of REQUEST_TEMPLATES) {
+    if (
+      jurisdictionCodes &&
+      template.jurisdictionCode &&
+      !jurisdictionCodes.includes(template.jurisdictionCode)
+    )
+      continue;
     const jurisdictionId = template.jurisdictionCode
       ? requireJurisdictionId(jurisdictionIds, template.jurisdictionCode)
       : null;

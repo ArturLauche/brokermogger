@@ -8,10 +8,7 @@ import { seedRequestTemplates } from "@/prisma/seeds/templates";
 import { testActor } from "./actor";
 import { testPrisma } from "./db";
 
-export async function workflowFixture(brokerCount = 1) {
-  await seedJurisdictions(testPrisma);
-  await seedLegalRules(testPrisma);
-  await seedRequestTemplates(testPrisma);
+export async function workflowProfileFixture() {
   const user = await testPrisma.user.create({
     data: { email: `${randomUUID()}@example.org`, createdAt: new Date("2025-01-01") },
   });
@@ -32,6 +29,22 @@ export async function workflowFixture(brokerCount = 1) {
   const profile = await testPrisma.userProfile.findUniqueOrThrow({
     where: { id: setup.profileId },
   });
+  return { user, actor, profile };
+}
+
+/** Use shipped catalogue data for the German profile and any other packs the test needs. */
+export async function workflowFixture({
+  brokerCount = 1,
+  catalogue = ["DE"],
+}: {
+  brokerCount?: number;
+  catalogue?: readonly string[] | "all";
+} = {}) {
+  const jurisdictionCodes = catalogue === "all" ? undefined : catalogue;
+  await seedJurisdictions(testPrisma, jurisdictionCodes);
+  await seedLegalRules(testPrisma, jurisdictionCodes);
+  await seedRequestTemplates(testPrisma, jurisdictionCodes);
+  const { user, actor, profile } = await workflowProfileFixture();
   const identifier = await testPrisma.profileIdentifier.findFirstOrThrow({
     where: { profileId: profile.id, type: "EMAIL", isPrimary: true },
   });

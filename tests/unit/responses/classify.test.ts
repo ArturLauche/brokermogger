@@ -37,32 +37,28 @@ describe("suggestClassification", () => {
     ).toBe("REJECTED");
   });
 
-  it("classifies confirmed completion and opt-out suppression, but not future promises", () => {
-    expect(
-      suggestClassification("You have been opted out of the sale of personal data.")
-    ).toBe("CONFIRMED_COMPLETED");
-    expect(
-      suggestClassification("Your email has been added to our suppression list.")
-    ).toBe("CONFIRMED_COMPLETED");
-    expect(
-      suggestClassification(
-        "We have received your privacy request and your data will be deleted within 30 days."
-      )
-    ).toBe("AUTO_ACKNOWLEDGEMENT");
-  });
-
-  it("does not mistake pending, negated, or ambiguous responses for completion", () => {
-    expect(
-      suggestClassification(
-        "We received your request. You will be opted out of the sale of your personal information."
-      )
-    ).toBe("AUTO_ACKNOWLEDGEMENT");
-    expect(
-      suggestClassification("You have not been added to our suppression list.")
-    ).toBe("UNCLEAR");
-    expect(
-      suggestClassification("Your request has been processed and is pending review.")
-    ).toBe("UNCLEAR");
+  it("distinguishes confirmed, future, negated and ambiguous completion wording", () => {
+    const replies = [
+      ["You have been opted out of the sale of personal data.", "CONFIRMED_COMPLETED"],
+      ["Your email has been added to our suppression list.", "CONFIRMED_COMPLETED"],
+      [
+        "We have received your privacy request and your data will be deleted within 30 days.",
+        "AUTO_ACKNOWLEDGEMENT",
+      ],
+      [
+        "We received your request. You will be opted out of the sale of your personal information.",
+        "AUTO_ACKNOWLEDGEMENT",
+      ],
+      [
+        "We received your request. Your email has been added to our suppression list. Your data will be deleted within 30 days.",
+        "AUTO_ACKNOWLEDGEMENT",
+      ],
+      ["You have not been added to our suppression list.", "UNCLEAR"],
+      ["Your request has been processed and is pending review.", "UNCLEAR"],
+    ] as const;
+    for (const [reply, expected] of replies) {
+      expect(suggestClassification(reply), reply).toBe(expected);
+    }
   });
 
   it("classifies acknowledgements, extensions, and out-of-scope bounces conservatively", () => {

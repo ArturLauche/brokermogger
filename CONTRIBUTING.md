@@ -26,6 +26,35 @@ CI also runs `npm run check:env`, `npm run test:integration`, `npm run build` an
 
 UI screens must match `docs/ui-spec.md`.
 
+## Run and debug the test suites
+
+Use the Node version in `.nvmrc` and install the locked dependencies with
+`npm ci --include=dev`, then run `npx prisma generate`. Run `npm run verify` for the environment, type, lint,
+format, unit and component checks.
+
+Start PostgreSQL with `docker compose up -d --wait postgres-test`. Set
+`TEST_DATABASE_URL` using the port-5433 example in `.env.example` and run
+`npm run test:integration`. The integration project deploys migrations and
+resets application tables before each test. Give each concurrent invocation
+its own disposable database with a name ending in `_test`. A single invocation
+runs integration files serially. Routine workflow fixtures load the catalogue
+for their scenario. The seed suites exercise the full seed writers.
+
+Narrow a failure by passing a file and an optional test-name filter, for example
+`npm run test:integration -- tests/integration/domain/approvalDispatch.test.ts`
+or `npm run test:integration -- tests/integration/jobs/reports.test.ts -t "during storage"`.
+For SQL diagnostics on synthetic data, rerun the failing test with
+`TEST_LOG_QUERIES=true`. Leave query logging off when comparing timings.
+
+For the production browser gate, follow the environment in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml). Install Chromium with
+`npm run test:e2e:install`, run `SKIP_ENV_VALIDATION=true NODE_ENV=production npm run build`,
+and deploy migrations to a separate browser schema in the test database.
+Run `CI=true npm run test:e2e` with that schema, mock mail, external sending
+disabled and local storage shared by the standalone server and worker.
+Inspect failures with `npx playwright show-report`. With Docker available,
+run `npm run test:docker` for the separate-runtime and restore smoke check.
+
 ## AI agents and AI-assisted work
 
 AI work is welcome, but it must be visible. Do not present generated code as

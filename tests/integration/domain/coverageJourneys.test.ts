@@ -5,6 +5,7 @@ import { US_PRIVACY_PACKS } from "@/lib/jurisdiction/us";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
 import { LEGAL_RULES } from "@/prisma/seeds/data/legal-rules";
 import { updateOwnedProfile } from "@/lib/db/repositories/profiles";
+import { listPublishedLegalRules } from "@/lib/db/repositories/catalog";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { generateRequests, approveRequest } from "@/lib/requests/lifecycle";
@@ -26,6 +27,75 @@ afterEach(() => {
 });
 
 describe("sourced coverage journeys", () => {
+  it("applies the written-access clock only to access in the Canada workflow", async () => {
+    const f = await workflowFixture({ catalogue: ["DE", "CA"] });
+    await updateOwnedProfile(f.actor, f.profile.id, {
+      displayName: "My profile",
+      legalName: "Alex Sample",
+      contactEmail: "alex@example.org",
+      countryCode: "CA",
+      region: null,
+      residencyConfirmed: true,
+    });
+    const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
+      where: { code: "CA" },
+    });
+    await testPrisma.brokerJurisdictionCoverage.create({
+      data: { brokerId: f.brokers[0]!.id, jurisdictionId: jurisdiction.id },
+    });
+    await testPrisma.brokerContactMethod.updateMany({
+      where: { brokerId: f.brokers[0]!.id },
+      data: { type: "WEB_FORM", value: "https://example.org/privacy" },
+    });
+
+    const rules = await listPublishedLegalRules();
+    const cases = [
+      {
+        requestType: "ACCESS",
+        ruleKey: "pipeda-access",
+        days: 30,
+        deadlineOn: new Date("2026-10-30T00:00:00Z"),
+        estimated: false,
+      },
+      {
+        requestType: "CONSENT_WITHDRAWAL",
+        ruleKey: "pipeda-correction-withdrawal",
+        days: null,
+        deadlineOn: null,
+        estimated: true,
+      },
+    ] as const;
+    for (const { requestType, ruleKey, days, deadlineOn, estimated } of cases) {
+      const rule = rules.find((row) => row.legalRuleKey === ruleKey);
+      expect(rule).toMatchObject({ jurisdictionId: jurisdiction.id, deadlineDays: days });
+      const {
+        requestIds: [id],
+      } = await generateRequests(f.actor, { ...f.input, requestType });
+      const request = await getOwnedRequest(f.actor, id!);
+      expect(request.legalRuleVersionId).toBe(rule!.legalRuleVersionId);
+      await approveRequest(f.actor, {
+        requestId: request.id,
+        envelopeHash: request.snapshots[0]!.envelopeHash,
+        confirmationAccepted: true,
+      });
+      await recordManualSubmission(f.actor, {
+        requestId: request.id,
+        snapshotId: request.currentSnapshotId,
+        submittedOn: "2026-09-30",
+        receivedOn: "2026-09-30",
+        evidenceFileId: null,
+        confirmationAccepted: true,
+      });
+      expect(await getOwnedRequest(f.actor, request.id)).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        deadlineOn,
+        deadlineBasis: "RECORDED_RECEIPT",
+        deadlineIsEstimate: estimated,
+        deadlineSnapshotId: request.currentSnapshotId,
+      });
+    }
+  });
+
   it.each([
     {
       title: "all 30 GDPR countries and seven initial types",
@@ -93,7 +163,7 @@ describe("sourced coverage journeys", () => {
       if ("futureClock" in scenario)
         // Even after every effective date, unpublished statutory drafts stay unavailable.
         vi.setSystemTime(new Date(scenario.futureClock));
-      const f = await workflowFixture();
+      const f = await workflowFixture({ catalogue: "all" });
       await testPrisma.userQuota.upsert({
         where: { userId: f.user.id },
         create: {
