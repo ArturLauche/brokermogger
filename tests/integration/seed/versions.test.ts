@@ -31,7 +31,7 @@ describe("immutable catalogue versions", () => {
         deadlineRule: legacyTiming,
         changeNotes: "Synthetic legacy universal 15-day clock",
       };
-      const f = await workflowFixture();
+      const f = await workflowFixture({ catalogue: "all" });
       actor = f.actor;
       await updateOwnedProfile(actor, f.profile.id, {
         displayName: "My profile",

@@ -93,7 +93,7 @@ describe("sourced coverage journeys", () => {
       if ("futureClock" in scenario)
         // Even after every effective date, unpublished statutory drafts stay unavailable.
         vi.setSystemTime(new Date(scenario.futureClock));
-      const f = await workflowFixture();
+      const f = await workflowFixture({ catalogue: "all" });
       await testPrisma.userQuota.upsert({
         where: { userId: f.user.id },
         create: {

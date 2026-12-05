@@ -33,7 +33,7 @@ import { systemActor } from "@/lib/permissions/actor";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -103,7 +103,7 @@ async function ready(f: Awaited<ReturnType<typeof fixture>>, mode = "SENSITIVE")
 describe("complete account exports with separate sensitive confirmation", () => {
   it("exports every category, masks personal content and excludes security material and foreign data", async () => {
     const f = await fixture();
-    const foreign = await workflowFixture();
+    const foreign = await workflowProfileFixture();
     const body = (await exportMaskedAccount(f.actor)).toString();
     const data = JSON.parse(body);
     expect(data.schemaVersion).toBe(2);
@@ -245,7 +245,7 @@ describe("complete account exports with separate sensitive confirmation", () => 
   it("blocks foreign and privileged downloads, deletes and source-page inputs", async () => {
     const f = await fixture();
     const data = await ready(f);
-    const foreign = await workflowFixture();
+    const foreign = await workflowProfileFixture();
     const admin = testActor(foreign.user.id, "INSTANCE_ADMIN", {
       adminGrant: {
         adminActionId: "grant",
@@ -421,7 +421,7 @@ describe("complete account exports with separate sensitive confirmation", () => 
         createdAt: new Date("2026-01-01"),
       })),
     });
-    const other = await workflowFixture();
+    const other = await workflowProfileFixture();
     await testPrisma.notification.create({
       data: {
         userId: other.user.id,

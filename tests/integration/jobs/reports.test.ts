@@ -23,7 +23,7 @@ import { runClaimedJob } from "@/lib/jobs/queue";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -187,7 +187,7 @@ describe("private, complete and recoverable reports", () => {
 
   it("checks actual profile ownership and refuses foreign downloads and mutations, including privileged accounts", async () => {
     const f = await fixture();
-    const other = await workflowFixture();
+    const other = await workflowProfileFixture();
     const admin = testActor(other.user.id, "INSTANCE_ADMIN", {
       adminGrant: {
         adminActionId: "grant",
