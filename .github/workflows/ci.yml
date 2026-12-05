@@ -73,6 +73,12 @@ jobs:
       - run: npm run audit:dependencies
       - run: npx prisma migrate deploy
       - run: npm run check:env
+      - run: npm run check:agent-docs
+      - name: Check agent disclosure
+        if: github.event_name == 'pull_request'
+        run: npm run check:pr-disclosure
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check

@@ -143,6 +143,7 @@ const eslintConfig = defineConfig([
       "playwright.config.ts",
       "prisma/**/*.ts",
       "scripts/**/*.ts",
+      "scripts/**/*.mjs",
       "workers/**/*.ts",
       "tests/**/*.ts",
       "e2e/**/*.ts",

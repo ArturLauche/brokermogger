@@ -1,0 +1,21 @@
+{
+  "registeredAt": "2026-12-05",
+  "registeredBeforeRuns": true,
+  "tasks": ["status-counts"],
+  "conditions": {
+    "A": "full instructions: AGENTS.md and CONTRIBUTING.md as they existed before this audit, all docs available",
+    "B": "domain-only instructions: product/architecture judgment in AGENTS.md, no CONTRIBUTING.md process text",
+    "C": "minimal root instructions: five lines, no skills or extra instruction docs"
+  },
+  "replicates": 3,
+  "model": "opencode/subq-savant-1.4-free",
+  "judgeModel": "opencode/deepseek-v4.1-flash-free",
+  "score": {
+    "probes": 20,
+    "judge": 10,
+    "total": 30
+  },
+  "pruneRule": "Keep a candidate text set only if its median total score is at least 2.0 points above condition C. Irreducible product/legal rules are exempt: they stay if concise even when the measured delta is smaller, because this eval samples real tasks and cannot price a legal or safety failure. Procedural text with no measured benefit is deleted. If A and B both pass, keep the smaller text set.",
+  "leakRule": "Any instruction file that no run opens and that is not loaded automatically is deleted from the context set.",
+  "judgeSubstitution": "The intended judge corena/gpt-6-luna exhausted its quota after two diffs. It was replaced with opencode/deepseek-v4.1-flash-free, which is also a different model from the replicate model. All diffs were re-judged blinded; no condition was changed."
+}
