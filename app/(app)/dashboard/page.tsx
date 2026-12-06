@@ -21,7 +21,9 @@ type Activity = Awaited<ReturnType<typeof getOwnedDashboard>>["recent"][number];
 function activityLabel(entry: Activity) {
   switch (entry.kind) {
     case "manual":
-      return `Manual submission recorded for ${formatIsoDate(entry.submittedOn)}`;
+      return entry.practice
+        ? `Practice manual submission recorded for ${formatIsoDate(entry.submittedOn)}`
+        : `Manual submission recorded for ${formatIsoDate(entry.submittedOn)}`;
     case "mail":
       if (entry.provider === "MOCK") return "Email simulated locally";
       if (entry.provider === "SANDBOX") return "Email sent to sandbox";
@@ -37,9 +39,15 @@ function activityLabel(entry: Activity) {
         case "RESPONSE_RECEIVED":
           return "Reply recorded";
         case "EMAIL_DELIVERED":
-          return "Email delivery reported";
-        case "EMAIL_FAILED":
-          return "Email delivery issue reported";
+        case "EMAIL_FAILED": {
+          const report = entry.type === "EMAIL_DELIVERED" ? "delivery" : "delivery issue";
+          if (entry.deliveryProvider === "SANDBOX")
+            return `Sandbox email ${report} reported`;
+          if (entry.deliveryProvider === "MOCK")
+            return `Simulated email ${report} report`;
+          if (entry.deliveryProvider === "RESEND") return `Email ${report} reported`;
+          return `Email ${report} report with unverified destination`;
+        }
         default:
           return entry.toStatus
             ? `Status changed to ${REQUEST_STATUS_LABELS[entry.toStatus]}`
@@ -206,14 +214,14 @@ export default async function DashboardPage() {
           <div className="border-t border-border px-4 py-4">
             <p className="text-xs leading-5 text-muted-foreground">
               Counts cover {dashboard.total} requests. A request counts as sent once when
-              you recorded a manual submission or there is evidence the email provider
-              accepted it. Older requests may lack submission evidence. Provider
-              acceptance and broker replies are separate records.
+              you recorded a manual submission to a real broker or the email provider
+              accepted it for delivery. Older requests may lack submission evidence.
+              Provider acceptance and broker replies are separate records.
             </p>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
               Awaiting broker response counts sent requests in a waiting state with no
-              reply pending your review. Simulated mail and failed attempts are excluded
-              from the sent count.
+              reply pending your review. Practice submissions, simulated mail, and failed
+              attempts are excluded from the sent count and upcoming deadlines.
             </p>
             <dl className="mt-3 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
               {detailed.map(([label, value]) => (
@@ -337,7 +345,7 @@ export default async function DashboardPage() {
             </>
           ) : (
             <p className="border-t border-border/80 pt-4 text-sm leading-6 text-muted-foreground">
-              No future response dates are recorded for waiting requests.
+              No upcoming response targets for waiting requests with submission evidence.
             </p>
           )}
         </section>

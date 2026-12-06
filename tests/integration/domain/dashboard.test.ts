@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Prisma, RequestStatus } from "@prisma/client";
+import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { appendRequestEvent } from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
@@ -10,18 +11,8 @@ describe("dashboard scope and counts", () => {
   it("counts every waiting deadline while bounding previews and excluding completed work", async () => {
     const fixture = await workflowFixture({ brokerCount: 8 });
     const now = new Date("2026-09-30T10:00:00Z");
-    const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
-      where: { code: "DE" },
-    });
-    const base = {
-      userId: fixture.user.id,
-      profileId: fixture.profile.id,
-      jurisdictionId: jurisdiction.id,
-      channel: "EMAIL" as const,
-      requestType: "DELETION" as const,
-      legalBasisText: "Synthetic dashboard fixture",
-    };
-    await testPrisma.removalRequest.createMany({
+    const base = await requestBase(fixture);
+    const waiting = await testPrisma.removalRequest.createManyAndReturn({
       data: fixture.brokers.map((broker, index) => ({
         ...base,
         brokerId: broker.id,
@@ -29,16 +20,19 @@ describe("dashboard scope and counts", () => {
         deadlineAt: new Date(now.getTime() + (index + 1) * 86_400_000),
       })),
     });
-    for (const status of ["CLOSED", "COMPLETED", "REJECTED", "FAILED"] as const) {
-      await testPrisma.removalRequest.create({
-        data: {
-          ...base,
-          brokerId: fixture.brokers[0]!.id,
-          status,
-          deadlineAt: new Date("2026-10-30"),
-        },
-      });
-    }
+    const finished = await testPrisma.removalRequest.createManyAndReturn({
+      data: (["CLOSED", "COMPLETED", "REJECTED", "FAILED"] as const).map((status) => ({
+        ...base,
+        status,
+        deadlineAt: new Date("2026-10-30"),
+      })),
+    });
+    await testPrisma.outboundEmail.createMany({
+      data: [...waiting, ...finished].map(({ id }) => ({
+        ...syntheticMail(fixture, now),
+        removalRequestId: id,
+      })),
+    });
     const result = await getOwnedDashboard(fixture.actor, fixture.profile.id, now);
     expect(result.total).toBe(12);
     expect(result.brokerCount).toBe(8);
@@ -52,9 +46,9 @@ describe("dashboard scope and counts", () => {
       "FAILED",
       "REJECTED",
     ]);
-    expect(result.recent).toEqual([]);
-    expect(result.sentCount).toBe(0);
-    expect(result.awaitingCount).toBe(0);
+    expect(result.recent).toHaveLength(8);
+    expect(result.sentCount).toBe(12);
+    expect(result.awaitingCount).toBe(8);
   });
 
   it("keeps action previews bounded without understating the real status counts", async () => {
@@ -93,7 +87,7 @@ describe("dashboard scope and counts", () => {
   });
 
   it("counts requests with evidence once and awaits replies only on current waiting work", async () => {
-    const fixture = await workflowFixture({ brokerCount: 11 });
+    const fixture = await workflowFixture({ brokerCount: 12 });
     const now = new Date("2026-09-30T10:00:00Z");
     const base = await requestBase(fixture);
     const brokers = fixture.brokers.values();
@@ -104,7 +98,14 @@ describe("dashboard scope and counts", () => {
       testPrisma.removalRequest.create({
         data: { ...base, brokerId: brokers.next().value!.id, status, ...other },
       });
-    const completed = await create("COMPLETED", { channel: "WEB_FORM" });
+    const completed = await create("COMPLETED", {
+      channel: "WEB_FORM",
+      metadata: { sendableReasons: ["Production sending is disabled in the fixture."] },
+    });
+    await testPrisma.broker.update({
+      where: { id: completed.brokerId },
+      data: { isDemoData: false },
+    });
     const waiting = await create("WAITING_FOR_BROKER");
     const replyPending = await create("WAITING_FOR_BROKER");
     const reconciled = await create("PARTIALLY_COMPLETED");
@@ -112,7 +113,8 @@ describe("dashboard scope and counts", () => {
     const unknown = await create("WAITING_FOR_BROKER");
     const mock = await create("WAITING_FOR_BROKER");
     const sandbox = await create("WAITING_FOR_BROKER");
-    const bounced = await create("FAILED");
+    const bounced = await create("WAITING_FOR_BROKER");
+    const noEvidence = await create("WAITING_FOR_BROKER");
     const failed = await create("FAILED");
     const suppressed = await create("FAILED");
 
@@ -137,36 +139,17 @@ describe("dashboard scope and counts", () => {
       });
     }
 
-    const accepted = {
-      provider: "RESEND",
-      dispatchState: "ACCEPTED",
-      status: "SENT",
-      sentAt: now,
-      providerMessageId: "synthetic-provider-message",
-    } as const;
-    const mailBase = {
-      userId: fixture.user.id,
-      profileId: fixture.profile.id,
-      purpose: "BROKER_REQUEST",
-      toAddressEnc: "synthetic",
-      toAddressMasked: "synthetic",
-      toAddressHash: "synthetic",
-      fromAddress: "privacy@example.invalid",
-      subjectEnc: "synthetic",
-      bodyHash: "synthetic",
-    } as const;
+    const accepted = syntheticMail(fixture, now);
     await testPrisma.outboundEmail.createMany({
       data: [
-        { ...mailBase, ...accepted, removalRequestId: waiting.id },
+        { ...accepted, removalRequestId: waiting.id },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: waiting.id,
           purpose: "BROKER_FOLLOW_UP",
         },
-        { ...mailBase, ...accepted, removalRequestId: replyPending.id },
+        { ...accepted, removalRequestId: replyPending.id },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: reconciled.id,
           providerMessageId: null,
@@ -174,35 +157,39 @@ describe("dashboard scope and counts", () => {
           reconciledById: fixture.user.id,
         },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: unknown.id,
           providerMessageId: null,
         },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: mock.id,
           provider: "MOCK",
           status: "SUPPRESSED",
           sentAt: new Date(now.getTime() + 1_000),
         },
-        { ...mailBase, ...accepted, removalRequestId: sandbox.id, provider: "SANDBOX" },
+        { ...accepted, removalRequestId: sandbox.id, provider: "SANDBOX" },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: bounced.id,
           status: "BOUNCED",
           bouncedAt: now,
         },
-        { ...mailBase, ...accepted, removalRequestId: failed.id, status: "FAILED" },
+        { ...accepted, removalRequestId: failed.id, status: "FAILED" },
         {
-          ...mailBase,
           ...accepted,
           removalRequestId: suppressed.id,
           status: "SUPPRESSED",
         },
       ],
+    });
+    await testPrisma.removalRequest.updateMany({
+      where: { id: { in: [mock.id, sandbox.id, unknown.id, noEvidence.id, bounced.id] } },
+      data: {
+        deadlineAt: new Date("2026-10-03T00:00:00Z"),
+        deadlineOn: new Date("2026-10-02"),
+        deadlineIsEstimate: true,
+      },
     });
     await testPrisma.removalRequest.updateMany({
       where: { id: { in: [draft.id, unknown.id, mock.id, sandbox.id] } },
@@ -266,6 +253,7 @@ describe("dashboard scope and counts", () => {
         expect.objectContaining({ kind: "reply", classification: "CONFIRMED_COMPLETED" }),
       ])
     );
+    expect(dashboard.upcomingCount).toBe(2);
     expect(dashboard.upcoming).toMatchObject([
       { id: waiting.id, deadlineOn: new Date("2026-10-10"), deadlineIsEstimate: true },
       {
@@ -274,6 +262,61 @@ describe("dashboard scope and counts", () => {
         deadlineIsEstimate: false,
       },
     ]);
+  });
+
+  it("excludes practice manual records and simulated anchors from broker deadlines", async () => {
+    const fixture = await workflowFixture({ brokerCount: 4 });
+    const now = new Date("2026-09-30");
+    const base = await requestBase(fixture);
+    const [demo, formerDemo, real, simulatedAnchor] = fixture.brokers;
+    await testPrisma.broker.updateMany({
+      where: { id: { in: [formerDemo!.id, real!.id, simulatedAnchor!.id] } },
+      data: { isDemoData: false },
+    });
+    const requests = await testPrisma.removalRequest.createManyAndReturn({
+      data: fixture.brokers.map(({ id }) => ({
+        ...base,
+        brokerId: id,
+        channel: "WEB_FORM",
+        status: "WAITING_FOR_BROKER",
+        deadlineAt: new Date("2026-10-10"),
+        deadlineOn: new Date("2026-10-09"),
+        ...(id === formerDemo!.id
+          ? { metadata: { sendableReasons: [DEMO_BROKER_SENDABILITY_REASON] } }
+          : {}),
+        ...(id === simulatedAnchor!.id ? { deadlineBasis: "SIMULATED_DISPATCH" } : {}),
+      })),
+    });
+    for (const request of requests) {
+      const snapshot = await testPrisma.requestSnapshot.create({
+        data: {
+          removalRequestId: request.id,
+          version: 1,
+          contentHash: "synthetic",
+          identifierDigest: "synthetic",
+        },
+      });
+      await testPrisma.manualSubmission.create({
+        data: {
+          removalRequestId: request.id,
+          snapshotId: snapshot.id,
+          recordedByUserId: fixture.user.id,
+          submittedOn: now,
+        },
+      });
+    }
+
+    const dashboard = await getOwnedDashboard(fixture.actor, fixture.profile.id, now);
+    expect(dashboard.sentCount).toBe(2);
+    expect(dashboard.awaitingCount).toBe(2);
+    expect(dashboard.upcomingCount).toBe(1);
+    expect(dashboard.upcoming).toMatchObject([
+      { id: requests.find((request) => request.brokerId === real!.id)!.id },
+    ]);
+    const practiceNames = dashboard.recent
+      .filter((entry) => entry.kind === "manual" && entry.practice)
+      .map((entry) => entry.removalRequest.broker.legalName);
+    expect(practiceNames.sort()).toEqual([demo!.legalName, formerDemo!.legalName].sort());
   });
 
   it("points each status to its available action and drops stale or blocked destinations", async () => {
@@ -437,5 +480,27 @@ async function requestBase(fixture: Awaited<ReturnType<typeof workflowFixture>>)
     channel: "EMAIL",
     requestType: "DELETION",
     legalBasisText: "Synthetic dashboard fixture",
+  } as const;
+}
+
+function syntheticMail(
+  fixture: Awaited<ReturnType<typeof workflowFixture>>,
+  sentAt: Date
+) {
+  return {
+    userId: fixture.user.id,
+    profileId: fixture.profile.id,
+    purpose: "BROKER_REQUEST",
+    provider: "RESEND",
+    dispatchState: "ACCEPTED",
+    status: "SENT",
+    sentAt,
+    providerMessageId: "synthetic-provider-message",
+    toAddressEnc: "synthetic",
+    toAddressMasked: "synthetic",
+    toAddressHash: "synthetic",
+    fromAddress: "privacy@example.invalid",
+    subjectEnc: "synthetic",
+    bodyHash: "synthetic",
   } as const;
 }

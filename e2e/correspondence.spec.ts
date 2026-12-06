@@ -114,7 +114,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("button", { name: "Approve for manual submission" }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   await page.goto("/dashboard");
-  await expectDashboardCounts(page, 0, 0);
+  await expectNoRealDashboardCounts(page);
   const submit = page.getByRole("link", {
     name: `Submit manually for ${brokerName}`,
     exact: true,
@@ -138,13 +138,11 @@ test("edits and approves a manual request, records submission, then confirms a r
     page.getByText("Estimated response target", { exact: true })
   ).toBeVisible();
   await page.goto("/dashboard");
-  await expectDashboardCounts(page, 1, 1);
+  await expectNoRealDashboardCounts(page);
   await expect(
-    page
-      .getByRole("region", { name: "Upcoming deadlines" })
-      .getByText("Estimated response target")
-  ).toBeVisible();
-  await expect(page.getByText(/^Manual submission recorded for /)).toBeVisible();
+    page.getByRole("region", { name: "Upcoming deadlines" }).getByRole("link")
+  ).toHaveCount(0);
+  await expect(page.getByText(/^Practice manual submission recorded for /)).toBeVisible();
   await expect(submit).toHaveCount(0);
   await page.goto(requestUrl);
   await page.getByText("Record original receipt date", { exact: true }).click();
@@ -272,7 +270,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(page).toHaveURL(/\/responses\/.+saved=recorded/);
   const replyPath = new URL(page.url()).pathname;
   await page.goto("/dashboard");
-  await expectDashboardCounts(page, 1, 0);
+  await expectNoRealDashboardCounts(page);
   const reviewReply = page.getByRole("link", {
     name: `Review reply for ${brokerName}`,
     exact: true,
@@ -335,7 +333,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("button", { name: "Confirm response", exact: true }).click();
   await expect(page).toHaveURL(/saved=confirmed/);
   await page.goto("/dashboard");
-  await expectDashboardCounts(page, 1, 0);
+  await expectNoRealDashboardCounts(page);
   await expect(page.getByText(/^Reply reviewed by you · /).first()).toBeVisible();
   await page.goto(requestUrl);
   await expect(page.getByText("Completed", { exact: true }).first()).toBeVisible();
@@ -414,17 +412,18 @@ test("edits and approves a manual request, records submission, then confirms a r
   ).toBe(404);
 });
 
-async function expectDashboardCounts(page: Page, sent: number, awaiting: number) {
+async function expectNoRealDashboardCounts(page: Page) {
   await page.getByText("Detailed request counts", { exact: true }).click();
   const summary = page.getByRole("region", { name: "Request summary" });
-  for (const [label, value] of [
-    ["Requests sent", sent],
-    ["Awaiting broker response", awaiting],
-  ] as const) {
+  for (const label of [
+    "Requests sent",
+    "Awaiting broker response",
+    "Upcoming deadlines",
+  ]) {
     const row = summary
       .locator("dl > div")
       .filter({ has: page.getByText(label, { exact: true }) });
-    await expect(row.locator("dd")).toHaveText(String(value));
+    await expect(row.locator("dd")).toHaveText("0");
   }
 }
 

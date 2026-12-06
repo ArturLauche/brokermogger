@@ -182,19 +182,25 @@ export async function getOwnedDashboard(
         ...(profileId ? { profileId } : {}),
       };
       const evidence = dashboardSubmissionEvidence(actor.userId);
-      const submission: Prisma.RemovalRequestWhereInput = {
-        OR: [
-          { manualSubmissions: { some: evidence.manual } },
-          { outboundEmails: { some: evidence.provider } },
-        ],
-      };
       const pendingReply: Prisma.BrokerResponseWhereInput = {
         userId: actor.userId,
         deletedAt: null,
         confirmedAt: null,
       };
       const waiting = { status: { in: [...WAITING_STATUSES] } };
-      const upcomingWhere = { ...where, ...waiting, deadlineAt: { gt: now } };
+      const submittedWaiting = { ...where, ...waiting, ...evidence.sentRequest };
+      const upcomingWhere: Prisma.RemovalRequestWhereInput = {
+        ...submittedWaiting,
+        deadlineAt: { gt: now },
+        AND: [
+          {
+            OR: [
+              { deadlineBasis: null },
+              { deadlineBasis: { not: "SIMULATED_DISPATCH" } },
+            ],
+          },
+        ],
+      };
       const attentionWhere: Prisma.RemovalRequestWhereInput = {
         ...where,
         OR: [
@@ -217,10 +223,10 @@ export async function getOwnedDashboard(
         ${profileId ? Prisma.sql`AND r."profileId" = ${profileId}` : Prisma.empty}
       `);
       const sentCount = await tx.removalRequest.count({
-        where: { ...where, ...submission },
+        where: { ...where, ...evidence.sentRequest },
       });
       const awaitingCount = await tx.removalRequest.count({
-        where: { ...where, ...waiting, ...submission, responses: { none: pendingReply } },
+        where: { ...submittedWaiting, responses: { none: pendingReply } },
       });
       const upcomingCount = await tx.removalRequest.count({ where: upcomingWhere });
       const attentionCount = await tx.removalRequest.count({ where: attentionWhere });
