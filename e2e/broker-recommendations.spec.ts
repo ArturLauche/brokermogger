@@ -157,6 +157,9 @@ test("recommends only compatible routes and reconciles selections across request
       page.getByText(/No matching broker has a source-reviewed method/)
     ).toBeVisible();
     await page.getByRole("link", { name: "Practise with fictional brokers" }).click();
+    await expect(
+      page.getByRole("link", { name: "Return to recommendations" })
+    ).toBeVisible();
     await page.getByLabel("Find a broker").fill(demo.legalName);
     await page.getByLabel("Find a broker").press("Enter");
     await expect(
