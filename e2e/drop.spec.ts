@@ -54,7 +54,7 @@ test("reviews DROP instructions and records a synthetic platform submission with
   await fillProfile(page, email, "Alex Platform");
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await page.goto(`/requests/new?brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
   await page.getByRole("radio", { name: "Deletion / erasure", exact: true }).check();
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(page).toHaveURL(/\/requests\?created=1/);

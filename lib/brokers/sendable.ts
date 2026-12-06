@@ -96,9 +96,9 @@ export function evaluateBrokerSendable(
   return { sendable: reasons.length === 0, reasons };
 }
 
-export function preferredContact(
-  broker: Pick<BrokerSendableInput, "contactMethods">
-): { type: ContactMethodType; value: string } | null {
+export function preferredContact<
+  T extends BrokerSendableInput["contactMethods"][number],
+>(broker: { contactMethods: readonly T[] }): T | null {
   const candidates = broker.contactMethods
     .filter(
       (method) => !method.deletedAt && method.isActive && method.value.trim().length > 0
@@ -110,8 +110,7 @@ export function preferredContact(
         (a.priority ?? 100) - (b.priority ?? 100) ||
         (a.id ?? `${a.type}:${a.value}`).localeCompare(b.id ?? `${b.type}:${b.value}`)
     );
-  const preferred = candidates[0];
-  return preferred ? { type: preferred.type, value: preferred.value } : null;
+  return candidates[0] ?? null;
 }
 
 const CHANNEL_BY_CONTACT: Record<ContactMethodType, RequestChannel> = {
@@ -122,6 +121,10 @@ const CHANNEL_BY_CONTACT: Record<ContactMethodType, RequestChannel> = {
   API: "API",
   DROP_PLATFORM: "DROP",
 };
+
+export function requestChannelForContact(type: ContactMethodType): RequestChannel {
+  return CHANNEL_BY_CONTACT[type];
+}
 
 export interface RequestDelivery {
   channel: RequestChannel;
@@ -135,7 +138,7 @@ export function selectRequestDelivery(
 ): RequestDelivery {
   const contact = preferredContact(broker);
   return {
-    channel: contact ? CHANNEL_BY_CONTACT[contact.type] : "EMAIL",
+    channel: contact ? requestChannelForContact(contact.type) : "EMAIL",
     destinationType: contact?.type ?? null,
     destinationValue: contact?.value ?? null,
   };

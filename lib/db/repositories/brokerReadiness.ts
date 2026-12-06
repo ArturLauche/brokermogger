@@ -21,6 +21,8 @@ export const BROKER_READINESS_SELECT = {
       value: true,
       isActive: true,
       isVerified: true,
+      isPreferred: true,
+      priority: true,
       verifiedAt: true,
       sourceUrl: true,
       verificationNote: true,

@@ -39,9 +39,24 @@ commit with the parent change in one transaction. Request generation checks
 compatibility again before reserving quota; approval and dispatch recheck current
 configuration. Dispatch cannot use a retired destination.
 
-The broker list is searchable and filtered in the URL, with stable creation-order
-cursors: 25 records by default, at most 100 per repository call. Lists omit contact
-payloads. Detail pages do not silently truncate contacts or coverage.
+The default broker directory and request wizard recommend active, source-reviewed
+entries for the confirmed active profile and selected initial request type. The
+broker's preferred draft destination must have verification evidence, matching
+coverage, an applicable published rule and a template for the channel. A manual
+route can appear with sending disabled. An email route requires broker, instance
+and deployment sending to be enabled with a provider that reaches the broker.
+These recommendations are for preparation. Review and approval still apply.
+
+The 90-day source review reminder is advisory. Recommendations with an older
+broker or selected method review show “Source review due”. Missing or future
+review dates cannot substantiate a recommendation. The directory has a separate
+review view for all entries, and the wizard offers an explicitly selected
+fictional practice mode.
+
+The broker lists keep search and filters in the URL and use stable creation-order
+cursors with 25 results by default. Recommendations are filtered before choosing
+the page cursor. Lists omit contact payloads. Detail pages show the recorded
+contacts and coverage.
 
 ## Request templates
 

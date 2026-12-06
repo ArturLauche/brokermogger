@@ -3,6 +3,13 @@
  * Keep in sync with StatusBadge where the same concept is shown on screen.
  */
 import type { IdentifierType, RequestType } from "@prisma/client";
+import type { BrokerChoice } from "@/lib/brokers/choices";
+
+export const BROKER_CHOICE_LABELS: Record<BrokerChoice["route"], string> = {
+  manual: "Source-reviewed manual method",
+  email: "Source-reviewed email route",
+  practice: "Fictional practice entry",
+};
 
 export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
   FULL_NAME: "Full name",

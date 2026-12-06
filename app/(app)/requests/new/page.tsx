@@ -7,19 +7,14 @@ import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { getOwnedProfile } from "@/lib/db/repositories/profiles";
 import {
-  listBrokersForDirectory,
-  listActiveJurisdictions,
-  listPublishedLegalRules,
-  getSelectedBrokersForChoice,
-  listPublishedTemplateTypes,
+  getInitialBrokerContext,
+  listBrokersForChoice,
+  selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
-import { requiresReviewedCoverage } from "@/lib/brokers/coverage";
-import { resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
-import { applicableInitialTypes } from "@/lib/requests/initial";
 import { IDENTIFIER_TYPE_LABELS } from "@/lib/requests/labels";
 import { WorkflowForm } from "./workflow-form";
 import { readListResult } from "@/app/_lib/list-result";
@@ -31,7 +26,13 @@ export const dynamic = "force-dynamic";
 export default async function NewRequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ brokers?: string; search?: string; cursor?: string }>;
+  searchParams: Promise<{
+    brokers?: string;
+    search?: string;
+    cursor?: string;
+    type?: string;
+    mode?: string;
+  }>;
 }) {
   const actor = await requireActorOrRedirect();
   const { active } = await resolveActiveProfileForRequest(actor);
@@ -80,15 +81,11 @@ export default async function NewRequestPage({
       </div>
     );
   }
-  const [jurisdictions, rules] = await Promise.all([
-    listActiveJurisdictions(),
-    listPublishedLegalRules(),
-  ]);
-  let resolved;
+  let initialContext;
   try {
-    resolved = resolveJurisdiction(profile, jurisdictions, rules);
+    initialContext = await getInitialBrokerContext(profile);
   } catch (error) {
-    if (!isAppError(error)) throw error;
+    if (!isAppError(error) || error.code !== "VALIDATION_FAILED") throw error;
     return (
       <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
         {header}
@@ -107,30 +104,42 @@ export default async function NewRequestPage({
       </div>
     );
   }
-  if (params.brokers !== undefined && typeof params.brokers !== "string")
+  if (
+    (params.brokers !== undefined && typeof params.brokers !== "string") ||
+    (params.type !== undefined && typeof params.type !== "string")
+  )
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
-  const preselected = new Set(
-    (params.brokers ?? "")
-      .split(",")
-      .filter((id) => entityIdSchema.safeParse(id).success)
-      .slice(0, MAX_BROKERS_PER_WORKFLOW)
-  );
+  const { resolved, types } = initialContext;
+  const context = await selectBrokerChoiceContext(initialContext, params.type);
+  const invalidType = !!params.type && context?.requestType !== params.type;
+  const mode = params.mode === "practice" ? "practice" : "recommended";
+  const requested = [...new Set(params.brokers?.split(",").filter(Boolean))];
+  const preselected = invalidType
+    ? []
+    : requested
+        .filter((id) => entityIdSchema.safeParse(id).success)
+        .slice(0, MAX_BROKERS_PER_WORKFLOW);
   const result = await readListResult(
-    Promise.all([
-      listBrokersForDirectory({ search: params.search, cursor: params.cursor }),
-      getSelectedBrokersForChoice([...preselected]),
-      listPublishedTemplateTypes(resolved.jurisdiction.id),
-    ])
+    listBrokersForChoice(
+      { search: params.search, cursor: params.cursor },
+      context,
+      mode,
+      preselected
+    )
   );
   if (!result.ok)
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
-  const [directory, selected, templated] = result.value;
+  const directory = result.value;
   const brokers = [
     ...new Map(
-      [...selected, ...directory.items].map((broker) => [broker.id, broker])
+      [...directory.selected, ...directory.items].map((broker) => [broker.id, broker])
     ).values(),
   ];
-  const types = applicableInitialTypes(resolved.availableRequestTypes, templated);
+  const selectionNotice = invalidType
+    ? "The requested type is unavailable for this profile. Review the request type and choose brokers again."
+    : requested.length > directory.selected.length
+      ? "Some broker selections were cleared because they are unavailable for this profile, request type or mode, or exceed the selection limit."
+      : null;
   return (
     <div className="mx-auto flex w-full max-w-[680px] flex-col gap-8">
       {header}
@@ -171,21 +180,28 @@ export default async function NewRequestPage({
         </details>
       </section>
       <WorkflowForm
-        key={profile.id}
+        key={`${profile.id}:${resolved.jurisdiction.id}`}
+        mode={mode}
         directory={{
-          total: directory.total,
           nextCursor: directory.nextCursor,
           cursor: params.cursor ?? "",
           search: params.search ?? "",
-          brokerQuery: selected.map((broker) => broker.id).join(","),
+          selectionNotice,
+          hasMatches: directory.items.length > 0,
+          revision: JSON.stringify({
+            mode,
+            type: params.type,
+            requestType: context?.requestType,
+            search: params.search,
+            cursor: params.cursor,
+            brokers: params.brokers,
+            selected: directory.selected.map((broker) => broker.id),
+          }),
         }}
         initial={{
           profileId: profile.id,
-          requestType: types[0] ?? "",
-          brokerIds: selected
-            .filter((broker) => broker.isActive)
-            .map((broker) => broker.id)
-            .join(","),
+          requestType: context?.requestType ?? "",
+          brokerIds: directory.selected.map((broker) => broker.id).join(","),
           identifierIds: profile.identifiers
             .filter((row) => row.isPrimary)
             .map((row) => row.id)
@@ -196,20 +212,11 @@ export default async function NewRequestPage({
           id: row.id,
           label: `${IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
         }))}
-        brokers={brokers.map((broker) => {
-          const coverage = broker.jurisdictionCoverage.find(
-            (row) => row.isActive && row.jurisdictionId === resolved.jurisdiction.id
-          );
-          return {
-            id: broker.id,
-            label: `${broker.legalName}${broker.isDemoData ? " (demo)" : ""}`,
-            active: broker.isActive,
-            readinessLabel: broker.readiness.label,
-            supportedTypes: coverage?.supportedRequestTypes ?? [],
-            coverageConfirmed: Boolean(coverage && coverage.coverageType !== "UNKNOWN"),
-            coverageScoped: requiresReviewedCoverage(broker),
-          };
-        })}
+        brokers={brokers.map((broker) => ({
+          id: broker.id,
+          label: `${broker.legalName}${broker.isDemoData ? " (demo)" : ""}`,
+          ...broker.choice,
+        }))}
       />
     </div>
   );
