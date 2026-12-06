@@ -176,13 +176,13 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
   return { resolved, types, templates };
 }
 
-export async function selectBrokerChoiceContext(
-  { resolved, types, templates }: Awaited<ReturnType<typeof getInitialBrokerContext>>,
-  requestedType: string | undefined
-): Promise<BrokerChoiceContext | null> {
-  const requestType = types.find((type) => type === requestedType) ?? types[0];
-  if (!requestType) return null;
+type InitialBrokerContext = Awaited<ReturnType<typeof getInitialBrokerContext>>;
 
+function brokerChoiceContext(
+  { resolved, templates }: InitialBrokerContext,
+  requestType: RequestType,
+  emailEnabled: boolean
+): BrokerChoiceContext {
   const channels = (["EMAIL", "WEB_FORM", "POSTAL", "API", "DROP"] as const).filter(
     (channel) =>
       primaryRuleForType(resolved, requestType, channel) &&
@@ -196,12 +196,28 @@ export async function selectBrokerChoiceContext(
     jurisdictionId: resolved.jurisdiction.id,
     requestType,
     channels,
-    // Mock is simulated and the sandbox provider redirects to the operator.
-    emailEnabled:
-      env.ALLOW_EXTERNAL_SENDING &&
-      env.EMAIL_PROVIDER === "resend" &&
-      (await getSetting("sendingEnabledByAdmin")),
+    emailEnabled,
   };
+}
+
+async function brokerEmailEnabled() {
+  // Mock is simulated and the sandbox provider redirects to the operator.
+  return (
+    env.ALLOW_EXTERNAL_SENDING &&
+    env.EMAIL_PROVIDER === "resend" &&
+    (await getSetting("sendingEnabledByAdmin"))
+  );
+}
+
+export async function selectBrokerChoiceContext(
+  initial: InitialBrokerContext,
+  requestedType: string | undefined
+): Promise<BrokerChoiceContext | null> {
+  const requestType =
+    initial.types.find((type) => type === requestedType) ?? initial.types[0];
+  return requestType
+    ? brokerChoiceContext(initial, requestType, await brokerEmailEnabled())
+    : null;
 }
 
 const directoryListSchema = pageInputSchema.extend({
@@ -220,6 +236,26 @@ const DIRECTORY_SELECT = {
   productionSendingEnabled: true,
   verificationStatus: true,
 } satisfies Prisma.BrokerSelect;
+
+/** Check a linked entry against the same route policy as each request-type list. */
+export async function listEligibleContextsForBroker(
+  initial: InitialBrokerContext,
+  brokerId: string,
+  mode: BrokerChoiceMode
+) {
+  const id = parseWithSchema(entityIdSchema, brokerId);
+  if (!initial.types.length) return [];
+  const broker = await prisma.broker.findUnique({
+    where: { id, deletedAt: null, isActive: true, isDemoData: mode === "practice" },
+    select: DIRECTORY_SELECT,
+  });
+  if (!broker) return [];
+  const emailEnabled = await brokerEmailEnabled();
+  const now = new Date();
+  return initial.types
+    .map((type) => brokerChoiceContext(initial, type, emailEnabled))
+    .filter((context) => brokerChoice(broker, context, mode, now));
+}
 
 function directoryFilters(
   input: z.infer<typeof directoryListSchema>

@@ -53,6 +53,12 @@ review dates cannot substantiate a recommendation. The directory has a separate
 review view for all entries, and the wizard offers an explicitly selected
 fictional practice mode.
 
+A link to one broker without a request type keeps the default when it is
+compatible. If only one other type is eligible, the wizard selects it and shows
+the change. If several other types are eligible, the wizard offers those types
+for the linked broker. Explicit types and multi-broker links keep their normal
+selection rules.
+
 The broker lists keep search and filters in the URL and use stable creation-order
 cursors with up to 25 results by default. The route check scans at most three
 batches of 100 candidates per page. If more candidates remain, a continuation

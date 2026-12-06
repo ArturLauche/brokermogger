@@ -6,6 +6,126 @@ import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers"
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
+test("uses eligible request types for broker detail links and legacy bookmarks", async ({
+  page,
+}) => {
+  const db = new PrismaClient();
+  const fixture = randomUUID();
+  const reviewedAt = new Date(Date.now() - 86_400_000);
+  const sourceUrl = "https://example.org/synthetic-source";
+  let optOut;
+  let ambiguous;
+  let demo;
+  try {
+    const california = await db.jurisdiction.findUniqueOrThrow({
+      where: { code: "US-CA" },
+    });
+    const createBroker = (name: string, types: RequestType[], isDemoData = false) =>
+      db.broker.create({
+        data: {
+          slug: `deep-link-${fixture}-${name}`,
+          legalName: `Synthetic ${name} ${fixture.slice(0, 8)}`,
+          category: "PEOPLE_SEARCH",
+          isDemoData,
+          productionSendingEnabled: false,
+          verificationStatus: "REQUEST_METHOD_VERIFIED",
+          sourceUrl,
+          lastVerifiedAt: reviewedAt,
+          contactMethods: {
+            create: {
+              type: "WEB_FORM",
+              value: "https://example.org/synthetic-form",
+              isVerified: true,
+              verifiedAt: reviewedAt,
+              sourceUrl,
+              verificationNote: "Synthetic manual route reviewed for the browser test.",
+            },
+          },
+          jurisdictionCoverage: {
+            create: {
+              jurisdictionId: california.id,
+              coverageType: "STATUTORY",
+              supportedRequestTypes: types,
+            },
+          },
+        },
+      });
+    [optOut, ambiguous, demo] = await Promise.all([
+      createBroker("opt-out", ["OPT_OUT"]),
+      createBroker("multi-type", ["ACCESS", "OPT_OUT"]),
+      createBroker("demo", ["OPT_OUT"], true),
+    ]);
+  } finally {
+    await db.$disconnect();
+  }
+
+  const email = `deep-link-${fixture}@example.org`;
+  await signIn(page, email);
+  await page.goto("/onboarding");
+  await fillProfile(page, email, "Synthetic California requester");
+  await page.getByRole("button", { name: "Finish setup" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await page.getByRole("link", { name: "Start new removal workflow" }).click();
+  const deletion = page.getByRole("radio", { name: "Deletion / erasure", exact: true });
+  const optOutType = page.getByRole("radio", { name: "opt out", exact: true });
+  const linkedBroker = page.getByRole("checkbox", {
+    name: optOut.legalName,
+    exact: true,
+  });
+  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("status")).toContainText("0 selected.");
+
+  const bookmark = `/requests/new?brokers=${optOut.id}`;
+  await test.step("broker details link", async () => {
+    await page.goto(`/brokers/${optOut.id}`);
+    await page.getByRole("link", { name: "Check request options" }).click();
+    await expect(page).toHaveURL(/\/requests\/new\?brokers=/);
+    await expect(optOutType).toBeChecked();
+    await expect(linkedBroker).toBeChecked();
+  });
+  await test.step("legacy bookmark without a type", async () => {
+    await page.goto(bookmark);
+    await expect(optOutType).toBeChecked();
+    await expect(linkedBroker).toBeChecked();
+  });
+  await expect(page.getByRole("status")).toContainText("Request type set to opt out");
+  await expect(linkedBroker).toHaveAccessibleDescription("Source-reviewed manual method");
+  await expect(page.getByRole("button", { name: "Generate drafts" })).toBeEnabled();
+
+  await page.goto(`${bookmark}&type=DELETION`);
+  await expect(deletion).toBeChecked();
+  await expect(linkedBroker).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText(
+    "Some broker selections were cleared"
+  );
+  await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
+
+  await page.goto(`${bookmark},${ambiguous.id}`);
+  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await page.goto(`/requests/new?brokers=${ambiguous.id}`);
+  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await page.getByRole("link", { name: "opt out", exact: true }).click();
+  await expect(optOutType).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: ambiguous.legalName, exact: true })
+  ).toBeChecked();
+
+  await page.goto(`/requests/new?brokers=${demo.id}`);
+  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await page.goto(`/brokers/${demo.id}`);
+  await page.getByRole("link", { name: "Practise with a draft" }).click();
+  await expect(optOutType).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: `${demo.legalName} (demo)`, exact: true })
+  ).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: optOut.legalName, exact: true })
+  ).toHaveCount(0);
+});
+
 test("recommends only compatible routes and reconciles selections across request and residence changes", async ({
   page,
 }) => {

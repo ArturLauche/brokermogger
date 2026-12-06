@@ -78,7 +78,9 @@ export function brokerChoice(
       // The broker's email switch is irrelevant to a self-submitted method.
       productionSendingEnabled: channel !== "EMAIL" || broker.productionSendingEnabled,
       contactMethods: [contact],
-      hasJurisdictionCoverage: confirmedRequestCoverage(coverage, context.requestType),
+      hasJurisdictionCoverage:
+        coverage?.jurisdiction.isActive === true &&
+        confirmedRequestCoverage(coverage, context.requestType),
     },
     now
   );

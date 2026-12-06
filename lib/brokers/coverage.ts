@@ -20,8 +20,8 @@ export function confirmedRequestCoverage(
   );
 }
 
-export function requestCoverage(
-  rows: readonly RequestCoverage[],
+export function requestCoverage<T extends RequestCoverage>(
+  rows: readonly T[],
   jurisdictionId: string
 ) {
   return rows.find((row) => row.jurisdictionId === jurisdictionId && row.isActive);

@@ -9,6 +9,7 @@ import { getOwnedProfile } from "@/lib/db/repositories/profiles";
 import {
   getInitialBrokerContext,
   listBrokersForChoice,
+  listEligibleContextsForBroker,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
@@ -16,7 +17,7 @@ import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { requestTypeSchema } from "@/lib/validation/enums";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
-import { IDENTIFIER_TYPE_LABELS } from "@/lib/requests/labels";
+import { IDENTIFIER_TYPE_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { WorkflowForm } from "./workflow-form";
 import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
@@ -112,15 +113,29 @@ export default async function NewRequestPage({
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const { resolved, types } = initialContext;
   const parsedType = requestTypeSchema.safeParse(params.type);
-  const context = await selectBrokerChoiceContext(initialContext, parsedType.data);
-  const unavailableType = parsedType.success && context?.requestType !== parsedType.data;
   const mode = params.mode === "practice" ? "practice" : "recommended";
   const requested = [...new Set(params.brokers?.split(",").filter(Boolean))];
-  const preselected = unavailableType
-    ? []
-    : requested
-        .filter((id) => entityIdSchema.safeParse(id).success)
-        .slice(0, MAX_BROKERS_PER_WORKFLOW);
+  const validIds = requested
+    .filter((id) => entityIdSchema.safeParse(id).success)
+    .slice(0, MAX_BROKERS_PER_WORKFLOW);
+  const linkedBrokerId =
+    params.type === undefined && requested.length === 1 ? validIds[0] : undefined;
+  const linkedContexts = linkedBrokerId
+    ? await listEligibleContextsForBroker(initialContext, linkedBrokerId, mode)
+    : [];
+  const defaultLinkedContext = linkedContexts.find(
+    (choice) => choice.requestType === types[0]
+  );
+  const inferredContext =
+    !defaultLinkedContext && linkedContexts.length === 1 ? linkedContexts[0] : undefined;
+  const typeOptions =
+    !defaultLinkedContext && linkedContexts.length > 1 ? linkedContexts : [];
+  const context =
+    defaultLinkedContext ??
+    inferredContext ??
+    (await selectBrokerChoiceContext(initialContext, parsedType.data));
+  const unavailableType = parsedType.success && context?.requestType !== parsedType.data;
+  const preselected = unavailableType || typeOptions.length ? [] : validIds;
   const result = await readListResult(
     listBrokersForChoice(
       { search: params.search, cursor: params.cursor },
@@ -143,7 +158,12 @@ export default async function NewRequestPage({
       : params.type && !parsedType.success
         ? "The link’s request type was not recognized. Review the selected request type before proceeding."
         : null,
-    !unavailableType && requested.length > directory.selected.length
+    inferredContext && directory.selected.length
+      ? `Request type set to ${REQUEST_TYPE_LABELS[inferredContext.requestType]} for the linked broker.`
+      : null,
+    !unavailableType &&
+    !typeOptions.length &&
+    requested.length > directory.selected.length
       ? "Some broker selections were cleared because they are unavailable for this profile, request type or mode, or exceed the selection limit."
       : null,
   ]
@@ -188,6 +208,32 @@ export default async function NewRequestPage({
           </div>
         </details>
       </section>
+      {linkedBrokerId && typeOptions.length ? (
+        <Alert role="region" aria-labelledby="linked-broker-types">
+          <AlertTitle id="linked-broker-types">
+            Choose a request type for the linked broker
+          </AlertTitle>
+          <AlertDescription>
+            This broker has multiple compatible request types.
+            <ul className="flex flex-wrap gap-x-4 gap-y-2">
+              {typeOptions.map(({ requestType }) => {
+                const query = new URLSearchParams({
+                  brokers: linkedBrokerId,
+                  type: requestType,
+                });
+                if (mode === "practice") query.set("mode", mode);
+                return (
+                  <li key={requestType}>
+                    <Link className="underline" href={`/requests/new?${query}`}>
+                      {REQUEST_TYPE_LABELS[requestType]}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <WorkflowForm
         key={`${profile.id}:${resolved.jurisdiction.id}`}
         mode={mode}

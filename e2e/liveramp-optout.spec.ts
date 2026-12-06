@@ -36,8 +36,12 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 
-  await page.goto(`/requests/new?type=OPT_OUT&brokers=${brokerId}`);
-  await page.getByRole("radio", { name: /opt out/i }).check();
+  await page.goto(`/brokers/${brokerId}`);
+  await page.getByRole("link", { name: "Check request options" }).click();
+  await expect(page.getByRole("radio", { name: /opt out/i })).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: "LiveRamp", exact: true })
+  ).toBeChecked();
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(page).toHaveURL(/\/requests\?created=1/);
   await page.getByRole("link", { name: "LiveRamp", exact: true }).click();
