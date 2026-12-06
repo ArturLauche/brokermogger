@@ -1,5 +1,6 @@
 /** Shared transactional gates for approval, editing and dispatch. */
 export { assertCurrentProfileConsent } from "@/lib/consent/current";
+import type { Prisma } from "@prisma/client";
 import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
@@ -7,6 +8,34 @@ import { requirePermission } from "@/lib/permissions/policy";
 
 type RequestDecisionAction =
   "request:approve" | "request:send" | "request:update" | "request:recordOutcome";
+
+export const currentProfileConsentSelect = {
+  id: true,
+  kind: true,
+  consentStatus: true,
+  onboardingCompletedAt: true,
+  legalNameBi: true,
+  contactEmailBi: true,
+  countryCode: true,
+  region: true,
+  residencyConfirmed: true,
+  householdMember: {
+    select: {
+      revokedAt: true,
+      consents: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          verifiedAt: true,
+          revokedAt: true,
+          scope: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.UserProfileSelect;
 
 /** Authorize and fence lifecycle reads without loading message or profile payloads. */
 export async function lockRequestForDecision(
@@ -57,35 +86,7 @@ export async function loadRequestForDecision(
     include: {
       user: { select: { timezone: true } },
       templateVersion: { select: { template: { select: { requestType: true } } } },
-      profile: {
-        select: {
-          id: true,
-          kind: true,
-          consentStatus: true,
-          onboardingCompletedAt: true,
-          legalNameBi: true,
-          contactEmailBi: true,
-          countryCode: true,
-          region: true,
-          residencyConfirmed: true,
-          householdMember: {
-            select: {
-              revokedAt: true,
-              consents: {
-                orderBy: { createdAt: "desc" },
-                take: 1,
-                select: {
-                  id: true,
-                  status: true,
-                  verifiedAt: true,
-                  revokedAt: true,
-                  scope: true,
-                },
-              },
-            },
-          },
-        },
-      },
+      profile: { select: currentProfileConsentSelect },
       broker: { include: { contactMethods: true, jurisdictionCoverage: true } },
     },
   });

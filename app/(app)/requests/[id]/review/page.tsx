@@ -14,6 +14,7 @@ import { formatIsoDate } from "@/lib/format/datetime";
 import { responseTargetLabel } from "@/lib/jurisdiction/deadlines";
 import { can } from "@/lib/permissions/policy";
 import { readApprovalEnvelope } from "@/lib/requests/envelope";
+import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { maskEmail } from "@/lib/security/masking";
 
@@ -47,7 +48,7 @@ export default async function ReviewRequestPage({
   const envelope = snapshot?.envelopeHash ? readApprovalEnvelope(snapshot) : null;
   const canApprove =
     can(actor, "request:approve", { ownerUserId: request.userId }).allowed &&
-    ["AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"].includes(request.status);
+    isAwaitingDraftReview(request.status);
   const canEdit =
     can(actor, "request:update", { ownerUserId: request.userId }).allowed &&
     canTransition(request.status, "DRAFT", "USER") &&

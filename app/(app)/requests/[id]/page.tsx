@@ -27,6 +27,11 @@ import { responseTargetLabel } from "@/lib/jurisdiction/deadlines";
 import { getRequestReceiptContext } from "@/lib/db/repositories/requestReceipt";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { can } from "@/lib/permissions/policy";
+import {
+  canOfferFollowUp,
+  hasCurrentManualApproval,
+  isAwaitingDraftReview,
+} from "@/lib/requests/actionAvailability";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { ReceiptForm, ReconciliationForm, VerificationForm } from "./manual-forms";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
@@ -145,10 +150,7 @@ export default async function RequestDetailPage({
     request.status === "APPROVED" &&
     (!work.send || ["FAILED", "CANCELLED", "COMPLETED"].includes(work.send.status));
   const snapshot = request.snapshots[0];
-  const canReview =
-    canManage &&
-    (request.status === "AWAITING_USER_APPROVAL" ||
-      request.status === "MANUAL_REVIEW_REQUIRED");
+  const canReview = canManage && isAwaitingDraftReview(request.status);
   const canClose = canManage && canTransition(request.status, "CLOSED", "USER");
   const canComplete =
     canManage &&
@@ -156,10 +158,7 @@ export default async function RequestDetailPage({
     canTransition(request.status, "COMPLETED", "USER");
   const canFollowUp =
     canManage &&
-    Boolean(request.sentAt) &&
-    request.followUpCount < followUpLimit &&
-    request.templateVersion?.template.requestType !== "FINAL_REMINDER" &&
-    canTransition(request.status, "FOLLOW_UP_SCHEDULED", "USER");
+    canOfferFollowUp(request, followUpLimit, request.outboundEmails.length > 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -247,9 +246,7 @@ export default async function RequestDetailPage({
         </section>
       ) : null}
       {canManage &&
-      request.channel !== "EMAIL" &&
-      request.status === "NEEDS_USER_ACTION" &&
-      request.approvedSnapshotId === snapshot?.id ? (
+      hasCurrentManualApproval(request, snapshot, request.currentSnapshotSubmitted) ? (
         <section className="space-y-3 border-y py-5" aria-labelledby="manual-next-step">
           <h2 id="manual-next-step" className="text-lg font-semibold">
             Ready for you to submit
@@ -390,7 +387,11 @@ export default async function RequestDetailPage({
           </Button>
         ) : null}
         {canFollowUp ? (
-          <form action={prepareFollowUpAction}>
+          <form
+            id="prepare-follow-up"
+            className="scroll-mt-20"
+            action={prepareFollowUpAction}
+          >
             <input type="hidden" name="requestId" value={request.id} />
             <SubmitButton variant="outline" pendingText="Scheduling…">
               Prepare follow-up

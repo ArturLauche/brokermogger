@@ -4,6 +4,10 @@ import { AppError } from "@/lib/core/errors";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
 import { followUpKindSchema, type FollowUpKind } from "@/lib/requests/followUpKind";
+import {
+  followUpBlocker,
+  UNCERTAIN_DISPATCH_STATES,
+} from "@/lib/requests/actionAvailability";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
 import { evaluateManualReview } from "@/lib/requests/manualReview";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
@@ -209,13 +213,14 @@ export async function queueFollowUpInTx(
         "A different reminder is already scheduled. Retry that preparation from the request history.",
     });
   await assertReminderPrerequisites(tx, request, kind);
-  if (followUpNumber > maxFollowUps)
+  const blocker = followUpBlocker(request, maxFollowUps);
+  if (blocker === "limit")
     throw new AppError({
       code: "QUOTA_EXCEEDED",
       message:
         "This request has reached the instance’s follow-up limit. Review the escalation guidance or close the request.",
     });
-  if (!request.sentAt)
+  if (blocker === "submission")
     throw new AppError({
       code: "CONFLICT",
       message: "Record the original submission before preparing a follow-up.",
@@ -224,7 +229,7 @@ export async function queueFollowUpInTx(
     await tx.outboundEmail.count({
       where: {
         removalRequestId: request.id,
-        dispatchState: { in: ["DISPATCHING", "AMBIGUOUS", "RECONCILIATION_REQUIRED"] },
+        dispatchState: { in: UNCERTAIN_DISPATCH_STATES },
       },
     })
   )
