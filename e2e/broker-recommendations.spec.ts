@@ -121,7 +121,7 @@ test("recommends only compatible routes and reconciles selections across request
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(table).toContainText("Source-reviewed manual method");
     await expect(table).toContainText("Source review due");
-    await expect(table).toContainText("Sending off");
+    await expect(table).toContainText("Broker email off");
     await page.goBack();
     await expect(search).toHaveValue(marker);
     await expect(table.getByRole("row")).toHaveCount(26);
@@ -154,7 +154,7 @@ test("recommends only compatible routes and reconciles selections across request
     await page.getByLabel("Find a broker").fill("Preferred email");
     await page.getByLabel("Find a broker").press("Enter");
     await expect(
-      page.getByText(/No matching broker has a source-reviewed method/)
+      page.getByText(/No matching broker has an available source-reviewed route/)
     ).toBeVisible();
     await page.getByRole("link", { name: "Practise with fictional brokers" }).click();
     await expect(

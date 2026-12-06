@@ -11,6 +11,9 @@ export const BROKER_CHOICE_LABELS: Record<BrokerChoice["route"], string> = {
   practice: "Fictional practice entry",
 };
 
+export const NO_RECOMMENDED_BROKERS =
+  "No matching broker has an available source-reviewed route for this location and request type. Email routes also require sending to be enabled.";
+
 export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
   FULL_NAME: "Full name",
   PREVIOUS_NAME: "Previous name",

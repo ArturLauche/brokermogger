@@ -24,7 +24,11 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { isAppError } from "@/lib/core/errors";
-import { BROKER_CHOICE_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import {
+  BROKER_CHOICE_LABELS,
+  NO_RECOMMENDED_BROKERS,
+  REQUEST_TYPE_LABELS,
+} from "@/lib/requests/labels";
 import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListResultSummary } from "@/components/common/list-result-summary";
@@ -169,7 +173,7 @@ export default async function BrokersPage({
                 ? emptyReason
                 : !context
                   ? "No initial request type has a published rule and template for this location."
-                  : "No matching broker has a source-reviewed method for this location and request type. Email routes also require sending to be enabled."
+                  : NO_RECOMMENDED_BROKERS
           }
         />
       ) : (
@@ -223,9 +227,9 @@ export default async function BrokersPage({
                     <div className="flex flex-wrap gap-1.5">
                       {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
                       {broker.productionSendingEnabled ? (
-                        <Badge>Sending enabled</Badge>
+                        <Badge>Broker email enabled</Badge>
                       ) : (
-                        <Badge variant="secondary">Sending off</Badge>
+                        <Badge variant="secondary">Broker email off</Badge>
                       )}
                     </div>
                     {(broker.choice?.sourceReviewDue ??

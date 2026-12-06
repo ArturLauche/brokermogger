@@ -8,7 +8,11 @@ import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { BROKER_CHOICE_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import {
+  BROKER_CHOICE_LABELS,
+  NO_RECOMMENDED_BROKERS,
+  REQUEST_TYPE_LABELS,
+} from "@/lib/requests/labels";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
 import { initialActionState } from "@/lib/validation/actionResult";
@@ -272,7 +276,7 @@ export function WorkflowForm({
             <p className="py-3 text-sm text-muted-foreground">
               {mode === "practice"
                 ? "No fictional entries match this search and request type."
-                : "No matching broker has a source-reviewed method for this location and request type. Email routes also require sending to be enabled."}
+                : NO_RECOMMENDED_BROKERS}
             </p>
           ) : null}
         </div>
