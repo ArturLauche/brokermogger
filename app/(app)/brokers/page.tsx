@@ -26,6 +26,7 @@ import {
 import { isAppError } from "@/lib/core/errors";
 import {
   BROKER_CHOICE_LABELS,
+  MORE_BROKER_CHOICES,
   NO_RECOMMENDED_BROKERS,
   REQUEST_TYPE_LABELS,
 } from "@/lib/requests/labels";
@@ -165,7 +166,13 @@ export default async function BrokersPage({
       {page.items.length === 0 ? (
         <EmptyState
           icon={Building2Icon}
-          title={reviewing ? "No brokers match" : "No recommended brokers"}
+          title={
+            reviewing
+              ? "No brokers match"
+              : page.nextCursor
+                ? "No recommendations on this page"
+                : "No recommended brokers"
+          }
           description={
             reviewing
               ? "Try changing the search or category."
@@ -173,7 +180,9 @@ export default async function BrokersPage({
                 ? emptyReason
                 : !context
                   ? "No initial request type has a published rule and template for this location."
-                  : NO_RECOMMENDED_BROKERS
+                  : page.nextCursor
+                    ? MORE_BROKER_CHOICES
+                    : NO_RECOMMENDED_BROKERS
           }
         />
       ) : (

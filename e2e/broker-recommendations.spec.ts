@@ -99,6 +99,45 @@ test("recommends only compatible routes and reconciles selections across request
     for (let index = 0; index < 25; index++)
       await broker(`German page ${index}`, germany!.id, ["DELETION"]);
 
+    const scanSlug = `scan-${randomUUID()}`;
+    const incompatibleIds = Array.from({ length: 301 }, () => randomUUID());
+    await db.broker.update({
+      where: { id: deletion.id },
+      data: { slug: `${scanSlug}-eligible` },
+    });
+    await db.broker.createMany({
+      data: incompatibleIds.map((id) => ({
+        id,
+        slug: `${scanSlug}-${id}`,
+        legalName: "Synthetic broker with a channel mismatch",
+        category: "PEOPLE_SEARCH",
+        isDemoData: false,
+        verificationStatus: "REQUEST_METHOD_VERIFIED",
+        sourceUrl,
+        createdAt: recent,
+        lastVerifiedAt: recent,
+      })),
+    });
+    await db.brokerJurisdictionCoverage.createMany({
+      data: incompatibleIds.map((brokerId) => ({
+        brokerId,
+        jurisdictionId: germany!.id,
+        coverageType: "STATUTORY",
+        supportedRequestTypes: ["DELETION"],
+      })),
+    });
+    await db.brokerContactMethod.createMany({
+      data: incompatibleIds.map((brokerId) => ({
+        brokerId,
+        type: "DROP_PLATFORM",
+        value: "https://example.org/synthetic-platform",
+        isVerified: true,
+        verifiedAt: recent,
+        sourceUrl,
+        verificationNote: "Synthetic contact with a channel outside this legal pack.",
+      })),
+    });
+
     const email = `choices-${randomUUID()}@example.org`;
     await signIn(page, email);
     await page.goto("/onboarding");
@@ -135,6 +174,11 @@ test("recommends only compatible routes and reconciles selections across request
     await expect(
       page.getByText(/Source-reviewed manual method · Source review due/)
     ).toHaveCount(1);
+    await page.goto(`/requests/new?type=BOGUS&brokers=${deletion.id}`);
+    await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeChecked();
+    await expect(page.getByRole("status")).toContainText(
+      "request type was not recognized"
+    );
     await page.getByRole("radio", { name: "access", exact: true }).focus();
     await page.keyboard.press("Space");
     await expect(page.getByRole("checkbox", { name: access.legalName })).toBeVisible();
@@ -165,6 +209,21 @@ test("recommends only compatible routes and reconciles selections across request
     await expect(
       page.getByRole("checkbox", { name: `${demo.legalName} (demo)`, exact: true })
     ).toBeVisible();
+
+    await page.goto(`/brokers?search=${scanSlug}`);
+    await expect(
+      page.getByRole("heading", { name: "No recommendations on this page" })
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Next page of broker results" }).click();
+    await expect(
+      table.getByRole("link", { name: deletion.legalName, exact: true })
+    ).toBeVisible();
+    await page.goto(`/requests/new?search=${scanSlug}`);
+    await expect(
+      page.getByText(/Continue to the next page to check more entries/)
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Next page of broker choices" }).click();
+    await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeVisible();
 
     await page.goto(`/requests/new?type=DELETION&brokers=${deletion.id}`);
     await page.getByRole("button", { name: "Generate drafts" }).click();

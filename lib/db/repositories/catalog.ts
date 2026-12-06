@@ -289,6 +289,7 @@ export async function listBrokersForChoice(
           productionUnsafeFlag: false,
           verificationStatus: { in: [...SENDABLE_VERIFICATION] },
           lastVerifiedAt: { lte: now },
+          sourceUrl: { not: null },
           jurisdictionCoverage: {
             some: {
               jurisdictionId: context.jurisdictionId,
@@ -299,7 +300,14 @@ export async function listBrokersForChoice(
             },
           },
           contactMethods: {
-            some: { deletedAt: null, isActive: true, isVerified: true },
+            some: {
+              deletedAt: null,
+              isActive: true,
+              isVerified: true,
+              verifiedAt: { lte: now },
+              sourceUrl: { not: null },
+              verificationNote: { not: null },
+            },
           },
         }
       : {}),
@@ -311,6 +319,7 @@ export async function listBrokersForChoice(
     });
   const matched: ReturnType<typeof eligible> = [];
   const where = { AND: [candidates, directoryFilters(input)] };
+  // A chosen ID can be outside the search results or on an earlier page.
   const selected = ids.length
     ? prisma.broker.findMany({
         where: { ...candidates, id: { in: ids } },
@@ -318,10 +327,16 @@ export async function listBrokersForChoice(
       })
     : [];
 
-  // Read bounded candidate batches. The public cursor is the last eligible row,
-  // so the lookahead cannot hide matches after an ineligible run of candidates.
+  // Bound database work even if the preferred contacts on every candidate fail.
+  // If we run out of scan capacity, resume after the last checked candidate.
   const batchSize = 100;
-  while (matched.length <= input.limit) {
+  const maxBatches = 3;
+  let nextCandidateCursor = null;
+  for (
+    let batchIndex = 0;
+    batchIndex < maxBatches && matched.length <= input.limit;
+    batchIndex++
+  ) {
     const rows = await prisma.broker.findMany({
       where: { AND: [where, cursor] },
       select: DIRECTORY_SELECT,
@@ -330,11 +345,17 @@ export async function listBrokersForChoice(
     });
     const batch = cursorPage(rows, batchSize);
     matched.push(...eligible(batch.items));
-    if (!batch.nextCursor) break;
-    cursor = createdBeforeCursor(batch.nextCursor);
+    nextCandidateCursor = batch.nextCursor;
+    if (!nextCandidateCursor) break;
+    cursor = createdBeforeCursor(nextCandidateCursor);
   }
 
-  return { ...cursorPage(matched, input.limit), selected: eligible(await selected) };
+  const page = cursorPage(matched, input.limit);
+  return {
+    ...page,
+    nextCursor: page.nextCursor ?? nextCandidateCursor,
+    selected: eligible(await selected),
+  };
 }
 
 /** Selected choices stay visible across search/page changes; input is bounded independently. */

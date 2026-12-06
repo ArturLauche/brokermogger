@@ -14,6 +14,7 @@ import {
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { requestTypeSchema } from "@/lib/validation/enums";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import { IDENTIFIER_TYPE_LABELS } from "@/lib/requests/labels";
 import { WorkflowForm } from "./workflow-form";
@@ -110,11 +111,12 @@ export default async function NewRequestPage({
   )
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const { resolved, types } = initialContext;
-  const context = await selectBrokerChoiceContext(initialContext, params.type);
-  const invalidType = !!params.type && context?.requestType !== params.type;
+  const parsedType = requestTypeSchema.safeParse(params.type);
+  const context = await selectBrokerChoiceContext(initialContext, parsedType.data);
+  const unavailableType = parsedType.success && context?.requestType !== parsedType.data;
   const mode = params.mode === "practice" ? "practice" : "recommended";
   const requested = [...new Set(params.brokers?.split(",").filter(Boolean))];
-  const preselected = invalidType
+  const preselected = unavailableType
     ? []
     : requested
         .filter((id) => entityIdSchema.safeParse(id).success)
@@ -135,11 +137,18 @@ export default async function NewRequestPage({
       [...directory.selected, ...directory.items].map((broker) => [broker.id, broker])
     ).values(),
   ];
-  const selectionNotice = invalidType
-    ? "The requested type is unavailable for this profile. Review the request type and choose brokers again."
-    : requested.length > directory.selected.length
+  const selectionNotice = [
+    unavailableType
+      ? "The requested type is unavailable for this profile. Review the request type and choose brokers again."
+      : params.type && !parsedType.success
+        ? "The link’s request type was not recognized. Review the selected request type before proceeding."
+        : null,
+    !unavailableType && requested.length > directory.selected.length
       ? "Some broker selections were cleared because they are unavailable for this profile, request type or mode, or exceed the selection limit."
-      : null;
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className="mx-auto flex w-full max-w-[680px] flex-col gap-8">
       {header}

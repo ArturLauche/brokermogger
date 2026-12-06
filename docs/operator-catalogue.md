@@ -54,9 +54,10 @@ review view for all entries, and the wizard offers an explicitly selected
 fictional practice mode.
 
 The broker lists keep search and filters in the URL and use stable creation-order
-cursors with 25 results by default. Recommendations are filtered before choosing
-the page cursor. Lists omit contact payloads. Detail pages show the recorded
-contacts and coverage.
+cursors with up to 25 results by default. The route check scans at most three
+batches of 100 candidates per page. If more candidates remain, a continuation
+link is shown even when the page found no eligible routes. Lists omit contact
+payloads. Detail pages show the recorded contacts and coverage.
 
 ## Request templates
 

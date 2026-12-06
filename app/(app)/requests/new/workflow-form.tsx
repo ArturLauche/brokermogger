@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   BROKER_CHOICE_LABELS,
+  MORE_BROKER_CHOICES,
   NO_RECOMMENDED_BROKERS,
   REQUEST_TYPE_LABELS,
 } from "@/lib/requests/labels";
@@ -274,9 +275,11 @@ export function WorkflowForm({
             })}
           {!searching && !directory.hasMatches ? (
             <p className="py-3 text-sm text-muted-foreground">
-              {mode === "practice"
-                ? "No fictional entries match this search and request type."
-                : NO_RECOMMENDED_BROKERS}
+              {directory.nextCursor
+                ? MORE_BROKER_CHOICES
+                : mode === "practice"
+                  ? "No fictional entries match this search and request type."
+                  : NO_RECOMMENDED_BROKERS}
             </p>
           ) : null}
         </div>
