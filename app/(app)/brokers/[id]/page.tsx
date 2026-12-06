@@ -43,8 +43,10 @@ export default async function BrokerInstructionsPage({
         actions={
           broker.readiness.canPrepare ? (
             <Button asChild>
-              <Link href={`/requests/new?brokers=${broker.id}`}>
-                {broker.isDemoData ? "Practise with a draft" : "Prepare a request"}
+              <Link
+                href={`/requests/new?brokers=${encodeURIComponent(broker.id)}${broker.isDemoData ? "&mode=practice" : ""}`}
+              >
+                {broker.isDemoData ? "Practise with a draft" : "Check request options"}
               </Link>
             </Button>
           ) : undefined

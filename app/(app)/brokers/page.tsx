@@ -18,11 +18,18 @@ import {
 import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import {
+  getInitialBrokerContext,
+  listBrokersForChoice,
   listBrokersForDirectory,
-  listActiveJurisdictions,
-  listPublishedLegalRules,
+  selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
-import { resolveJurisdiction } from "@/lib/jurisdiction/resolve";
+import { isAppError } from "@/lib/core/errors";
+import {
+  BROKER_CHOICE_LABELS,
+  MORE_BROKER_CHOICES,
+  NO_RECOMMENDED_BROKERS,
+  REQUEST_TYPE_LABELS,
+} from "@/lib/requests/labels";
 import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListResultSummary } from "@/components/common/list-result-summary";
@@ -36,66 +43,110 @@ export const dynamic = "force-dynamic";
 export default async function BrokersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; category?: string; cursor?: string }>;
+  searchParams: Promise<{
+    search?: string;
+    category?: string;
+    cursor?: string;
+    type?: string;
+    view?: string;
+  }>;
 }) {
   const actor = await requireActorOrRedirect();
   const { active } = await resolveActiveProfileForRequest(actor);
-  const jurisdictions = await listActiveJurisdictions();
-  const rules = await listPublishedLegalRules();
-
-  let jurisdictionId: string | undefined;
-  if (active?.residencyConfirmed) {
+  const params = await searchParams;
+  if (params.type !== undefined && typeof params.type !== "string")
+    return <ListInputErrorPage title="Brokers" path="/brokers" />;
+  const reviewing = params.view === "review";
+  let initialContext = null;
+  let emptyReason = "Confirm the active profile’s residence to see recommendations.";
+  if (!reviewing && active) {
     try {
-      const resolved = resolveJurisdiction(
-        {
-          countryCode: active.countryCode,
-          region: active.region,
-          residencyConfirmed: active.residencyConfirmed,
-        },
-        jurisdictions,
-        rules
-      );
-      jurisdictionId = resolved.jurisdiction.id;
-    } catch {
-      jurisdictionId = undefined;
+      initialContext = await getInitialBrokerContext(active);
+    } catch (error) {
+      if (!isAppError(error) || error.code !== "VALIDATION_FAILED") throw error;
+      emptyReason = error.message;
     }
   }
-
-  const params = await searchParams;
+  const context = initialContext
+    ? await selectBrokerChoiceContext(initialContext, params.type)
+    : null;
   const result = await readListResult(
-    listBrokersForDirectory({
-      ...params,
-      ...(jurisdictionId ? { jurisdictionId } : {}),
-    })
+    (async () => {
+      if (reviewing) {
+        const page = await listBrokersForDirectory(params);
+        return {
+          ...page,
+          items: page.items.map((broker) => ({ ...broker, choice: null })),
+        };
+      }
+      const page = await listBrokersForChoice(params, context, "recommended");
+      return { ...page, total: null };
+    })()
   );
   if (!result.ok) return <ListInputErrorPage title="Brokers" path="/brokers" />;
   const page = result.value;
+  const filters = {
+    search: params.search,
+    category: params.category,
+    type: context?.requestType ?? params.type,
+    view: reviewing ? "review" : undefined,
+  };
+  const viewQuery = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters))
+    if (value && key !== "view") viewQuery.set(key, value);
+  if (!reviewing) viewQuery.set("view", "review");
+  const workflowPath = context
+    ? `/requests/new?type=${context.requestType}`
+    : "/requests/new";
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Brokers"
-        description="This instance’s broker directory. Review the recorded sources and methods before preparing a request."
+        description={
+          reviewing
+            ? "Browse recorded sources, including fictional examples and entries awaiting operator review."
+            : initialContext
+              ? `Recommendations for ${active?.displayName} in ${initialContext.resolved.jurisdiction.name}.`
+              : "Find broker methods for the active profile’s confirmed residence."
+        }
         actions={
           <Button asChild>
-            <Link href="/requests/new">Start new removal workflow</Link>
+            <Link href={workflowPath}>Start new removal workflow</Link>
           </Button>
         }
       />
       <Alert>
-        <AlertTitle>Review each entry</AlertTitle>
+        <AlertTitle>{reviewing ? "Catalogue review" : "Prepare a request"}</AlertTitle>
         <AlertDescription>
-          Fictional examples are labelled Demo and cannot send to real brokers.
-          Operator-maintained entries need verified methods and explicit approval before
-          sending.
+          {reviewing
+            ? "Fictional entries are labelled Demo. Open an entry to review its sources and instructions."
+            : "Recommendations match the request type and a source-reviewed method. Review and approve the draft before any submission."}
+          <Link className="w-fit underline" href={`/brokers?${viewQuery}`}>
+            {reviewing ? "See recommendations" : "Browse all entries for review"}
+          </Link>
         </AlertDescription>
       </Alert>
       <ListFilters
         path="/brokers"
         prefix="broker-directory"
         searchLabel="Broker name"
-        values={params}
+        values={filters}
+        hidden={{ view: filters.view, type: reviewing ? filters.type : undefined }}
+        resetHref={reviewing ? "/brokers?view=review" : "/brokers"}
         selects={[
+          ...(initialContext?.types.length
+            ? [
+                {
+                  name: "type",
+                  label: "Request type",
+                  options: initialContext.types.map((type) => ({
+                    value: type,
+                    label: REQUEST_TYPE_LABELS[type],
+                  })),
+                },
+              ]
+            : []),
           {
             name: "category",
             label: "Category",
@@ -109,12 +160,30 @@ export default async function BrokersPage({
           },
         ]}
       />
-      <ListResultSummary shown={page.items.length} total={page.total} noun="broker" />
+      {page.total === null ? null : (
+        <ListResultSummary shown={page.items.length} total={page.total} noun="broker" />
+      )}
       {page.items.length === 0 ? (
         <EmptyState
           icon={Building2Icon}
-          title="No brokers match"
-          description="Seed the database or ask a maintainer to add verified records."
+          title={
+            reviewing
+              ? "No brokers match"
+              : page.nextCursor
+                ? "No recommendations on this page"
+                : "No recommended brokers"
+          }
+          description={
+            reviewing
+              ? "Try changing the search or category."
+              : !initialContext
+                ? emptyReason
+                : !context
+                  ? "No initial request type has a published rule and template for this location."
+                  : page.nextCursor
+                    ? MORE_BROKER_CHOICES
+                    : NO_RECOMMENDED_BROKERS
+          }
         />
       ) : (
         <Table scrollLabel="Broker directory">
@@ -137,21 +206,15 @@ export default async function BrokersPage({
                     >
                       {broker.legalName}
                     </Link>
-                    {broker.readiness.canPrepare ? (
+                    {broker.choice && context ? (
                       <Link
                         className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                        href={`/requests/new?brokers=${broker.id}`}
+                        href={`${workflowPath}&brokers=${encodeURIComponent(broker.id)}`}
                       >
-                        {broker.isDemoData
-                          ? "Practise with a draft"
-                          : "Prepare a request"}
+                        Prepare a request
                         <span className="sr-only"> for {broker.legalName}</span>
                       </Link>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Operator review required before preparation.
-                      </p>
-                    )}
+                    ) : null}
                   </div>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
@@ -166,17 +229,20 @@ export default async function BrokersPage({
                 <TableCell>
                   <div className="flex flex-col items-start gap-1.5">
                     <p className="text-[13px] font-medium text-foreground">
-                      {broker.readiness.label}
+                      {broker.choice
+                        ? BROKER_CHOICE_LABELS[broker.choice.route]
+                        : broker.readiness.label}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
                       {broker.productionSendingEnabled ? (
-                        <Badge>Sending enabled</Badge>
+                        <Badge>Broker email enabled</Badge>
                       ) : (
-                        <Badge variant="secondary">Sending off</Badge>
+                        <Badge variant="secondary">Broker email off</Badge>
                       )}
                     </div>
-                    {broker.readiness.warnings.length ? (
+                    {(broker.choice?.sourceReviewDue ??
+                    broker.readiness.warnings.length > 0) ? (
                       <p className="text-xs font-medium text-warning">
                         Source review due
                       </p>
@@ -190,7 +256,7 @@ export default async function BrokersPage({
       )}
       <ListNavigation
         path="/brokers"
-        filters={{ search: params.search, category: params.category }}
+        filters={filters}
         cursor={params.cursor}
         nextCursor={page.nextCursor}
         label="Broker results"

@@ -10,6 +10,7 @@ export function ListFilters({
   values,
   selects = [],
   hidden = {},
+  resetHref = path,
 }: {
   path: string;
   prefix: string;
@@ -21,6 +22,7 @@ export function ListFilters({
     options: { value: string; label: string }[];
   }[];
   hidden?: Record<string, string | undefined>;
+  resetHref?: string;
 }) {
   return (
     <form
@@ -73,7 +75,7 @@ export function ListFilters({
           Apply filters
         </Button>
         <Button asChild variant="ghost" size="sm">
-          <Link href={path}>Reset</Link>
+          <Link href={resetHref}>Reset</Link>
         </Button>
       </div>
     </form>

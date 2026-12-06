@@ -3,6 +3,18 @@
  * Keep in sync with StatusBadge where the same concept is shown on screen.
  */
 import type { IdentifierType, RequestType } from "@prisma/client";
+import type { BrokerChoice } from "@/lib/brokers/choices";
+
+export const BROKER_CHOICE_LABELS: Record<BrokerChoice["route"], string> = {
+  manual: "Source-reviewed manual method",
+  email: "Source-reviewed email route",
+  practice: "Fictional practice entry",
+};
+
+export const NO_RECOMMENDED_BROKERS =
+  "No matching broker has an available source-reviewed route for this location and request type. Email routes also require sending to be enabled.";
+export const MORE_BROKER_CHOICES =
+  "No matching brokers on this page. Continue to the next page to check more entries.";
 
 export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
   FULL_NAME: "Full name",

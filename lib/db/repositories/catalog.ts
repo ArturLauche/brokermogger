@@ -12,7 +12,12 @@ import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import { createTtlCache } from "@/lib/cache/ttl";
 import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
 import { prisma } from "@/lib/db/client";
-import type { JurisdictionRecord, LegalRuleSnapshot } from "@/lib/jurisdiction/types";
+import type {
+  JurisdictionRecord,
+  LegalRuleSnapshot,
+  ProfileLocation,
+} from "@/lib/jurisdiction/types";
+import { primaryRuleForType, resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { brokerCategorySchema } from "@/lib/validation/enums";
 import { z } from "zod";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
@@ -20,6 +25,15 @@ import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 
 import { brokerReadiness } from "@/lib/brokers/readiness";
+import {
+  brokerChoice,
+  type BrokerChoiceContext,
+  type BrokerChoiceMode,
+} from "@/lib/brokers/choices";
+import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
+import { applicableInitialTypes } from "@/lib/requests/initial";
+import { env } from "@/lib/config/env";
+import { getSetting } from "@/lib/config/runtimeSettings";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
 
 const CATALOG_TTL_MS = 60_000;
@@ -106,7 +120,7 @@ export async function findPublishedTemplate(input: {
   const jurisdictions = input.jurisdictionId ? [input.jurisdictionId, null] : [null];
   // Jurisdiction language takes precedence. EMAIL is the shared plain-letter
   // fallback for manual channels; a portal template never serves an email.
-  const channels: RequestChannel[] = channel === "EMAIL" ? [channel] : [channel, "EMAIL"];
+  const channels = templateChannels(channel);
   for (const jurisdictionId of jurisdictions) {
     for (const deliveryChannel of channels) {
       const template = await prisma.requestTemplate.findFirst({
@@ -133,19 +147,77 @@ export async function findPublishedTemplate(input: {
   return null;
 }
 
-/** A single narrow query for the new-request chooser, including generic templates. */
-export async function listPublishedTemplateTypes(jurisdictionId: string) {
-  const rows = await prisma.requestTemplate.findMany({
+function templateChannels(channel: RequestChannel): RequestChannel[] {
+  return channel === "EMAIL" ? [channel] : [channel, "EMAIL"];
+}
+
+/** Resolve the same location, initial types and rule/template channels for both pages. */
+export async function getInitialBrokerContext(location: ProfileLocation) {
+  const [jurisdictions, rules] = await Promise.all([
+    listActiveJurisdictions(),
+    listPublishedLegalRules(),
+  ]);
+  const resolved = resolveJurisdiction(location, jurisdictions, rules);
+  const jurisdictionId = resolved.jurisdiction.id;
+  const templates = await prisma.requestTemplate.findMany({
     where: {
       isActive: true,
       deletedAt: null,
       OR: [{ jurisdictionId }, { jurisdictionId: null }],
       versions: { some: { status: "PUBLISHED" } },
     },
-    select: { requestType: true },
-    distinct: ["requestType"],
+    select: { requestType: true, channel: true },
+    distinct: ["requestType", "channel"],
   });
-  return rows.map((row) => row.requestType);
+  const types = applicableInitialTypes(
+    resolved.availableRequestTypes,
+    templates.map((row) => row.requestType)
+  );
+  return { resolved, types, templates };
+}
+
+type InitialBrokerContext = Awaited<ReturnType<typeof getInitialBrokerContext>>;
+
+function brokerChoiceContext(
+  { resolved, templates }: InitialBrokerContext,
+  requestType: RequestType,
+  emailEnabled: boolean
+): BrokerChoiceContext {
+  const channels = (["EMAIL", "WEB_FORM", "POSTAL", "API", "DROP"] as const).filter(
+    (channel) =>
+      primaryRuleForType(resolved, requestType, channel) &&
+      templates.some(
+        (row) =>
+          row.requestType === requestType &&
+          templateChannels(channel).includes(row.channel)
+      )
+  );
+  return {
+    jurisdictionId: resolved.jurisdiction.id,
+    requestType,
+    channels,
+    emailEnabled,
+  };
+}
+
+async function brokerEmailEnabled() {
+  // Mock is simulated and the sandbox provider redirects to the operator.
+  return (
+    env.ALLOW_EXTERNAL_SENDING &&
+    env.EMAIL_PROVIDER === "resend" &&
+    (await getSetting("sendingEnabledByAdmin"))
+  );
+}
+
+export async function selectBrokerChoiceContext(
+  initial: InitialBrokerContext,
+  requestedType: string | undefined
+): Promise<BrokerChoiceContext | null> {
+  const requestType =
+    initial.types.find((type) => type === requestedType) ?? initial.types[0];
+  return requestType
+    ? brokerChoiceContext(initial, requestType, await brokerEmailEnabled())
+    : null;
 }
 
 const directoryListSchema = pageInputSchema.extend({
@@ -165,10 +237,30 @@ const DIRECTORY_SELECT = {
   verificationStatus: true,
 } satisfies Prisma.BrokerSelect;
 
-/** Public configuration only. Search and pages are bounded, without private fields. */
-export async function listBrokersForDirectory(raw: unknown = {}) {
-  const input = parseWithSchema(directoryListSchema, raw);
-  const where: Prisma.BrokerWhereInput = {
+/** Check a linked entry against the same route policy as each request-type list. */
+export async function listEligibleContextsForBroker(
+  initial: InitialBrokerContext,
+  brokerId: string,
+  mode: BrokerChoiceMode
+) {
+  const id = parseWithSchema(entityIdSchema, brokerId);
+  if (!initial.types.length) return [];
+  const broker = await prisma.broker.findUnique({
+    where: { id, deletedAt: null, isActive: true, isDemoData: mode === "practice" },
+    select: DIRECTORY_SELECT,
+  });
+  if (!broker) return [];
+  const emailEnabled = await brokerEmailEnabled();
+  const now = new Date();
+  return initial.types
+    .map((type) => brokerChoiceContext(initial, type, emailEnabled))
+    .filter((context) => brokerChoice(broker, context, mode, now));
+}
+
+function directoryFilters(
+  input: z.infer<typeof directoryListSchema>
+): Prisma.BrokerWhereInput {
+  return {
     deletedAt: null,
     ...(input.category !== "all" ? { category: input.category } : {}),
     ...(input.search
@@ -187,6 +279,12 @@ export async function listBrokersForDirectory(raw: unknown = {}) {
         }
       : {}),
   };
+}
+
+/** Public configuration only. Search and pages are bounded, without private fields. */
+export async function listBrokersForDirectory(raw: unknown = {}) {
+  const input = parseWithSchema(directoryListSchema, raw);
+  const where = directoryFilters(input);
   const [rows, total] = await Promise.all([
     prisma.broker.findMany({
       where: { AND: [where, createdBeforeCursor(input.cursor)] },
@@ -198,6 +296,102 @@ export async function listBrokersForDirectory(raw: unknown = {}) {
   ]);
   const page = cursorPage(rows, input.limit);
   return { ...page, items: page.items.map((row) => withBrokerReadiness(row)), total };
+}
+
+type ChoiceRow = Prisma.BrokerGetPayload<{ select: typeof DIRECTORY_SELECT }>;
+
+/** Only eligible choices count toward a page, including directly selected IDs. */
+export async function listBrokersForChoice(
+  raw: unknown,
+  context: BrokerChoiceContext | null,
+  mode: BrokerChoiceMode,
+  selectedIds: readonly string[] = []
+) {
+  const input = parseWithSchema(directoryListSchema, raw);
+  const ids = parseWithSchema(
+    z.array(entityIdSchema).max(MAX_BROKERS_PER_WORKFLOW),
+    selectedIds
+  );
+  let cursor = createdBeforeCursor(input.cursor);
+  if (!context?.channels.length) return { items: [], selected: [], nextCursor: null };
+
+  const now = new Date();
+  const candidates: Prisma.BrokerWhereInput = {
+    deletedAt: null,
+    isActive: true,
+    isDemoData: mode === "practice",
+    ...(mode === "recommended"
+      ? {
+          productionUnsafeFlag: false,
+          verificationStatus: { in: [...SENDABLE_VERIFICATION] },
+          lastVerifiedAt: { lte: now },
+          sourceUrl: { not: null },
+          jurisdictionCoverage: {
+            some: {
+              jurisdictionId: context.jurisdictionId,
+              jurisdiction: { isActive: true },
+              isActive: true,
+              coverageType: { not: "UNKNOWN" },
+              supportedRequestTypes: { has: context.requestType },
+            },
+          },
+          contactMethods: {
+            some: {
+              deletedAt: null,
+              isActive: true,
+              isVerified: true,
+              verifiedAt: { lte: now },
+              sourceUrl: { not: null },
+              verificationNote: { not: null },
+            },
+          },
+        }
+      : {}),
+  };
+  const eligible = (rows: ChoiceRow[]) =>
+    rows.flatMap((row) => {
+      const choice = brokerChoice(row, context, mode, now);
+      return choice ? [{ ...withBrokerReadiness(row, now), choice }] : [];
+    });
+  const matched: ReturnType<typeof eligible> = [];
+  const where = { AND: [candidates, directoryFilters(input)] };
+  // A chosen ID can be outside the search results or on an earlier page.
+  const selected = ids.length
+    ? prisma.broker.findMany({
+        where: { ...candidates, id: { in: ids } },
+        select: DIRECTORY_SELECT,
+      })
+    : [];
+
+  // Bound database work even if the preferred contacts on every candidate fail.
+  // If we run out of scan capacity, resume after the last checked candidate.
+  const batchSize = 100;
+  const maxBatches = 3;
+  let nextCandidateCursor = null;
+  for (
+    let batchIndex = 0;
+    batchIndex < maxBatches && matched.length <= input.limit;
+    batchIndex++
+  ) {
+    const rows = await prisma.broker.findMany({
+      where: { AND: [where, cursor] },
+      select: DIRECTORY_SELECT,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: batchSize + 1,
+    });
+    const batch = cursorPage(rows, batchSize);
+    matched.push(...eligible(batch.items));
+    nextCandidateCursor = batch.nextCursor;
+    if (!nextCandidateCursor) break;
+    cursor = createdBeforeCursor(nextCandidateCursor);
+  }
+
+  const page = cursorPage(matched, input.limit);
+  return {
+    ...page,
+    nextCursor: page.nextCursor ?? nextCandidateCursor,
+    selected: eligible(await selected),
+  };
 }
 
 /** Selected choices stay visible across search/page changes; input is bounded independently. */

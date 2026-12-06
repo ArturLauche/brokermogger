@@ -25,7 +25,7 @@ test("explains inactive real drafts and operator review work on desktop and mobi
     const draft = await db.broker.findUniqueOrThrow({ where: { slug: "epsilon" } });
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/brokers?search=Epsilon");
+      await page.goto("/brokers?view=review&search=Epsilon");
       const row = page
         .getByRole("row")
         .filter({ has: page.getByRole("link", { name: "Epsilon", exact: true }) });

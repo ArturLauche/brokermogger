@@ -39,9 +39,31 @@ commit with the parent change in one transaction. Request generation checks
 compatibility again before reserving quota; approval and dispatch recheck current
 configuration. Dispatch cannot use a retired destination.
 
-The broker list is searchable and filtered in the URL, with stable creation-order
-cursors: 25 records by default, at most 100 per repository call. Lists omit contact
-payloads. Detail pages do not silently truncate contacts or coverage.
+The default broker directory and request wizard recommend active, source-reviewed
+entries for the confirmed active profile and selected initial request type. The
+broker's preferred draft destination must have verification evidence, matching
+coverage, an applicable published rule and a template for the channel. A manual
+route can appear with sending disabled. An email route requires broker, instance
+and deployment sending to be enabled with a provider that reaches the broker.
+These recommendations are for preparation. Review and approval still apply.
+
+The 90-day source review reminder is advisory. Recommendations with an older
+broker or selected method review show “Source review due”. Missing or future
+review dates cannot substantiate a recommendation. The directory has a separate
+review view for all entries, and the wizard offers an explicitly selected
+fictional practice mode.
+
+A link to one broker without a request type keeps the default when it is
+compatible. If only one other type is eligible, the wizard selects it and shows
+the change. If several other types are eligible, the wizard offers those types
+for the linked broker. Explicit types and multi-broker links keep their normal
+selection rules.
+
+The broker lists keep search and filters in the URL and use stable creation-order
+cursors with up to 25 results by default. The route check scans at most three
+batches of 100 candidates per page. If more candidates remain, a continuation
+link is shown even when the page found no eligible routes. Lists omit contact
+payloads. Detail pages show the recorded contacts and coverage.
 
 ## Request templates
 

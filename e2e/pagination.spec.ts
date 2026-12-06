@@ -113,10 +113,10 @@ test("reaches older requests and retains broker choices across searches and page
     `/requests/${oldRequestId}`
   );
 
-  await page.goto("/requests/new");
+  await page.goto("/requests/new?mode=practice");
   await page.getByLabel("Find a broker", { exact: true }).fill(marker);
   await page.getByRole("button", { name: "Search brokers" }).click();
-  await expect(page.getByRole("status")).toContainText("32 matching brokers");
+  await expect(page.locator('input[name="brokerId"]')).toHaveCount(25);
   const first = page.locator('input[name="brokerId"]').first();
   const firstId = await first.getAttribute("value");
   await first.check();
@@ -133,7 +133,8 @@ test("reaches older requests and retains broker choices across searches and page
     .getByLabel("Find a broker", { exact: true })
     .fill("No such synthetic broker");
   await page.getByRole("button", { name: "Search brokers" }).click();
-  await expect(page.getByRole("status")).toContainText("2 selected · 0 matching brokers");
+  await expect(page.getByRole("status")).toContainText("2 selected");
+  await expect(page.locator('input[name="brokerId"]')).toHaveCount(2);
   await expect(page.locator('input[name="brokerId"]:checked')).toHaveCount(2);
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(page).toHaveURL(/\/requests\?created=2/);

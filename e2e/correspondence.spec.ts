@@ -61,7 +61,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByLabel("Country of residence").selectOption("DE");
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await page.goto(`/requests/new?brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
   await page.getByLabel(`${brokerName} (demo)`, { exact: true }).check();
   const identifiers = page.locator('input[name="identifierId"]');
   for (const identifier of await identifiers.all()) await identifier.uncheck();
@@ -76,7 +76,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: brokerName, exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   const requestUrl = page.url();
-  await page.goto(`/requests/new?brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(
     page.getByRole("link", { name: "Open request 1", exact: true })
