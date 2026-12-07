@@ -1,5 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { verifyAuditChain } from "@/lib/audit/service";
+import {
+  createPrismaClient,
+  parseDatabaseConnectionSettings,
+} from "@/lib/db/createPrismaClient";
+import { TEST_DATABASE_URL } from "../../setup/integration-env";
 import { workflowProfileFixture } from "../../helpers/workflow";
 import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 import { LEGACY_LIVERAMP } from "@/prisma/catalogue/legacyLiveRamp";
@@ -37,8 +43,11 @@ async function seedLegacy() {
   });
 }
 
+const upgrade = (apply?: { preview: string }) =>
+  upgradeLiveRampCatalogue(testPrisma, TEST_DATABASE_URL, apply);
+
 async function preview() {
-  const result = await upgradeLiveRampCatalogue(testPrisma);
+  const result = await upgrade();
   if (result.status !== "eligible") throw new Error(JSON.stringify(result));
   return result;
 }
@@ -121,7 +130,7 @@ describe("LiveRamp catalogue upgrade", () => {
       expect(await liveRamp()).toEqual(broker);
       expect(await testPrisma.auditLog.count()).toBe(auditCount);
 
-      expect(await upgradeLiveRampCatalogue(testPrisma, plan)).toMatchObject({
+      expect(await upgrade(plan)).toMatchObject({
         status: "applied",
       });
       const updated = await liveRamp();
@@ -154,7 +163,7 @@ describe("LiveRamp catalogue upgrade", () => {
         ],
       });
       expect(updated.updatedAt.getTime()).toBeGreaterThan(broker.updatedAt.getTime());
-      expect(await upgradeLiveRampCatalogue(testPrisma, plan)).toMatchObject({
+      expect(await upgrade(plan)).toMatchObject({
         status: "already-current",
       });
       expect(await liveRamp()).toEqual(updated);
@@ -190,15 +199,80 @@ describe("LiveRamp catalogue upgrade", () => {
     }
   });
 
+  it("rejects a preview from a different schema even when the catalogue rows are identical", async () => {
+    const original = await seedLegacy();
+    const source = parseDatabaseConnectionSettings(TEST_DATABASE_URL).schema;
+    const schema = `catalogue_clone_${randomUUID().replaceAll("-", "")}`;
+    const url = new URL(TEST_DATABASE_URL);
+    url.searchParams.set("schema", schema);
+    const cloneUrl = url.toString();
+    const clone = createPrismaClient({ connectionString: cloneUrl });
+    await testPrisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    try {
+      for (const table of [
+        "Broker",
+        "BrokerAlias",
+        "BrokerContactMethod",
+        "BrokerJurisdictionCoverage",
+        "BrokerSeedSource",
+        "Jurisdiction",
+        "AuditLog",
+      ]) {
+        // The schema is generated above and the source identifier is validated by the factory.
+        await testPrisma.$executeRawUnsafe(
+          `CREATE TABLE "${schema}"."${table}" AS TABLE "${source}"."${table}"`
+        );
+      }
+      const readClone = () =>
+        clone.broker.findUniqueOrThrow({ where: { id: original.id }, include });
+      expect(await readClone()).toEqual(original);
+
+      const plan = await preview();
+      expect(await preview()).toEqual(plan);
+      expect(plan.target).toMatch(/^db-[a-f0-9]{12}$/);
+      const copiedPlan = await upgradeLiveRampCatalogue(clone, cloneUrl);
+      if (copiedPlan.status !== "eligible") throw new Error(JSON.stringify(copiedPlan));
+      expect(copiedPlan.changes).toEqual(plan.changes);
+      expect(copiedPlan.target).not.toBe(plan.target);
+      expect(copiedPlan.preview).not.toBe(plan.preview);
+      expect(await upgrade(copiedPlan)).toMatchObject({
+        status: "stale",
+        target: plan.target,
+      });
+      expect(await upgradeLiveRampCatalogue(clone, cloneUrl, plan)).toMatchObject({
+        status: "stale",
+        target: copiedPlan.target,
+      });
+      await expect(upgradeLiveRampCatalogue(testPrisma, cloneUrl, plan)).rejects.toThrow(
+        "Cannot confirm the catalogue database and schema."
+      );
+      expect(await liveRamp()).toEqual(original);
+      expect(await readClone()).toEqual(original);
+      expect(await testPrisma.auditLog.count()).toBe(0);
+      expect(await clone.auditLog.count()).toBe(0);
+
+      expect(await upgrade(plan)).toMatchObject({
+        status: "applied",
+        target: plan.target,
+      });
+      expect(await testPrisma.auditLog.count()).toBe(1);
+      expect(await readClone()).toEqual(original);
+      expect(await clone.auditLog.count()).toBe(0);
+    } finally {
+      await clone.$disconnect();
+      await testPrisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    }
+  });
+
   it("skips a missing entry and the route already installed by the current seed", async () => {
-    expect(await upgradeLiveRampCatalogue(testPrisma)).toMatchObject({
+    expect(await upgrade()).toMatchObject({
       status: "missing",
     });
     expect(await testPrisma.broker.count()).toBe(0);
     await seedJurisdictions(testPrisma);
     await seedRealBrokerDrafts(testPrisma);
     const before = await liveRamp();
-    expect(await upgradeLiveRampCatalogue(testPrisma)).toMatchObject({
+    expect(await upgrade()).toMatchObject({
       status: "already-current",
     });
     expect(await liveRamp()).toEqual(before);
@@ -228,7 +302,7 @@ describe("LiveRamp catalogue upgrade", () => {
       data: { isActive: false },
     });
     const before = await liveRamp();
-    const conflict = await upgradeLiveRampCatalogue(testPrisma, plan);
+    const conflict = await upgrade(plan);
     expect(conflict).toMatchObject({
       status: "conflict",
       issues: expect.arrayContaining([
@@ -254,12 +328,12 @@ describe("LiveRamp catalogue upgrade", () => {
       where: { code: "US-CA" },
       data: { description: "Synthetic operator note." },
     });
-    expect(await upgradeLiveRampCatalogue(testPrisma, initial)).toMatchObject({
+    expect(await upgrade(initial)).toMatchObject({
       status: "stale",
     });
     const refreshed = await preview();
     expect(refreshed.preview).not.toBe(initial.preview);
-    expect(await upgradeLiveRampCatalogue(testPrisma, refreshed)).toMatchObject({
+    expect(await upgrade(refreshed)).toMatchObject({
       status: "applied",
     });
     expect(
@@ -283,10 +357,7 @@ describe("LiveRamp catalogue upgrade", () => {
       await waitForBlockedTransaction(tx);
     });
     await acquire.promise;
-    const [result] = await Promise.all([
-      upgradeLiveRampCatalogue(testPrisma, plan),
-      editor,
-    ]);
+    const [result] = await Promise.all([upgrade(plan), editor]);
     expect(result).toMatchObject({
       status: "conflict",
       issues: expect.arrayContaining(["broker.notes differs"]),
@@ -307,16 +378,14 @@ describe("LiveRamp catalogue upgrade", () => {
       FOR EACH ROW EXECUTE FUNCTION reject_catalogue_upgrade_audit()
     `;
     try {
-      await expect(upgradeLiveRampCatalogue(testPrisma, plan)).rejects.toThrow(
-        /synthetic audit failure/
-      );
+      await expect(upgrade(plan)).rejects.toThrow(/synthetic audit failure/);
       expect(await liveRamp()).toEqual(before);
       expect(await testPrisma.auditLog.count()).toBe(0);
     } finally {
       await testPrisma.$executeRaw`DROP TRIGGER reject_catalogue_upgrade_audit ON "AuditLog"`;
       await testPrisma.$executeRaw`DROP FUNCTION reject_catalogue_upgrade_audit()`;
     }
-    expect(await upgradeLiveRampCatalogue(testPrisma, plan)).toMatchObject({
+    expect(await upgrade(plan)).toMatchObject({
       status: "applied",
     });
   });

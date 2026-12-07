@@ -4,6 +4,7 @@ import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
 import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
 import { systemActor } from "@/lib/permissions/actor";
 import { lockBrokerSeedSlot } from "../seeds/realBrokers";
+import { catalogueEndpoint, catalogueTargetIdentity } from "./databaseTarget";
 import { LEGACY_LIVERAMP } from "./legacyLiveRamp";
 import {
   changedFields,
@@ -176,14 +177,21 @@ async function writeUpgrade(
 /** Only the local command supplies an apply token. A preview uses a read-only snapshot. */
 export async function upgradeLiveRampCatalogue(
   prisma: PrismaClient,
+  connectionString: string,
   apply?: { preview: string }
 ) {
-  const scope = { transition: LIVERAMP_UPGRADE, slug: CATALOGUE_UPGRADE_SLUG };
+  const endpoint = catalogueEndpoint(connectionString);
   const reviewed = reviewedConfiguration();
   return prisma.$transaction(
     async (tx) => {
+      if (!apply) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const targetIdentity = await catalogueTargetIdentity(tx, endpoint);
+      const scope = {
+        transition: LIVERAMP_UPGRADE,
+        slug: CATALOGUE_UPGRADE_SLUG,
+        target: `db-${targetIdentity.slice(0, 12)}`,
+      };
       if (apply) await lockCatalogue(tx);
-      else await tx.$executeRaw`SET TRANSACTION READ ONLY`;
 
       const row = await tx.broker.findUnique({ where: { slug: scope.slug }, include });
       if (!row)
@@ -217,13 +225,16 @@ export async function upgradeLiveRampCatalogue(
       if (issues.length) return { ...scope, status: "conflict", issues } as const;
 
       const changes = reviewedPlan(reviewed);
-      const preview = sha256Hex(canonicalJson({ ...scope, row, changes }));
+      const preview = sha256Hex(
+        canonicalJson({ ...scope, targetIdentity, row, changes })
+      );
       if (!apply) return { ...scope, status: "eligible", preview, changes } as const;
       if (apply.preview !== preview)
         return {
           ...scope,
           status: "stale",
-          reason: "The preview no longer matches. Run a new dry run before applying.",
+          reason:
+            "The preview does not match this target or catalogue revision. Run a new dry run before applying.",
         } as const;
       await writeUpgrade(tx, row, reviewed);
       return { ...scope, status: "applied", changes } as const;

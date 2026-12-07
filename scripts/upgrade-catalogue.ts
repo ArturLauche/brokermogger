@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { parseArgs } from "node:util";
+import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 
 const usage = `Preview: npm run db:upgrade-catalogue
@@ -36,6 +37,7 @@ async function main() {
   try {
     const result = await upgradeLiveRampCatalogue(
       prisma,
+      env.DATABASE_URL,
       values.preview?.[0] ? { preview: values.preview[0] } : undefined
     );
     console.log(JSON.stringify(result, null, 2));

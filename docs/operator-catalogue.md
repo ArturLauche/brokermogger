@@ -80,13 +80,27 @@ npm run db:upgrade-catalogue -- --apply liveramp --preview <preview-from-dry-run
 1. Start with the read-only dry run. An `eligible` result includes before and
    after values for the broker, portal contact, California coverage and source
    provenance. It lists the 20 unverified coverage rows the update removes.
-   Review that plan and copy its `preview` value from the same instance.
-2. Apply explicitly to `liveramp`. The command checks the preview against the
-   locked record and commits the catalogue change and one
+   Review the plan and copy its `preview` value. The `target` label helps you
+   recognize which database and schema produced it.
+2. Apply explicitly to `liveramp` using the same database target. The command
+   checks the preview against the connected target and locked record, then
+   commits the catalogue change and one
    `admin.broker_catalogue_upgraded` audit event together. The event identifies
    the broker and transition as a deployment maintenance action.
 3. Run another dry run to confirm `already-current`. Repeating an apply after
    success returns the same result without another audit event.
+
+The token includes a fingerprint of the configured PostgreSQL endpoint and the
+database and schema reported by the transaction connection, including their
+catalogue IDs and the server address and port where available. The output shows
+only a short target label. Credentials and unrelated connection options are
+excluded from the fingerprint.
+A copied catalogue in a different database or schema needs its own preview.
+The command stops if it cannot identify the endpoint or confirm the connected
+schema. Use an explicit host in `DATABASE_URL`. A new preview is required after
+switching endpoints or changing the backend identity. A proxy or separate
+network can present the same endpoint and server and catalogue metadata for
+different installations. Use distinct direct endpoints for those installations.
 
 `liveramp-ca-opt-out-v1` is the only transition. It matches the inactive draft
 shipped in `ecdedaa6436bf3b55640356b718eaa6f363953c8` through the parent of
