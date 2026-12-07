@@ -60,9 +60,10 @@ website account-deletion action cannot silently replace public-search suppressio
 entry and its children, including inactive or archived choices. Competing first
 installs serialize on the same broker lock as the demo writer. There are no
 real-company email destinations in these entries. A fresh install creates the
-LiveRamp route active for manual preparation; an existing installation keeps its
-current LiveRamp record, so an operator must review and activate it in
-`/admin/brokers` if they want the same route.
+LiveRamp route active for manual preparation. Existing installations can
+[preview and explicitly apply the reviewed LiveRamp update](operator-catalogue.md#apply-a-reviewed-catalogue-update)
+when their record still matches the original shipped draft. Review local edits
+in `/admin/brokers`.
 
 ## Why the demonstration data is invented
 

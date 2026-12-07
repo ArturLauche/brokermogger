@@ -1,5 +1,9 @@
-import type { PrismaClient } from "@prisma/client";
-import { REAL_BROKER_DRAFTS, BROKER_SOURCE_REVIEWED_AT } from "./data/real-brokers";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import {
+  REAL_BROKER_DRAFTS,
+  BROKER_SOURCE_REVIEWED_AT,
+  type RealBrokerDraftSeed,
+} from "./data/real-brokers";
 import { loadJurisdictionIds, requireJurisdictionId } from "./jurisdictions";
 import { emptyResult, type SeedStepResult } from "./types";
 
@@ -11,99 +15,19 @@ export async function seedRealBrokerDrafts(
   const jurisdictions = await loadJurisdictionIds(prisma);
   for (const entry of REAL_BROKER_DRAFTS) {
     const created = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`broker-seed:${entry.slug}`}, 0))`;
-      await tx.$executeRaw`SELECT 1 FROM "Broker" WHERE slug = ${entry.slug} FOR UPDATE`;
+      await lockBrokerSeedSlot(tx, entry.slug);
       if (
         await tx.broker.findUnique({ where: { slug: entry.slug }, select: { id: true } })
       )
         return false;
-      const verified = entry.verifiedManualRoute;
-      const reviewedAt = verified ? new Date(verified.reviewedAt) : null;
-      const verifiedSource = verified
-        ? "Official page reviewed for the published manual route. No submission, login or response observation was performed."
-        : "Primary page reviewed for a disabled draft. No submission, login, contact verification or response observation was performed.";
+      const { jurisdictionCoverage, ...data } = sourcedBrokerSeedData(entry);
       await tx.broker.create({
         data: {
-          slug: entry.slug,
-          legalName: entry.legalName,
-          tradingNames: entry.tradingNames,
-          websiteUrl: entry.websiteUrl,
-          category: entry.category,
-          countriesServed: entry.countriesServed,
-          sourceUrl: entry.sourceUrl,
-          privacyRequestUrl: entry.portalUrl,
-          optOutUrl:
-            entry.supportedRequestTypes.includes("SUPPRESSION") ||
-            (verified && entry.supportedRequestTypes.includes("OPT_OUT"))
-              ? entry.portalUrl
-              : null,
-          webFormUrl: entry.portalUrl,
-          isActive: Boolean(verified),
-          isDemoData: false,
-          productionSendingEnabled: false,
-          productionUnsafeFlag: false,
-          verificationStatus: verified ? "REQUEST_METHOD_VERIFIED" : "SOURCE_FOUND",
-          lastVerifiedAt: reviewedAt,
-          manualReviewRequired: true,
-          confidenceScore: verified ? 45 : 20,
-          riskTier: "STANDARD",
-          notes: entry.instructions,
-          verificationRequirements: {
-            identityDocument: false,
-            accountRequired: entry.accountRequired,
-            notarised: false,
-            notes: verified?.verificationNote ?? entry.instructions,
-          },
-          knownResponseBehavior: {
-            typicalResponseDays: null,
-            autoResponder: false,
-            commonRejectionReasons: [],
-            notes:
-              verified?.responseBehaviorNotes ??
-              "No response behavior was observed. Published instructions are a source draft, not proof of acceptance or completion.",
-          },
-          contactMethods: {
-            create: {
-              type: "PRIVACY_PORTAL_URL",
-              value: entry.portalUrl,
-              label: entry.portalLabel,
-              isPreferred: true,
-              isVerified: Boolean(verified),
-              verifiedAt: reviewedAt,
-              verifiedBy: verified?.reviewedBy ?? null,
-              isActive: true,
-              priority: 10,
-              sourceUrl: entry.sourceUrl,
-              verificationNote:
-                verified?.verificationNote ??
-                "Source found; operator must verify the intended manual method and minimum fields.",
-            },
-          },
+          ...data,
           jurisdictionCoverage: {
-            create: entry.coverageCodes.map((code) => ({
+            create: jurisdictionCoverage.create.map(({ code, ...coverage }) => ({
+              ...coverage,
               jurisdictionId: requireJurisdictionId(jurisdictions, code),
-              coverageType: verified?.coverageType ?? "UNKNOWN",
-              confidence: verified?.coverageConfidence ?? "LOW",
-              isActive: true,
-              supportedRequestTypes: entry.supportedRequestTypes,
-              notes:
-                verified?.coverageNotes ??
-                "Preparation compatibility only. Statutory applicability and actual method acceptance remain unverified; no real sending is authorized.",
-            })),
-          },
-          seedSources: {
-            create: [
-              { sourceUrl: entry.sourceUrl, sourceTitle: entry.sourceTitle },
-              ...(entry.additionalSources ?? []).map((source) => ({
-                sourceUrl: source.url,
-                sourceTitle: source.title,
-              })),
-            ].map((source) => ({
-              ...source,
-              sourceType: "OFFICIAL_PRIVACY_PAGE",
-              isDemo: false,
-              retrievedAt: reviewedAt ?? new Date(BROKER_SOURCE_REVIEWED_AT),
-              notes: verifiedSource,
             })),
           },
         },
@@ -116,4 +40,112 @@ export async function seedRealBrokerDrafts(
     "Reviewed routes are active for manual preparation; the other sourced entries remain inactive drafts. Sending stays disabled, and existing entries and operator decisions are never overwritten."
   );
   return result;
+}
+
+/** Serialize first installs and upgrades before taking the same row lock as the editor. */
+export async function lockBrokerSeedSlot(tx: Prisma.TransactionClient, slug: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`broker-seed:${slug}`}, 0))`;
+  await tx.$executeRaw`SELECT 1 FROM "Broker" WHERE slug = ${slug} FOR UPDATE`;
+}
+
+/** Materialize the shipped source data with coverage identified by stable code. */
+export function sourcedBrokerSeedData(entry: RealBrokerDraftSeed) {
+  const verified = entry.verifiedManualRoute;
+  const reviewedAt = verified ? new Date(verified.reviewedAt) : null;
+  const verifiedSource = verified
+    ? "Official page reviewed for the published manual route. No submission, login or response observation was performed."
+    : "Primary page reviewed for a disabled draft. No submission, login, contact verification or response observation was performed.";
+  return {
+    slug: entry.slug,
+    legalName: entry.legalName,
+    tradingNames: entry.tradingNames,
+    websiteUrl: entry.websiteUrl,
+    category: entry.category,
+    countriesServed: entry.countriesServed,
+    sourceUrl: entry.sourceUrl,
+    privacyRequestUrl: entry.portalUrl,
+    optOutUrl:
+      entry.supportedRequestTypes.includes("SUPPRESSION") ||
+      (verified && entry.supportedRequestTypes.includes("OPT_OUT"))
+        ? entry.portalUrl
+        : null,
+    webFormUrl: entry.portalUrl,
+    isActive: Boolean(verified),
+    isDemoData: false,
+    productionSendingEnabled: false,
+    productionUnsafeFlag: false,
+    verificationStatus: verified ? "REQUEST_METHOD_VERIFIED" : "SOURCE_FOUND",
+    lastVerifiedAt: reviewedAt,
+    manualReviewRequired: true,
+    confidenceScore: verified ? 45 : 20,
+    riskTier: "STANDARD",
+    notes: entry.instructions,
+    verificationRequirements: {
+      identityDocument: false,
+      accountRequired: entry.accountRequired,
+      notarised: false,
+      notes: verified?.verificationNote ?? entry.instructions,
+    },
+    knownResponseBehavior: {
+      typicalResponseDays: null,
+      autoResponder: false,
+      commonRejectionReasons: [],
+      notes:
+        verified?.responseBehaviorNotes ??
+        "No response behavior was observed. Published instructions are a source draft, not proof of acceptance or completion.",
+    },
+    contactMethods: {
+      create: {
+        type: "PRIVACY_PORTAL_URL",
+        value: entry.portalUrl,
+        label: entry.portalLabel,
+        isPreferred: true,
+        isVerified: Boolean(verified),
+        verifiedAt: reviewedAt,
+        verifiedBy: verified?.reviewedBy ?? null,
+        isActive: true,
+        priority: 10,
+        sourceUrl: entry.sourceUrl,
+        verificationNote:
+          verified?.verificationNote ??
+          "Source found; operator must verify the intended manual method and minimum fields.",
+      },
+    },
+    jurisdictionCoverage: {
+      create: entry.coverageCodes.map((code) => ({
+        code,
+        coverageType: verified?.coverageType ?? "UNKNOWN",
+        confidence: verified?.coverageConfidence ?? "LOW",
+        isActive: true,
+        supportedRequestTypes: entry.supportedRequestTypes,
+        notes:
+          verified?.coverageNotes ??
+          "Preparation compatibility only. Statutory applicability and actual method acceptance remain unverified; no real sending is authorized.",
+      })),
+    },
+    seedSources: {
+      create: [
+        { sourceUrl: entry.sourceUrl, sourceTitle: entry.sourceTitle },
+        ...(entry.additionalSources ?? []).map((source) => ({
+          sourceUrl: source.url,
+          sourceTitle: source.title,
+        })),
+      ].map((source) => ({
+        ...source,
+        sourceType: "OFFICIAL_PRIVACY_PAGE",
+        isDemo: false,
+        retrievedAt: reviewedAt ?? new Date(BROKER_SOURCE_REVIEWED_AT),
+        notes: verifiedSource,
+      })),
+    },
+  } satisfies Omit<Prisma.BrokerCreateInput, "jurisdictionCoverage"> & {
+    jurisdictionCoverage: {
+      create: (Omit<
+        Prisma.BrokerJurisdictionCoverageCreateManyBrokerInput,
+        "jurisdictionId"
+      > & {
+        code: string;
+      })[];
+    };
+  };
 }

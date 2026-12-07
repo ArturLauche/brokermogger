@@ -65,6 +65,53 @@ batches of 100 candidates per page. If more candidates remain, a continuation
 link is shown even when the page found no eligible routes. Lists omit contact
 payloads. Detail pages show the recorded contacts and coverage.
 
+## Apply a reviewed catalogue update
+
+Run the command from the matching source checkout with installed dependencies
+and the target instance's normal environment, including `DATABASE_URL`. It
+uses deployment database credentials. Check the database and schema and take
+a verified backup before applying to an existing installation.
+
+```bash
+npm run db:upgrade-catalogue
+npm run db:upgrade-catalogue -- --apply liveramp --preview <preview-from-dry-run>
+```
+
+1. Start with the read-only dry run. An `eligible` result includes before and
+   after values for the broker, portal contact, California coverage and source
+   provenance. It lists the 20 unverified coverage rows the update removes.
+   Review that plan and copy its `preview` value from the same instance.
+2. Apply explicitly to `liveramp`. The command checks the preview against the
+   locked record and commits the catalogue change and one
+   `admin.broker_catalogue_upgraded` audit event together. The event identifies
+   the broker and transition as a deployment maintenance action.
+3. Run another dry run to confirm `already-current`. Repeating an apply after
+   success returns the same result without another audit event.
+
+`liveramp-ca-opt-out-v1` is the only transition. It matches the inactive draft
+shipped in `ecdedaa6436bf3b55640356b718eaa6f363953c8` through the parent of
+[`451a843`](https://github.com/ArturLauche/brokermogger/commit/451a84386b0f8e1d0c0f5064a0a0e7451816613a).
+The [reviewed route](broker-seed-data.md#liveramp-california-opt-out) prepares
+California opt-outs for manual submission, using the existing official portal.
+The broker's production sending flag stays off. The change touches the
+catalogue and audit log. Existing requests, snapshot inputs and instance
+settings are preserved.
+
+For `missing`, use the normal seed workflow if this is a fresh installation.
+For `conflict`, use the reported field or record group to review the current
+entry in the editor. Keep intentional local choices and use the normal source
+review workflow for any manual correction. Partial matches, edited or archived
+rows and ambiguous seed history require manual review. There is no force
+option. For `stale`, run a fresh dry run and review its plan before retrying.
+An explicit apply exits with status 2 for these skipped outcomes.
+
+An operational error exits with status 1. Catalogue writes and audit evidence
+commit together. After a failure or a lost connection, check the database and
+run another dry run to see which state reached the server before retrying. For
+an unwanted successful update, review a corrective catalogue edit with the
+operator or follow the verified backup and restore procedure. The command
+has no reverse transition.
+
 ## Request templates
 
 Maintainers and administrators can create, search and filter templates at
