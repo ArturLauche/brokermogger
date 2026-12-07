@@ -47,6 +47,10 @@ export interface BrokerSendableDecision {
   reasons: string[];
 }
 
+// This value is also stored in request generation metadata.
+export const DEMO_BROKER_SENDABILITY_REASON =
+  "This is demo data. Replace it with a verified record before sending.";
+
 export function evaluateBrokerSendable(
   broker: BrokerSendableInput,
   now = new Date()
@@ -59,7 +63,7 @@ export function evaluateBrokerSendable(
     reasons.push("The broker is flagged as unsafe for production sending.");
   }
   if (broker.isDemoData) {
-    reasons.push("This is demo data. Replace it with a verified record before sending.");
+    reasons.push(DEMO_BROKER_SENDABILITY_REASON);
   }
   if (!broker.productionSendingEnabled) {
     reasons.push("Production sending is not enabled for this broker.");

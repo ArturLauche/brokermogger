@@ -7,6 +7,7 @@ import {
 } from "@/lib/db/repositories/jobs";
 import { getWebhookEventById } from "@/lib/db/repositories/outboundEmail";
 import { requeueUnmatchedDeliveryInTx } from "@/lib/db/repositories/deliveryEvents";
+import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
 import { backfillPrivatePayloads } from "@/lib/db/repositories/privacyMigration";
@@ -36,7 +37,7 @@ import { workflowFixture } from "../../helpers/workflow";
 
 afterEach(clearMockOutbox);
 
-async function sent() {
+async function sent(provider: "RESEND" | "SANDBOX" = "RESEND") {
   const f = await workflowFixture();
   const {
     requestIds: [id],
@@ -64,7 +65,7 @@ async function sent() {
   // Only the provider receipt is simulated; nothing calls the external sending API.
   await testPrisma.outboundEmail.update({
     where: { id: ledger.id },
-    data: { provider: "RESEND", providerMessageId },
+    data: { provider, providerMessageId },
   });
   return {
     ...f,
@@ -146,6 +147,24 @@ describe("atomic provider delivery receipts", () => {
     expect(current.deadlineAt).toEqual(recorded.deadlineAt);
     expect(current.deadlineSnapshotId).toBe(f.request.deadlineSnapshotId);
   });
+  it("keeps a sandbox provider receipt distinct in dashboard activity", async () => {
+    const f = await sent("SANDBOX");
+    const delivery = await receipt(f.providerMessageId);
+    await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+    const dashboard = await getOwnedDashboard(f.actor, f.profile.id);
+    expect(dashboard.sentCount).toBe(0);
+    expect(dashboard.upcomingCount).toBe(0);
+    expect(dashboard.upcoming).toEqual([]);
+    expect(dashboard.recent).toContainEqual(
+      expect.objectContaining({
+        kind: "event",
+        type: "EMAIL_DELIVERED",
+        deliveryProvider: "SANDBOX",
+        removalRequest: expect.objectContaining({ id: f.request.id }),
+      })
+    );
+  });
+
   it("does not let an older delivery undo a bounce or a complaint", async () => {
     const f = await sent();
     const bounce = await receipt(f.providerMessageId, "email.bounced");

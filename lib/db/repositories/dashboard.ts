@@ -1,33 +1,159 @@
 import { Prisma, type RequestStatus } from "@prisma/client";
 
-import { NotFoundError } from "@/lib/core/errors";
-import { prisma } from "@/lib/db/client";
+import { getSetting } from "@/lib/config/runtimeSettings";
+import { isAppError, NotFoundError } from "@/lib/core/errors";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
-import { requirePermission } from "@/lib/permissions/policy";
+import { can, requirePermission } from "@/lib/permissions/policy";
 import {
+  canOfferFollowUp,
+  hasCurrentManualApproval,
+  isAwaitingDraftReview,
+  UNCERTAIN_DISPATCH_STATES,
+} from "@/lib/requests/actionAvailability";
+import { canPrepareEscalation } from "@/lib/requests/escalationEligibility";
+import {
+  canTransition,
   NEEDS_USER_ACTION_STATUSES,
   WAITING_STATUSES,
 } from "@/lib/requests/stateMachine";
+import { dashboardSubmissionEvidence, listDashboardActivity } from "./dashboardActivity";
+import { findCurrentApprovalProofInTx } from "./requestApprovedMessage";
+import {
+  assertCurrentProfileConsent,
+  currentProfileConsentSelect,
+} from "./requestDecision";
 
-const REQUEST_SUMMARY = {
+const REQUEST_LINK = {
   id: true,
-  status: true,
-  channel: true,
-  requestType: true,
-  updatedAt: true,
-  deadlineAt: true,
-  deadlineOn: true,
-  deadlineIsEstimate: true,
   broker: { select: { legalName: true } },
 } satisfies Prisma.RemovalRequestSelect;
 
-/** Bounded lists and actual counts, from one consistent ownership-scoped snapshot. */
+const attentionSelect = (pendingReply: Prisma.BrokerResponseWhereInput) =>
+  ({
+    ...REQUEST_LINK,
+    status: true,
+    userId: true,
+    profileId: true,
+    channel: true,
+    currentSnapshotId: true,
+    approvedSnapshotId: true,
+    approvedByUserId: true,
+    approvedEnvelopeHash: true,
+    approvedAt: true,
+    approvalConsentRecordId: true,
+    sentAt: true,
+    deadlineAt: true,
+    followUpCount: true,
+    templateVersion: { select: { template: { select: { requestType: true } } } },
+    profile: { select: currentProfileConsentSelect },
+    snapshots: {
+      orderBy: { version: "desc" },
+      take: 1,
+      select: {
+        id: true,
+        envelopeHash: true,
+        manualSubmission: { select: { id: true } },
+      },
+    },
+    outboundEmails: {
+      where: { dispatchState: { in: UNCERTAIN_DISPATCH_STATES } },
+      take: 1,
+      select: { id: true },
+    },
+    responses: {
+      where: pendingReply,
+      orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+      take: 1,
+      select: { id: true },
+    },
+  }) satisfies Prisma.RemovalRequestSelect;
+
+async function getDashboardAction(
+  tx: PrismaTransaction,
+  actor: ActorContext,
+  request: Prisma.RemovalRequestGetPayload<{
+    select: ReturnType<typeof attentionSelect>;
+  }>,
+  followUpLimit: number,
+  now: Date
+) {
+  const resource = { ownerUserId: request.userId };
+  const path = `/requests/${request.id}`;
+  const reply = request.responses[0];
+  if (reply && can(actor, "response:confirm", resource).allowed)
+    return { label: "Review reply", href: `/responses/${reply.id}` };
+
+  // Reply classification is available even where current consent prevents another message.
+  let canPrepare = true;
+  let householdConsentId: string | undefined;
+  try {
+    householdConsentId = assertCurrentProfileConsent(request.profile)?.id;
+  } catch (error) {
+    if (
+      !isAppError(error) ||
+      !["CONSENT_REQUIRED", "CONSENT_INVALID"].includes(error.code)
+    )
+      throw error;
+    canPrepare = false;
+  }
+  const snapshot = request.snapshots[0];
+  const uncertainDispatch = request.outboundEmails.length > 0;
+  const canUpdate = can(actor, "request:update", resource).allowed;
+  const canRecord = can(actor, "request:recordOutcome", resource).allowed;
+  if (canPrepare && !uncertainDispatch) {
+    if (
+      isAwaitingDraftReview(request.status) &&
+      snapshot &&
+      snapshot.id === request.currentSnapshotId &&
+      snapshot.envelopeHash &&
+      can(actor, "request:approve", resource).allowed
+    )
+      return { label: "Review draft", href: `${path}/review` };
+    if (
+      canRecord &&
+      hasCurrentManualApproval(request, snapshot, Boolean(snapshot?.manualSubmission)) &&
+      (await findCurrentApprovalProofInTx(tx, {
+        request,
+        consentStatus: request.profile.consentStatus,
+        householdConsentId,
+        envelopeHash: request.approvedEnvelopeHash,
+        now,
+      }))
+    )
+      return { label: "Submit manually", href: `${path}/submit` };
+    if (canUpdate && canOfferFollowUp(request, followUpLimit, false))
+      return { label: "Prepare follow-up", href: `${path}#prepare-follow-up` };
+    if (
+      canUpdate &&
+      snapshot?.id === request.currentSnapshotId &&
+      snapshot &&
+      !snapshot.manualSubmission &&
+      (request.status === "DRAFT" ||
+        (["PREPARED", "FAILED"].includes(request.status) &&
+          canTransition(request.status, "DRAFT", "USER")))
+    )
+      return { label: "Edit draft", href: `${path}/edit` };
+  }
+  if (canRecord && request.sentAt && request.status === "BROKER_REQUESTED_VERIFICATION")
+    return { label: "Review verification", href: `${path}#verification-step` };
+  if (
+    canUpdate &&
+    request.status === "ESCALATION_RECOMMENDED" &&
+    canPrepareEscalation(request, now)
+  )
+    return { label: "Review escalation summary", href: `${path}/escalation` };
+  return null;
+}
+
+/** Bounded lists and counts from one ownership-scoped snapshot. */
 export async function getOwnedDashboard(
   actor: ActorContext,
   profileId: string | null,
   now = new Date()
 ) {
   requirePermission(actor, "request:read", { ownerUserId: actor.userId });
+  const followUpLimit = await getSetting("followUpMaxAttempts");
   return prisma.$transaction(
     async (tx) => {
       const owner = await tx.user.findFirst({
@@ -52,16 +178,37 @@ export async function getOwnedDashboard(
       const where: Prisma.RemovalRequestWhereInput = {
         userId: actor.userId,
         deletedAt: null,
-        profile: { deletedAt: null },
+        profile: { ownerUserId: actor.userId, deletedAt: null },
         ...(profileId ? { profileId } : {}),
       };
-      const waiting: Prisma.RemovalRequestWhereInput = {
-        ...where,
-        status: { in: [...WAITING_STATUSES] },
-        deadlineAt: { gt: now },
+      const evidence = dashboardSubmissionEvidence(actor.userId);
+      const pendingReply: Prisma.BrokerResponseWhereInput = {
+        userId: actor.userId,
+        deletedAt: null,
+        confirmedAt: null,
       };
-      // Sequential inside an interactive transaction: Prisma's pg adapter shares
-      // one pg.Client per transaction, and concurrent client.query() is deprecated.
+      const waiting = { status: { in: [...WAITING_STATUSES] } };
+      const submittedWaiting = { ...where, ...waiting, ...evidence.sentRequest };
+      const upcomingWhere: Prisma.RemovalRequestWhereInput = {
+        ...submittedWaiting,
+        deadlineAt: { gt: now },
+        AND: [
+          {
+            OR: [
+              { deadlineBasis: null },
+              { deadlineBasis: { not: "SIMULATED_DISPATCH" } },
+            ],
+          },
+        ],
+      };
+      const attentionWhere: Prisma.RemovalRequestWhereInput = {
+        ...where,
+        OR: [
+          { status: { in: [...NEEDS_USER_ACTION_STATUSES] } },
+          { responses: { some: pendingReply } },
+        ],
+      };
+      // Prisma's pg adapter shares one pg.Client per transaction.
       const groups = await tx.removalRequest.groupBy({
         by: ["status"],
         where,
@@ -71,36 +218,55 @@ export async function getOwnedDashboard(
         SELECT COUNT(DISTINCT r."brokerId")::int AS count
         FROM "RemovalRequest" r
         JOIN "UserProfile" p ON p.id = r."profileId"
-        WHERE r."userId" = ${actor.userId} AND r."deletedAt" IS NULL AND p."deletedAt" IS NULL
+        WHERE r."userId" = ${actor.userId} AND p."ownerUserId" = ${actor.userId}
+          AND r."deletedAt" IS NULL AND p."deletedAt" IS NULL
         ${profileId ? Prisma.sql`AND r."profileId" = ${profileId}` : Prisma.empty}
       `);
-      const upcomingCount = await tx.removalRequest.count({ where: waiting });
+      const sentCount = await tx.removalRequest.count({
+        where: { ...where, ...evidence.sentRequest },
+      });
+      const awaitingCount = await tx.removalRequest.count({
+        where: { ...submittedWaiting, responses: { none: pendingReply } },
+      });
+      const upcomingCount = await tx.removalRequest.count({ where: upcomingWhere });
+      const attentionCount = await tx.removalRequest.count({ where: attentionWhere });
       const attention = await tx.removalRequest.findMany({
-        where: { ...where, status: { in: [...NEEDS_USER_ACTION_STATUSES] } },
-        select: REQUEST_SUMMARY,
+        where: attentionWhere,
+        select: attentionSelect(pendingReply),
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take: 5,
       });
       const upcoming = await tx.removalRequest.findMany({
-        where: waiting,
-        select: REQUEST_SUMMARY,
+        where: upcomingWhere,
+        select: {
+          ...REQUEST_LINK,
+          deadlineAt: true,
+          deadlineOn: true,
+          deadlineIsEstimate: true,
+        },
         orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
         take: 5,
       });
-      const recent = await tx.removalRequest.findMany({
-        where,
-        select: REQUEST_SUMMARY,
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        take: 8,
-      });
+      const recent = await listDashboardActivity(tx, where, actor.userId, evidence);
+      const actions = [];
+      for (const request of attention)
+        actions.push({
+          id: request.id,
+          broker: request.broker,
+          status: request.status,
+          action: await getDashboardAction(tx, actor, request, followUpLimit, now),
+        });
       return {
         total: groups.reduce((total, group) => total + group._count._all, 0),
         byStatus: new Map<RequestStatus, number>(
           groups.map((group) => [group.status, group._count._all])
         ),
         brokerCount: brokers[0]?.count ?? 0,
+        sentCount,
+        awaitingCount,
+        attentionCount,
         upcomingCount,
-        attention,
+        attention: actions,
         upcoming,
         recent,
       };

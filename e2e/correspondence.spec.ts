@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./fixtures";
 import { PrismaClient } from "./db";
-import type { Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { seedJurisdictions } from "../prisma/seeds/jurisdictions";
 import { seedLegalRules } from "../prisma/seeds/legalRules";
 import { seedRequestTemplates } from "../prisma/seeds/templates";
@@ -76,6 +76,8 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: brokerName, exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   const requestUrl = page.url();
+  const requestPath = new URL(requestUrl).pathname;
+  const requestId = requestPath.split("/").at(-1)!;
   await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(
@@ -90,6 +92,19 @@ test("edits and approves a manual request, records submission, then confirms a r
     .fill(`${letter}\n\nPlease confirm receipt in writing.`);
   await page.getByRole("button", { name: "Save and review" }).click();
   await expect(page).toHaveURL(/\/review/);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/dashboard");
+  const reviewDraft = page.getByRole("link", {
+    name: `Review draft for ${brokerName}`,
+    exact: true,
+  });
+  await expect(reviewDraft).toHaveAttribute("href", `${requestPath}/review`);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(375);
+  await reviewDraft.click();
+  await page.setViewportSize(desktop);
   await expect(page.getByText(/Please confirm receipt in writing/)).toBeHidden();
   await page
     .getByText("Reveal the exact message (contains personal data)", { exact: true })
@@ -98,7 +113,14 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Approve for manual submission" }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
-  await page.getByRole("link", { name: "Submit manually" }).click();
+  await page.goto("/dashboard");
+  await expectNoRealDashboardCounts(page);
+  const submit = page.getByRole("link", {
+    name: `Submit manually for ${brokerName}`,
+    exact: true,
+  });
+  await expect(submit).toHaveAttribute("href", `${requestPath}/submit`);
+  await submit.click();
   await expect(
     page.getByRole("heading", { name: "Submit your approved request" })
   ).toBeVisible();
@@ -115,6 +137,14 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByText("Estimated response target", { exact: true })
   ).toBeVisible();
+  await page.goto("/dashboard");
+  await expectNoRealDashboardCounts(page);
+  await expect(
+    page.getByRole("region", { name: "Upcoming deadlines" }).getByRole("link")
+  ).toHaveCount(0);
+  await expect(page.getByText(/^Practice manual submission recorded for /)).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  await page.goto(requestUrl);
   await page.getByText("Record original receipt date", { exact: true }).click();
   const receiptDate = page.getByLabel("Original request receipt date", { exact: true });
   await receiptDate.fill((await receiptDate.getAttribute("max"))!);
@@ -129,11 +159,28 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByText(/Public-holiday coverage is unverified or incomplete/)
   ).toBeVisible();
-  await page.getByRole("button", { name: "Prepare follow-up", exact: true }).click();
+  const { applyRequestStatus } = await import("../lib/db/repositories/requests");
+  const { systemActor } = await import("../lib/permissions/actor");
+  await applyRequestStatus(systemActor("dashboard-browser-test"), {
+    requestId,
+    from: "WAITING_FOR_BROKER",
+    to: "NO_RESPONSE",
+    message: "Synthetic overdue request for browser testing.",
+  });
+  await page.goto("/dashboard");
+  const followUp = page.getByRole("link", {
+    name: `Prepare follow-up for ${brokerName}`,
+    exact: true,
+  });
+  await expect(followUp).toHaveAttribute("href", `${requestPath}#prepare-follow-up`);
+  await followUp.click();
+  await page
+    .locator("#prepare-follow-up")
+    .getByRole("button", { name: "Prepare follow-up", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Follow-up scheduled", exact: true })
   ).toBeVisible();
-  const requestId = new URL(requestUrl).pathname.split("/").at(-1)!;
   await processFollowUp(requestId, true);
   await page.reload();
   await expect(
@@ -220,6 +267,16 @@ test("edits and approves a manual request, records submission, then confirms a r
     .getByLabel("Reply text", { exact: true })
     .fill("We completed part of this request. Some records remain under review.");
   await page.getByRole("button", { name: "Save reply and review" }).click();
+  await expect(page).toHaveURL(/\/responses\/.+saved=recorded/);
+  const replyPath = new URL(page.url()).pathname;
+  await page.goto("/dashboard");
+  await expectNoRealDashboardCounts(page);
+  const reviewReply = page.getByRole("link", {
+    name: `Review reply for ${brokerName}`,
+    exact: true,
+  });
+  await expect(reviewReply).toHaveAttribute("href", replyPath);
+  await reviewReply.click();
   await page.getByLabel("What does this reply say?").selectOption("PARTIALLY_COMPLETED");
   await page.getByLabel(/Change the request status to Partially completed/).check();
   await page
@@ -229,6 +286,9 @@ test("edits and approves a manual request, records submission, then confirms a r
     .check();
   await page.getByRole("button", { name: "Confirm response", exact: true }).click();
   await expect(page).toHaveURL(/saved=confirmed/);
+  await page.goto("/dashboard");
+  await expect(reviewReply).toHaveCount(0);
+  await expect(followUp).toHaveCount(0);
   await page.goto(requestUrl);
   await page
     .getByRole("button", { name: "Prepare escalation summary", exact: true })
@@ -272,6 +332,9 @@ test("edits and approves a manual request, records submission, then confirms a r
     .check();
   await page.getByRole("button", { name: "Confirm response", exact: true }).click();
   await expect(page).toHaveURL(/saved=confirmed/);
+  await page.goto("/dashboard");
+  await expectNoRealDashboardCounts(page);
+  await expect(page.getByText(/^Reply reviewed by you · /).first()).toBeVisible();
   await page.goto(requestUrl);
   await expect(page.getByText("Completed", { exact: true }).first()).toBeVisible();
   await page.goto(`${requestUrl}/review`);
@@ -348,6 +411,21 @@ test("edits and approves a manual request, records submission, then confirms a r
     (await page.request.get(`/api/account/exports/${exportId}/download`)).status()
   ).toBe(404);
 });
+
+async function expectNoRealDashboardCounts(page: Page) {
+  await page.getByText("Detailed request counts", { exact: true }).click();
+  const summary = page.getByRole("region", { name: "Request summary" });
+  for (const label of [
+    "Requests sent",
+    "Awaiting broker response",
+    "Upcoming deadlines",
+  ]) {
+    const row = summary
+      .locator("dl > div")
+      .filter({ has: page.getByText(label, { exact: true }) });
+    await expect(row.locator("dd")).toHaveText("0");
+  }
+}
 
 /** Drive the actual leased worker path only in the guarded local browser database. */
 async function processReport(reportId: string) {

@@ -1,9 +1,11 @@
+import type { ConsentStatus } from "@prisma/client";
 import { AppError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
 } from "@/lib/requests/envelope";
+import { matchesApprovedSnapshot } from "@/lib/requests/actionAvailability";
 import { readSnapshotText } from "@/lib/requests/snapshot";
 import { sendingIdentityInTx } from "./inboundMailboxes";
 import {
@@ -20,14 +22,7 @@ export async function readApprovedMessageInTx(
   const snapshot = await tx.requestSnapshot.findFirst({
     where: { id: snapshotId, removalRequestId: request.id },
   });
-  if (
-    !snapshot?.envelopeHash ||
-    !request.approvalConsentRecordId ||
-    request.currentSnapshotId !== snapshotId ||
-    request.approvedSnapshotId !== snapshotId ||
-    request.approvedEnvelopeHash !== snapshot.envelopeHash ||
-    request.approvedByUserId !== request.userId
-  )
+  if (!snapshot || !matchesApprovedSnapshot(request, snapshot))
     throw new AppError({
       code: "CONFLICT",
       message: "This message requires fresh approval of its complete envelope.",
@@ -50,7 +45,40 @@ export async function readApprovedMessageInTx(
     await sendingIdentityInTx(tx, request.userId)
   );
   const household = assertCurrentProfileConsent(request.profile);
-  const proof = await tx.consentRecord.findFirst({
+  const proof = await findCurrentApprovalProofInTx(tx, {
+    request,
+    consentStatus: request.profile.consentStatus,
+    householdConsentId: household?.id,
+    envelopeHash: snapshot.envelopeHash,
+    now: new Date(),
+  });
+  if (!proof)
+    throw new AppError({
+      code: "CONSENT_INVALID",
+      message: "The approval proof is no longer valid. Review the message again.",
+    });
+  return { snapshot, envelope, text, proof };
+}
+
+/** Check the recorded approval without loading or decrypting the request envelope. */
+export async function findCurrentApprovalProofInTx(
+  tx: PrismaTransaction,
+  input: {
+    request: {
+      id: string;
+      userId: string;
+      profileId: string;
+      approvalConsentRecordId: string | null;
+    };
+    consentStatus: ConsentStatus;
+    householdConsentId: string | undefined;
+    envelopeHash: string | null;
+    now: Date;
+  }
+) {
+  const { request, consentStatus, householdConsentId, envelopeHash, now } = input;
+  if (!request.approvalConsentRecordId || !envelopeHash) return null;
+  return tx.consentRecord.findFirst({
     where: {
       id: request.approvalConsentRecordId,
       actorUserId: request.userId,
@@ -58,18 +86,10 @@ export async function readApprovedMessageInTx(
       profileId: request.profileId,
       purpose: "REQUEST_SUBMISSION",
       revokedAt: null,
+      status: consentStatus,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      ...(householdConsentId ? { householdConsentId } : {}),
+      evidence: { path: ["envelopeHash"], equals: envelopeHash },
     },
   });
-  if (
-    !proof ||
-    proof.status !== request.profile.consentStatus ||
-    (proof.expiresAt && proof.expiresAt <= new Date()) ||
-    (household && proof.householdConsentId !== household.id) ||
-    (proof.evidence as { envelopeHash?: unknown }).envelopeHash !== snapshot.envelopeHash
-  )
-    throw new AppError({
-      code: "CONSENT_INVALID",
-      message: "The approval proof is no longer valid. Review the message again.",
-    });
-  return { snapshot, envelope, text, proof };
 }

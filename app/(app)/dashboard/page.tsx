@@ -12,10 +12,49 @@ import { getDateFormatter } from "@/app/_lib/datetime";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
-import {
-  NEEDS_USER_ACTION_STATUSES,
-  WAITING_STATUSES,
-} from "@/lib/requests/stateMachine";
+import { formatIsoDate } from "@/lib/format/datetime";
+import { responseTargetLabel } from "@/lib/jurisdiction/deadlines";
+import { RESPONSE_LABELS } from "@/lib/responses/labels";
+
+type Activity = Awaited<ReturnType<typeof getOwnedDashboard>>["recent"][number];
+
+function activityLabel(entry: Activity) {
+  switch (entry.kind) {
+    case "manual":
+      return entry.practice
+        ? `Practice manual submission recorded for ${formatIsoDate(entry.submittedOn)}`
+        : `Manual submission recorded for ${formatIsoDate(entry.submittedOn)}`;
+    case "mail":
+      if (entry.provider === "MOCK") return "Email simulated locally";
+      if (entry.provider === "SANDBOX") return "Email sent to sandbox";
+      return entry.reconciledAt
+        ? "Provider acceptance recorded by you"
+        : "Email accepted by provider";
+    case "reply":
+      return `Reply reviewed by you · ${RESPONSE_LABELS[entry.classification]}`;
+    case "event":
+      switch (entry.type) {
+        case "CREATED":
+          return "Request created";
+        case "RESPONSE_RECEIVED":
+          return "Reply recorded";
+        case "EMAIL_DELIVERED":
+        case "EMAIL_FAILED": {
+          const report = entry.type === "EMAIL_DELIVERED" ? "delivery" : "delivery issue";
+          if (entry.deliveryProvider === "SANDBOX")
+            return `Sandbox email ${report} reported`;
+          if (entry.deliveryProvider === "MOCK")
+            return `Simulated email ${report} report`;
+          if (entry.deliveryProvider === "RESEND") return `Email ${report} reported`;
+          return `Email ${report} report with unverified destination`;
+        }
+        default:
+          return entry.toStatus
+            ? `Status changed to ${REQUEST_STATUS_LABELS[entry.toStatus]}`
+            : "Request updated";
+      }
+  }
+}
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -31,7 +70,6 @@ export default async function DashboardPage() {
   ]);
   const count = (statuses: readonly RequestStatus[]) =>
     statuses.reduce((sum, status) => sum + (dashboard.byStatus.get(status) ?? 0), 0);
-  const attentionCount = count(NEEDS_USER_ACTION_STATUSES);
   const completed = count(["COMPLETED"]);
   const partial = count(["PARTIALLY_COMPLETED"]);
   const detailed = [
@@ -45,10 +83,10 @@ export default async function DashboardPage() {
       count(["AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"]),
     ],
     ["Requests approved", count(["APPROVED"])],
-    ["Requests sent", count(WAITING_STATUSES)],
+    ["Requests sent", dashboard.sentCount],
     ["Requests completed or partially completed", completed + partial],
-    ["Requests awaiting broker response", count(WAITING_STATUSES)],
-    ["Requests needing user action", attentionCount],
+    ["Awaiting broker response", dashboard.awaitingCount],
+    ["Requests needing attention", dashboard.attentionCount],
     ["Upcoming deadlines", dashboard.upcomingCount],
   ] as const;
 
@@ -95,36 +133,40 @@ export default async function DashboardPage() {
           {dashboard.attention.length ? (
             <>
               <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-                {dashboard.attention.map((request) => {
-                  const review = [
-                    "AWAITING_USER_APPROVAL",
-                    "MANUAL_REVIEW_REQUIRED",
-                  ].includes(request.status);
-                  return (
-                    <li
-                      key={request.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                        <p className="text-sm font-medium [overflow-wrap:anywhere]">
-                          {request.broker.legalName}
-                        </p>
-                        <StatusBadge kind="request" status={request.status} />
-                      </div>
-                      <Button asChild variant="outline" size="sm">
-                        <Link href={`/requests/${request.id}${review ? "/review" : ""}`}>
-                          {review ? "Review draft" : "Open request"}
+                {dashboard.attention.map((request) => (
+                  <li
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                      <Link
+                        href={`/requests/${request.id}`}
+                        className="text-sm font-medium [overflow-wrap:anywhere] underline underline-offset-4"
+                      >
+                        {request.broker.legalName}
+                      </Link>
+                      <StatusBadge kind="request" status={request.status} />
+                    </div>
+                    {request.action ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 md:min-h-8"
+                      >
+                        <Link href={request.action.href}>
+                          {request.action.label}
                           <span className="sr-only"> for {request.broker.legalName}</span>
                         </Link>
                       </Button>
-                    </li>
-                  );
-                })}
+                    ) : null}
+                  </li>
+                ))}
               </ul>
-              {attentionCount > dashboard.attention.length ? (
+              {dashboard.attentionCount > dashboard.attention.length ? (
                 <p className="text-xs text-muted-foreground tabular-nums">
                   Showing the {dashboard.attention.length} oldest items of{" "}
-                  {attentionCount} requests needing your action.
+                  {dashboard.attentionCount} requests needing attention.
                 </p>
               ) : null}
             </>
@@ -146,8 +188,8 @@ export default async function DashboardPage() {
       <section aria-label="Request summary" className="space-y-3">
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4">
           {[
-            ["Needs your action", attentionCount],
-            ["Waiting for broker", count(WAITING_STATUSES)],
+            ["Needs attention", dashboard.attentionCount],
+            ["Waiting for broker", dashboard.awaitingCount],
             ["Completed", completed],
             ["Brokers selected", dashboard.brokerCount],
           ].map(([label, value]) => (
@@ -171,8 +213,15 @@ export default async function DashboardPage() {
           </summary>
           <div className="border-t border-border px-4 py-4">
             <p className="text-xs leading-5 text-muted-foreground">
-              Current states across {dashboard.total} requests. Categories can overlap.
-              Partially completed requests still need a decision.
+              Counts cover {dashboard.total} requests. A request counts as sent once when
+              you recorded a manual submission to a real broker or the email provider
+              accepted it for delivery. Older requests may lack submission evidence.
+              Provider acceptance and broker replies are separate records.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              Awaiting broker response counts sent requests in a waiting state with no
+              reply pending your review. Practice submissions, simulated mail, and failed
+              attempts are excluded from the sent count and upcoming deadlines.
             </p>
             <dl className="mt-3 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
               {detailed.map(([label, value]) => (
@@ -217,17 +266,21 @@ export default async function DashboardPage() {
           {dashboard.recent.length ? (
             <Timeline
               label="Recent activity"
-              events={dashboard.recent.map((request) => ({
-                id: request.id,
-                timestamp: dates.formatStamp(request.updatedAt),
-                dateTime: request.updatedAt.toISOString(),
-                title: `${request.broker.legalName} · ${REQUEST_STATUS_LABELS[request.status]}`,
+              events={dashboard.recent.map((entry) => ({
+                id: entry.id,
+                timestamp: dates.formatStamp(entry.at),
+                dateTime: entry.at.toISOString(),
+                title: activityLabel(entry),
                 detail: (
                   <Link
                     className="text-xs font-medium text-foreground underline underline-offset-4"
-                    href={`/requests/${request.id}`}
+                    href={
+                      entry.kind === "reply"
+                        ? `/responses/${entry.id}`
+                        : `/requests/${entry.removalRequest.id}`
+                    }
                   >
-                    Open request
+                    {entry.removalRequest.broker.legalName}
                   </Link>
                 ),
               }))}
@@ -265,27 +318,34 @@ export default async function DashboardPage() {
                     >
                       {request.broker.legalName}
                     </Link>
-                    <time
-                      className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-                      dateTime={request.deadlineOn?.toISOString().slice(0, 10)}
-                    >
-                      {request.deadlineOn?.toISOString().slice(0, 10) ?? "—"}
-                      {request.deadlineIsEstimate ? " (estimate)" : ""}
-                    </time>
+                    {request.deadlineOn ? (
+                      <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                        <span>{responseTargetLabel(request.deadlineIsEstimate)}</span>
+                        <time
+                          dateTime={formatIsoDate(request.deadlineOn)}
+                          className="font-mono tabular-nums"
+                        >
+                          {formatIsoDate(request.deadlineOn)}
+                        </time>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Calendar date unavailable
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
               {dashboard.upcomingCount > dashboard.upcoming.length ? (
                 <p className="text-xs text-muted-foreground">
-                  Next {dashboard.upcoming.length} of {dashboard.upcomingCount} dates.
-                  View each request for its legal basis and whether the date is an
-                  estimate.
+                  Showing {dashboard.upcoming.length} of {dashboard.upcomingCount}{" "}
+                  response targets.
                 </p>
               ) : null}
             </>
           ) : (
             <p className="border-t border-border/80 pt-4 text-sm leading-6 text-muted-foreground">
-              No future response dates are recorded for waiting requests.
+              No upcoming response targets for waiting requests with submission evidence.
             </p>
           )}
         </section>
@@ -298,9 +358,9 @@ export default async function DashboardPage() {
           </h2>
           <p className="max-w-prose text-sm leading-6 text-muted-foreground">
             {completed} of {dashboard.total} requests are marked completed
-            {partial ? `; ${partial} are partially completed` : ""}. This is an estimate
-            of workflow progress, not a measurement of remaining copies of your data.
-            Brokers can refuse, ignore, or keep records they are legally allowed to keep.
+            {partial ? `. Another ${partial} are partially completed` : ""}. These counts
+            reflect recorded workflow outcomes. Brokers can refuse, ignore, or keep
+            records they are legally allowed to keep.
           </p>
         </section>
         <section aria-labelledby="fair-use-title" className="space-y-1.5">

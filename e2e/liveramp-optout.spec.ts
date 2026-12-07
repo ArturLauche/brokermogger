@@ -92,6 +92,22 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
   await page.getByRole("button", { name: "Record submission", exact: true }).click();
   await expect(page).toHaveURL(/saved=submission/);
 
+  await page.goto("/dashboard");
+  const upcoming = page.getByRole("region", { name: "Upcoming deadlines" });
+  await expect(
+    upcoming.getByRole("link", { name: "LiveRamp", exact: true })
+  ).toHaveAttribute("href", `/requests/${id}`);
+  await expect(
+    upcoming.getByText("Estimated response target", { exact: true })
+  ).toBeVisible();
+  await expect(page.getByText(/^Manual submission recorded for /)).toBeVisible();
+  await page.getByText("Detailed request counts", { exact: true }).click();
+  const summary = page.getByRole("region", { name: "Request summary" });
+  const sent = summary.locator("dl > div").filter({
+    has: page.getByText("Requests sent", { exact: true }),
+  });
+  await expect(sent.locator("dd")).toHaveText("1");
+
   const verify = new PrismaClient();
   try {
     const request = await verify.removalRequest.findUniqueOrThrow({

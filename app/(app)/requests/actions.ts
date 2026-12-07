@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireActor } from "@/lib/auth";
@@ -98,7 +99,10 @@ export async function prepareFollowUpAction(formData: FormData): Promise<void> {
   } catch (error) {
     bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }
-  redirect(`/requests/${encodeURIComponent(requestId)}`);
+  const path = `/requests/${encodeURIComponent(requestId)}`;
+  revalidatePath(path);
+  revalidatePath("/dashboard");
+  redirect(path);
 }
 
 export async function prepareEscalationAction(formData: FormData): Promise<void> {

@@ -22,6 +22,7 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
+import { UNCERTAIN_DISPATCH_STATES } from "@/lib/requests/actionAvailability";
 import { assertTransition, type TransitionActor } from "@/lib/requests/stateMachine";
 import { canonicalJson, chainHash, sha256Hex } from "@/lib/security/crypto";
 import { sendingIdentityInTx } from "./inboundMailboxes";
@@ -71,7 +72,7 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
       _count: { select: { responses: { where: { deletedAt: null } } } },
       outboundEmails: {
         where: {
-          dispatchState: { in: ["DISPATCHING", "AMBIGUOUS", "RECONCILIATION_REQUIRED"] },
+          dispatchState: { in: UNCERTAIN_DISPATCH_STATES },
         },
         select: {
           id: true,

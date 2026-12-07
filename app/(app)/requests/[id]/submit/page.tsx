@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { loadPrivateRequest } from "@/app/_lib/private-request";
 import { dateInTimeZone } from "@/lib/format/datetime";
+import { hasCurrentManualApproval } from "@/lib/requests/actionAvailability";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { ManualSubmissionForm } from "../manual-forms";
 
@@ -22,11 +23,8 @@ export default async function ManualSubmissionPage({
   const { timeZone } = await getDateFormatter();
   const snapshot = request.snapshots[0];
   const ready =
-    request.channel !== "EMAIL" &&
-    request.status === "NEEDS_USER_ACTION" &&
     snapshot &&
-    request.approvedSnapshotId === snapshot.id &&
-    request.approvedAt;
+    hasCurrentManualApproval(request, snapshot, request.currentSnapshotSubmitted);
   const destination = request.destinationValue ?? "";
   const portal = /^https:\/\//i.test(destination) && request.channel !== "POSTAL";
   const today = dateInTimeZone(new Date(), timeZone);
