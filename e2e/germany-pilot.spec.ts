@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+import { importGermanyCatalogue } from "../prisma/catalogue/germany";
+import { accountEmailIndex } from "../lib/security/accountEmail";
+import { PrismaClient } from "./db";
+import { expect, test } from "./fixtures";
+import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
+
+test.beforeAll(resetBrowserAuthenticationLimit);
+
+test("opts into a German postal route and records a synthetic marketing objection", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
+  );
+  const db = new PrismaClient();
+  const url = process.env.DATABASE_URL!;
+  let activatedBrokerId: string | undefined;
+  try {
+    const preview = await importGermanyCatalogue(db, url);
+    if (preview.status === "eligible")
+      expect(await importGermanyCatalogue(db, url, preview)).toMatchObject({
+        status: "applied",
+      });
+    const broker = await db.broker.findUniqueOrThrow({ where: { slug: "az-direct" } });
+    expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
+
+    const email = `germany-pilot-${randomUUID()}@example.org`;
+    await signIn(page, email);
+    await page.goto("/onboarding");
+    await fillProfile(page, email, "Alex Sample");
+    await page.getByLabel("Country of residence").selectOption("DE");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto("/vault");
+    await page.getByRole("tab", { name: "Addresses" }).click();
+    const address = "1 Fixture Street, 00000 Example Town, Germany";
+    await page.getByLabel("Value (required)").fill(address);
+    await page.getByRole("button", { name: "Add identifier", exact: true }).click();
+    await expect(page.getByText("No addresses stored.")).toHaveCount(0);
+
+    await page.goto(`/brokers/${broker.id}`);
+    await expect(page.getByRole("link", { name: "Check request options" })).toHaveCount(
+      0
+    );
+    await db.user.update({
+      where: { emailBi: accountEmailIndex(email) },
+      data: { role: "INSTANCE_ADMIN" },
+    });
+    const adminUrl = `/admin/brokers/${broker.id}`;
+    await page.goto(adminUrl);
+    await page
+      .getByLabel("Active in the directory", { exact: true })
+      .selectOption("true");
+    activatedBrokerId = broker.id;
+    await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
+
+    await page.goto(`/brokers/${broker.id}`);
+    await expect(page.getByText(/AZ Direct accepts an ordinary letter/)).toBeVisible();
+    await page.getByRole("link", { name: "Check request options" }).click();
+    await expect(
+      page.getByRole("radio", { name: "suppression", exact: true })
+    ).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: broker.legalName })).toBeChecked();
+    await page.getByRole("checkbox", { name: /^Postal address/ }).check();
+    await page.getByRole("checkbox", { name: /^Email address/ }).uncheck();
+    await page.getByRole("button", { name: "Generate drafts" }).click();
+    await expect(page).toHaveURL(/\/requests\?created=1/);
+    await page.getByRole("link", { name: broker.legalName, exact: true }).click();
+    await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
+    const id = new URL(page.url()).pathname.split("/").at(-1)!;
+    await page.getByRole("link", { name: "Edit draft", exact: true }).click();
+    const letter = page.getByLabel("Request letter");
+    const draft = await letter.inputValue();
+    expect(draft).toContain(address);
+    const objection =
+      "I object to the use of my personal data for postal direct marketing under Article 21(2) GDPR.";
+    await letter.fill(`${draft}\n\n${objection}`);
+    await page.getByRole("button", { name: "Save and review" }).click();
+    await expect(
+      page.getByText("Manual review required", { exact: true }).first()
+    ).toBeVisible();
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Approve for manual submission" }).click();
+    await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
+    await page.getByRole("link", { name: "Submit manually", exact: true }).click();
+    await expect(page.getByText(/Print the approved message and post it/)).toBeVisible();
+    await expect(page.getByText(/33311 Gütersloh/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Download approved text" })
+    ).toBeVisible();
+
+    await page
+      .getByLabel(
+        "I submitted this exact approved message myself, and these dates are accurate."
+      )
+      .check();
+    await page.getByRole("button", { name: "Record submission", exact: true }).click();
+    await expect(page).toHaveURL(/saved=submission/);
+    await expect(
+      page.getByText("Estimated response target", { exact: true })
+    ).toBeVisible();
+
+    const request = await db.removalRequest.findUniqueOrThrow({
+      where: { id },
+      include: { jurisdiction: true, legalRuleVersion: true, manualSubmissions: true },
+    });
+    expect(request).toMatchObject({
+      channel: "POSTAL",
+      requestType: "SUPPRESSION",
+      status: "WAITING_FOR_BROKER",
+      jurisdiction: { code: "DE", region: null },
+      legalRuleVersion: {
+        requiresLegalReview: true,
+        escalationUrl: expect.stringContaining("Laender-node"),
+      },
+      deadlineBasis: "DISPATCH_ESTIMATE",
+    });
+    expect(request.manualSubmissions).toHaveLength(1);
+    expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
+
+    await page.goto(adminUrl);
+    await page
+      .getByLabel("Active in the directory", { exact: true })
+      .selectOption("false");
+    await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
+    await page.goto(`/requests/new?brokers=${broker.id}&type=SUPPRESSION`);
+    await expect(page.getByRole("checkbox", { name: broker.legalName })).toHaveCount(0);
+  } finally {
+    try {
+      if (activatedBrokerId)
+        await db.broker.updateMany({
+          where: { id: activatedBrokerId, isActive: true },
+          data: { isActive: false },
+        });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
