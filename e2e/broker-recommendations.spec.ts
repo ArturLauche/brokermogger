@@ -338,7 +338,7 @@ test("recommends only compatible routes and reconciles selections across request
     ).toBeVisible();
     await page.goto(`/requests/new?search=${scanSlug}`);
     await expect(
-      page.getByText(/Continue to the next page to check more entries/)
+      page.getByText(/No matching brokers on this page\. Go to the next page to see more/)
     ).toBeVisible();
     await page.getByRole("link", { name: "Next page of broker choices" }).click();
     await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeVisible();

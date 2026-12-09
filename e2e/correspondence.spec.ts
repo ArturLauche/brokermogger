@@ -244,7 +244,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(page).toHaveURL(/saved=submission/);
   await page.getByRole("button", { name: "Prepare final reminder", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Final reminder scheduled", exact: true })
+    page.getByRole("heading", { name: "Final reminder being prepared", exact: true })
   ).toBeVisible();
   await processFollowUp(requestId, false, 2);
   await page.getByRole("button", { name: "Refresh status" }).click();
