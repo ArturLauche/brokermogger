@@ -1,13 +1,36 @@
-import { ALL_SETTINGS, findSetting } from "@/lib/config/systemSettings";
-import { parseSettingValue, settingCommandSchema } from "@/lib/admin/settingCommands";
-import { AppError, ValidationError } from "@/lib/core/errors";
+import {
+  ALL_SETTINGS,
+  findSetting,
+  type SettingDefinition,
+} from "@/lib/config/systemSettings";
+import {
+  parseSettingValue,
+  SettingConflictError,
+  settingCommandSchema,
+  type SettingRevision,
+} from "@/lib/admin/settingCommands";
+import { ValidationError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
+import { RECURRING_DEADLINE_WATCH } from "@/lib/jobs/recurring";
+import { JOB_PAYLOAD_SCHEMAS } from "@/lib/jobs/payloads";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { parseWithSchema } from "@/lib/validation/form";
 import { lockAuthorizedAccount } from "./access";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "./audit";
+
+function settingRevision(
+  definition: SettingDefinition<unknown>,
+  row?: { valueJson: unknown; updatedAt: Date }
+): SettingRevision {
+  const parsed = definition.schema.safeParse(row?.valueJson);
+  return {
+    value: String(parsed.success ? parsed.data : definition.defaultValue),
+    updatedAt: row?.updatedAt.toISOString() ?? "",
+    invalid: !!row && !parsed.success,
+  };
+}
 
 export async function listAdminSettings(actor: ActorContext) {
   requirePermission(actor, "admin:settings:read");
@@ -18,20 +41,30 @@ export async function listAdminSettings(actor: ActorContext) {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   return ALL_SETTINGS.filter((s) => !s.isSensitive && !byKey.get(s.key)?.isSensitive).map(
     (definition) => {
-      const row = byKey.get(definition.key);
-      const parsed = definition.schema.safeParse(row?.valueJson);
       return {
         key: definition.key,
         category: definition.category,
         description: definition.description,
         type: typeof definition.defaultValue,
         defaultValue: String(definition.defaultValue),
-        value: String(parsed.success ? parsed.data : definition.defaultValue),
-        updatedAt: row?.updatedAt.toISOString() ?? "",
-        invalid: !!row && !parsed.success,
+        ...settingRevision(definition, byKey.get(definition.key)),
       };
     }
   );
+}
+
+export async function getAdminDeadlineWatchWindow(actor: ActorContext) {
+  requirePermission(actor, "admin:settings:read");
+  const job = await prisma.backgroundJob.findUnique({
+    where: {
+      idempotencyKey: RECURRING_DEADLINE_WATCH.idempotencyKey,
+      type: "DEADLINE_WATCH",
+    },
+    select: { payloadJson: true },
+  });
+  if (!job) return RECURRING_DEADLINE_WATCH.windowDays;
+  const payload = JOB_PAYLOAD_SCHEMAS.DEADLINE_WATCH.safeParse(job.payloadJson);
+  return payload.success ? payload.data.windowDays : null;
 }
 
 export async function saveAdminSetting(actor: ActorContext, raw: unknown) {
@@ -49,16 +82,12 @@ export async function saveAdminSetting(actor: ActorContext, raw: unknown) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`setting:${command.key}`}, 0))`;
     const current = await tx.systemSetting.findUnique({
       where: { key: command.key },
-      select: { updatedAt: true, isSensitive: true },
+      select: { valueJson: true, updatedAt: true, isSensitive: true },
     });
     if (current?.isSensitive)
       throw new ValidationError("This setting cannot be edited here.");
     if ((current?.updatedAt.toISOString() ?? "") !== command.expectedUpdatedAt)
-      throw new AppError({
-        code: "CONFLICT",
-        message:
-          "This setting changed in another session. Reload to review the current value before saving.",
-      });
+      throw new SettingConflictError(settingRevision(definition, current ?? undefined));
     const result = await tx.systemSetting.upsert({
       where: { key: command.key },
       create: {
@@ -88,6 +117,10 @@ export async function saveAdminSetting(actor: ActorContext, raw: unknown) {
       },
       (input, hash) => appendAuditLogInTransaction(tx, input, hash)
     );
-    return result;
+    return {
+      value: String(value),
+      updatedAt: result.updatedAt.toISOString(),
+      invalid: false,
+    };
   });
 }

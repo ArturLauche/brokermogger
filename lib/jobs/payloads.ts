@@ -34,7 +34,7 @@ const deadlineWatchProgressSchema = z
     { message: "The warning window is invalid." }
   );
 
-const JOB_PAYLOAD_SCHEMAS = {
+export const JOB_PAYLOAD_SCHEMAS = {
   SEND_REQUEST: z.object({
     removalRequestId: entityIdSchema,
     snapshotId: entityIdSchema,
