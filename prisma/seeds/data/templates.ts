@@ -109,6 +109,38 @@ Date of this request: {{today}}
 {{profile.fullName}}`;
 }
 
+/** Installed with the opt-in Germany broker pilot. */
+export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE = {
+  key: "de.postal-suppression",
+  name: "Postal direct-marketing objection (Germany, GDPR)",
+  description: "An objection to use of personal data for postal direct marketing.",
+  requestType: "SUPPRESSION",
+  channel: "POSTAL",
+  jurisdictionCode: "DE",
+  isActive: true,
+  clauses: [...CLAUSES_BASE, "direct-marketing-objection"],
+  version: {
+    ...version(
+      "Objection to postal direct marketing - reference {{request.reference}}",
+      `Dear {{broker.name}} privacy team,
+
+I object under Article 21(2) GDPR to the use of the named person's personal data for postal direct marketing. Please stop using the data for that purpose. This {{request.type}} request is limited to that objection under {{request.legalBasis}}.
+
+${IDENTIFIER_BLOCK}
+
+If you keep a suppression record, please retain only the details needed to respect this objection.
+
+${VERIFICATION_BLOCK}
+
+Please confirm what action you took. You can reply by post to the address included above or in writing to {{reply.address}}.
+
+${footer()}`
+    ),
+    changeNotes:
+      "Initial Germany pilot letter for an objection to postal direct marketing.",
+  },
+} satisfies RequestTemplateSeed;
+
 export const REQUEST_TEMPLATES: RequestTemplateSeed[] = [
   ...(["DELETION", "FOLLOW_UP", "FINAL_REMINDER"] as const).map((requestType) => ({
     key: `ca.drop.${requestType.toLowerCase().replaceAll("_", "-")}`,

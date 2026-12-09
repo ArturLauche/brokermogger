@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { importGermanyCatalogue } from "../prisma/catalogue/germany";
 import { accountEmailIndex } from "../lib/security/accountEmail";
 import { PrismaClient } from "./db";
@@ -18,9 +19,9 @@ test("opts into a German postal route and records a synthetic marketing objectio
   const url = process.env.DATABASE_URL!;
   let activatedBrokerId: string | undefined;
   try {
-    const preview = await importGermanyCatalogue(db, url);
-    if (preview.status === "eligible")
-      expect(await importGermanyCatalogue(db, url, preview)).toMatchObject({
+    const importPlan = await importGermanyCatalogue(db, url);
+    if (importPlan.status === "eligible")
+      expect(await importGermanyCatalogue(db, url, importPlan)).toMatchObject({
         status: "applied",
       });
     const broker = await db.broker.findUniqueOrThrow({ where: { slug: "az-direct" } });
@@ -72,14 +73,20 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await page.getByRole("link", { name: broker.legalName, exact: true }).click();
     await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
     const id = new URL(page.url()).pathname.split("/").at(-1)!;
-    await page.getByRole("link", { name: "Edit draft", exact: true }).click();
-    const letter = page.getByLabel("Request letter");
-    const draft = await letter.inputValue();
-    expect(draft).toContain(address);
+    await page.getByRole("link", { name: "Review", exact: true }).click();
     const objection =
-      "I object to the use of my personal data for postal direct marketing under Article 21(2) GDPR.";
-    await letter.fill(`${draft}\n\n${objection}`);
-    await page.getByRole("button", { name: "Save and review" }).click();
+      "I object under Article 21(2) GDPR to the use of the named person's personal data for postal direct marketing.";
+    const preview = page.getByRole("region", { name: "Exact message" });
+    await preview.getByText("Reveal the exact message (contains personal data)").click();
+    const message = preview.getByText(objection);
+    await expect(message).toBeVisible();
+    await expect(message).toContainText(address);
+    await expect(message).toContainText("Please stop using the data for that purpose.");
+    await expect(message).not.toContainText(/erase|delete/i);
+    const body = await message.textContent();
+    const subject = await preview
+      .getByText(/^Subject: Objection to postal direct marketing/)
+      .textContent();
     await expect(
       page.getByText("Manual review required", { exact: true }).first()
     ).toBeVisible();
@@ -89,9 +96,11 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await page.getByRole("link", { name: "Submit manually", exact: true }).click();
     await expect(page.getByText(/Print the approved message and post it/)).toBeVisible();
     await expect(page.getByText(/33311 Gütersloh/)).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Download approved text" })
-    ).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download approved text" }).click();
+    expect(await readFile(await (await download).path(), "utf8")).toBe(
+      `${subject}\n\n${body}\n`
+    );
 
     await page
       .getByLabel(
@@ -106,8 +115,14 @@ test("opts into a German postal route and records a synthetic marketing objectio
 
     const request = await db.removalRequest.findUniqueOrThrow({
       where: { id },
-      include: { jurisdiction: true, legalRuleVersion: true, manualSubmissions: true },
+      include: {
+        jurisdiction: true,
+        legalRuleVersion: true,
+        manualSubmissions: true,
+        snapshots: { select: { id: true } },
+      },
     });
+    expect(request.snapshots).toEqual([{ id: request.approvedSnapshotId }]);
     expect(request).toMatchObject({
       channel: "POSTAL",
       requestType: "SUPPRESSION",

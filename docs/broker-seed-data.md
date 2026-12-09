@@ -78,8 +78,9 @@ adds two inactive postal routes reviewed on **2026-12-09**. Each covers only
 the broker’s German consumer postal direct marketing. Select **Suppression**
 and check the postal address and instructions in the broker directory. Add a
 postal address in **Vault → Addresses** and select it as a matching detail.
-Check the draft covers a direct-marketing objection, make any needed edits,
-approve the exact message, then print and post it yourself. Keep a copy and
+The pilot letter states the objection to postal direct marketing. Review the
+matching details and text, approve the exact message, then print and post it
+yourself. Keep a copy and
 record submission. Record the date of receipt when known so the response
 target can be anchored to it.
 
@@ -95,6 +96,7 @@ target can be anchored to it.
   matching records or records the suppression request when it has no record and
   generally replies by post. The product page confirms German address coverage.
   [Postal advertising FAQ](https://www.az-direct.com/site/faq),
+  [Dialog-marketing privacy notice](https://www.az-direct.com/site/dm),
   [German Direct Mail product](https://www.az-direct.com/site/multichannel-marketing-produkte/postalische-werbung/direct-mail)
 
 These are public-source verifications of the postal path. Delivery, matching,

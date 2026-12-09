@@ -4,16 +4,87 @@ import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
 import { systemActor } from "@/lib/permissions/actor";
 import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
 import { GERMANY_BROKER_PILOT } from "../seeds/data/germany-brokers";
+import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE as template } from "../seeds/data/templates";
 import {
   lockBrokerSeedSlot,
   resolveSourcedBrokerCoverage,
   sourcedBrokerSeedData,
 } from "../seeds/realBrokers";
+import {
+  lockTemplateSeedKey,
+  lockTemplateSeedScope,
+  templateSeedData,
+} from "../seeds/templates";
 import { catalogueEndpoint, catalogueTargetIdentity } from "./databaseTarget";
 
-const transition = "germany-postal-suppression-v1";
+const transition = "germany-postal-suppression-v2";
 
-/** Create missing pilot entries inactive. A slug already owned by the instance is left alone. */
+async function planPostalTemplate(
+  tx: Parameters<typeof lockTemplateSeedScope>[0],
+  jurisdictionId: string,
+  lock: boolean
+) {
+  // These are the existing template lookup scopes for a Germany postal letter.
+  const scopes = [
+    { jurisdictionId, channel: "POSTAL" },
+    { jurisdictionId, channel: "EMAIL" },
+    { jurisdictionId: null, channel: "POSTAL" },
+    { jurisdictionId: null, channel: "EMAIL" },
+  ] as const;
+  if (lock) {
+    for (const { jurisdictionId, channel } of scopes)
+      await lockTemplateSeedScope(
+        tx,
+        { requestType: template.requestType, channel },
+        jurisdictionId
+      );
+    await lockTemplateSeedKey(tx, template.key);
+  }
+  const existing = await tx.requestTemplate.findFirst({
+    where: {
+      OR: [
+        // A retired or edited pilot key still belongs to the operator.
+        { key: template.key },
+        {
+          requestType: template.requestType,
+          isActive: true,
+          deletedAt: null,
+          versions: { some: { status: "PUBLISHED" } },
+          AND: [
+            { OR: [...scopes] },
+            {
+              // The shipped generic EMAIL fallback can yield to the postal letter.
+              // Preserve any operator-published choice in the compatible scopes.
+              OR: [
+                { key: { not: "generic.suppression" } },
+                { createdById: { not: null } },
+                { updatedById: { not: null } },
+                {
+                  versions: { some: { status: "PUBLISHED", createdById: { not: null } } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    select: { id: true, key: true },
+    orderBy: { key: "asc" },
+  });
+  if (existing) return { preserve: existing } as const;
+
+  const { parent, version } = templateSeedData(template, jurisdictionId);
+  return {
+    create: {
+      ...parent,
+      key: template.key,
+      isActive: template.isActive,
+      versions: { create: version },
+    },
+  } as const;
+}
+
+/** Install the postal letter and create missing pilot brokers inactive. */
 export async function importGermanyCatalogue(
   prisma: PrismaClient,
   connectionString: string,
@@ -55,9 +126,15 @@ export async function importGermanyCatalogue(
       const changes = {
         create: entries.filter(({ slug }) => !occupied.has(slug)),
         preserve: existing.map(({ slug }) => slug),
+        template: await planPostalTemplate(tx, jurisdiction.id, Boolean(apply)),
       };
-      if (!changes.create.length)
-        return { ...scope, status: "no-changes", preserve: changes.preserve } as const;
+      if (!changes.create.length && "preserve" in changes.template)
+        return {
+          ...scope,
+          status: "no-changes",
+          preserve: changes.preserve,
+          template: { preserved: changes.template.preserve.key },
+        } as const;
 
       const preview = sha256Hex(
         canonicalJson({ targetIdentity, transition, jurisdiction, existing, changes })
@@ -72,6 +149,22 @@ export async function importGermanyCatalogue(
         } as const;
 
       const jurisdictions = new Map([["DE", jurisdiction.id]]);
+      if ("create" in changes.template) {
+        const installed = await tx.requestTemplate.create({
+          data: changes.template.create,
+          select: { id: true },
+        });
+        await recordAuditOrThrow(
+          {
+            actor: systemActor("catalogue-upgrade"),
+            action: "admin.template_created",
+            resourceType: "request_template",
+            resourceId: installed.id,
+            metadata: { transition, key: template.key, publishedVersion: 1 },
+          },
+          (auditEntry, hash) => appendAuditLogInTransaction(tx, auditEntry, hash)
+        );
+      }
       for (const entry of changes.create) {
         const broker = await tx.broker.create({
           data: resolveSourcedBrokerCoverage(entry, jurisdictions),
@@ -93,6 +186,10 @@ export async function importGermanyCatalogue(
         status: "applied",
         created: changes.create.map(({ slug }) => slug),
         preserve: changes.preserve,
+        template:
+          "create" in changes.template
+            ? { created: template.key }
+            : { preserved: changes.template.preserve.key },
       } as const;
     },
     { isolationLevel: apply ? "ReadCommitted" : "RepeatableRead" }

@@ -46,6 +46,10 @@ const routes: Route[] = [
     postalAddress: "AZ Direct GmbH\nCarl-Bertelsmann-Str. 161s\n33311 Gütersloh\nGermany",
     additionalSources: [
       {
+        title: "AZ Direct, privacy notice for dialog marketing",
+        url: "https://www.az-direct.com/site/dm",
+      },
+      {
         title: "AZ Direct, postal marketing and consumer addresses in Germany",
         url: "https://www.az-direct.com/site/multichannel-marketing-produkte/postalische-werbung/direct-mail",
       },
@@ -66,7 +70,7 @@ export const GERMANY_BROKER_PILOT: readonly ReviewedPostalBrokerSeed[] = routes.
     coverageCodes: ["DE"],
     supportedRequestTypes: ["SUPPRESSION"],
     accountRequired: false,
-    instructions: `${instructions}\n\nSelect Suppression. Choose your postal address and include only the matching details the broker needs. Before approval, check the letter names the intended use and add “I object to the use of my personal data for postal direct marketing under Article 21(2) GDPR.” You can ask for confirmation by post. Print and post the approved letter yourself and keep a copy. The route covers a marketing objection and may leave a limited suppression record.`,
+    instructions: `${instructions}\n\nSelect Suppression. Choose your postal address and include only the matching details the broker needs. Review the objection to postal direct marketing before approving it. Print and post the approved letter yourself and keep a copy. The route may leave a limited suppression record.`,
     verifiedManualRoute: {
       reviewedAt,
       reviewedBy: "Brokermogger source review",
