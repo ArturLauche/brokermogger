@@ -5,6 +5,10 @@ import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
 import { DefinitionList } from "@/components/common/definition-list";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
+import {
+  manualSubmissionRecordedText,
+  requestStatusGuidance,
+} from "@/lib/requests/statusGuidance";
 import { Timeline } from "@/components/common/timeline";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -37,6 +41,7 @@ import { ReceiptForm, ReconciliationForm, VerificationForm } from "./manual-form
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
 import { BackgroundRefresh } from "@/components/common/background-refresh";
 import { SubmitButton } from "@/components/common/submit-button";
+import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { RESPONSE_LABELS } from "@/lib/responses/labels";
 import { canPrepareEscalation } from "@/lib/requests/escalationEligibility";
 import { getSetting } from "@/lib/config/runtimeSettings";
@@ -50,6 +55,36 @@ import {
 } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+/** Plain titles for timeline entries; the stored detail text stays underneath. */
+const EVENT_TITLES: Record<string, string> = {
+  CREATED: "Request created",
+  STATUS_CHANGE: "Status changed",
+  APPROVAL: "Message approved by you",
+  MANUAL_REVIEW: "Safety check",
+  EMAIL_QUEUED: "Email queued for sending",
+  // Dispatch events are stored for real, sandbox and mock providers alike,
+  // so the heading only says a dispatch was recorded; the detail text and
+  // timeline evidence below say which provider was involved.
+  EMAIL_SENT: "Email dispatch recorded",
+  EMAIL_DELIVERED: "Delivery reported",
+  EMAIL_FAILED: "Delivery problem reported",
+  RESPONSE_RECEIVED: "Reply recorded",
+  EVIDENCE_ADDED: "Evidence added",
+  NOTE: "Note added",
+  CORRECTION: "Correction recorded",
+  SYSTEM: "System update",
+};
+
+function eventTitle(type: string): string {
+  return (
+    EVENT_TITLES[type] ??
+    type
+      .toLowerCase()
+      .replaceAll("_", " ")
+      .replace(/^./, (first) => first.toUpperCase())
+  );
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   return { title: `Request ${(await params).id.slice(0, 8)}` };
@@ -167,6 +202,19 @@ export default async function RequestDetailPage({
         description={`${request.requestType.toLowerCase().replaceAll("_", " ")} · ${request.jurisdiction.name}`}
         actions={<StatusBadge kind="request" status={request.status} />}
       />
+      <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+        {requestStatusGuidance({
+          status: request.status,
+          isDemoBroker: request.broker.isDemoData,
+          deadlineBasis: request.deadlineBasis,
+          manualSubmissionCount: submissions.total,
+          hasConfirmedResponse: request.responses.some(
+            (response) => response.confirmedAt !== null
+          ),
+          sentAt: Boolean(request.sentAt),
+          followUpCount: request.followUpCount,
+        })}
+      </p>
       {(request.status === "APPROVED" && !sendFailed) ||
       (request.status === "FOLLOW_UP_SCHEDULED" && !followUpFailed) ? (
         <BackgroundRefresh
@@ -176,8 +224,15 @@ export default async function RequestDetailPage({
       ) : null}
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>The action could not be completed</AlertTitle>
+          <AlertTitle>That action could not be completed</AlertTitle>
           <AlertDescription>
+            {error === "CONFLICT"
+              ? "The request changed in the meantime (for example, a new status or message). Reload this page, check the current status, and try again."
+              : error === "CONSENT_REQUIRED" || error === "CONSENT_INVALID"
+                ? "Consent for this profile is missing or no longer valid. Complete consent for the profile first, then try again."
+                : error === "LEGAL_RULE_UNAVAILABLE"
+                  ? "The legal rule for this request is no longer available. Create a fresh draft from the current catalogue before continuing."
+                  : "Reload this page and check the request history before trying again — do not assume that nothing happened. If it keeps failing, pass the error code below to the instance operator."}{" "}
             Error code: <code>{error}</code>
           </AlertDescription>
         </Alert>
@@ -186,24 +241,33 @@ export default async function RequestDetailPage({
         saved ?? ""
       ) ? (
         <p role="status" className="text-sm">
-          Your update is recorded in the request history.
+          {saved === "submission"
+            ? manualSubmissionRecordedText(request.broker.isDemoData)
+            : saved === "reconciliation"
+              ? "Delivery outcome recorded."
+              : saved === "verification"
+                ? "Verification decision recorded."
+                : "Receipt date recorded."}{" "}
+          <span className="text-muted-foreground">
+            See the timeline below for the full entry.
+          </span>
         </p>
       ) : null}
       {canManage && request.status === "FOLLOW_UP_SCHEDULED" ? (
         <section className="space-y-3 border-y py-5" aria-labelledby="follow-up-state">
           <h2 id="follow-up-state" className="text-lg font-semibold">
             {followUpFailed
-              ? "Follow-up preparation needs a retry"
+              ? "The follow-up could not be prepared"
               : work.followUp?.kind === "FINAL_REMINDER"
-                ? "Final reminder scheduled"
-                : "Follow-up scheduled"}
+                ? "Final reminder being prepared"
+                : "Follow-up being prepared"}
           </h2>
           <p className="text-sm text-muted-foreground">
             {followUpFailed
               ? work.followUp?.invalidPayload
-                ? "The saved preparation is damaged. Choose a new reminder to replace it. Any previous worker will lose permission to publish, and the new draft will need fresh approval."
-                : "Preparation did not finish. Try again, or close the request if you no longer need it."
-              : `A draft will be prepared ${request.nextFollowUpAt ? formatStamp(request.nextFollowUpAt) : "shortly"}. It will need your review and fresh approval.`}
+                ? "The saved follow-up is damaged and cannot be used. Prepare a new one to replace it — you will need to review and approve the new draft before it is sent."
+                : "Preparing the follow-up did not finish. Try again, or close the request if you no longer need it."
+              : `A follow-up draft will be prepared ${request.nextFollowUpAt ? formatStamp(request.nextFollowUpAt) : "shortly"}. You will need to review and approve it before it is sent.`}
           </p>
           {followUpFailed && work.followUp?.invalidPayload ? (
             <div className="flex flex-wrap gap-3">
@@ -239,8 +303,8 @@ export default async function RequestDetailPage({
             Sending stopped
           </h2>
           <p className="text-sm text-muted-foreground">
-            Check the latest timeline entry for the reason. Update the profile or broker
-            details if needed, then regenerate and approve a fresh draft. You can also
+            Check the newest timeline entry below for the reason. Fix your profile or the
+            broker details if needed, then create a fresh draft and approve it again. Or
             close this request.
           </p>
         </section>
@@ -267,24 +331,24 @@ export default async function RequestDetailPage({
           aria-labelledby={`uncertain-${attempt.id}`}
         >
           <h2 id={`uncertain-${attempt.id}`} className="text-lg font-semibold">
-            Resolve uncertain delivery
+            We do not know yet whether this email was accepted
           </h2>
           <p className="text-sm">
-            Attempt started{" "}
+            Sending started{" "}
             {attempt.dispatchStartedAt
               ? formatStamp(attempt.dispatchStartedAt)
               : "at an unknown time"}
             .{" "}
             {attempt.dispatchState === "RECONCILIATION_REQUIRED"
-              ? "Automatic sending is paused."
-              : "Acceptance is not confirmed. A queued retry may reuse the same approved message."}
+              ? "Automatic sending is paused until the outcome is clear."
+              : "The provider has not confirmed acceptance. A retry that is already queued would reuse the same approved message."}
           </p>
           {work.send?.status === "RUNNING" &&
           work.send.lockExpiresAt &&
           work.send.lockExpiresAt > new Date() ? (
             <p className="text-sm text-muted-foreground">
-              A send worker is still active. Wait for its result before recording a
-              provider outcome.
+              Sending is still in progress. Wait for it to finish before recording what
+              the provider did.
             </p>
           ) : (
             <ReconciliationForm requestId={request.id} outboundEmailId={attempt.id} />
@@ -305,17 +369,20 @@ export default async function RequestDetailPage({
           items={[
             { term: "Profile", description: request.profile.displayName },
             {
-              term: "Channel",
-              description: request.channel.toLowerCase().replaceAll("_", " "),
+              term: "How this is sent",
+              description: REQUEST_CHANNEL_LABELS[request.channel],
             },
-            { term: "Destination", description: request.destinationValue ?? "—" },
+            {
+              term: "Destination",
+              description: request.destinationValue ?? "Not recorded",
+            },
             {
               term: responseTargetLabel(request.deadlineIsEstimate),
               description: request.deadlineOn
                 ? formatIsoDate(request.deadlineOn)
                 : request.sentAt
                   ? "No fixed date recorded"
-                  : "Starts after submission or receipt",
+                  : "After you submit the request or record that the broker received it",
             },
             { term: "Legal basis", description: request.legalBasisText },
             {
@@ -467,7 +534,7 @@ export default async function RequestDetailPage({
       <Tabs defaultValue={submissionCursor ? "evidence" : "timeline"}>
         <TabsList aria-label="Request details">
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
-          <TabsTrigger value="snapshot">Snapshot</TabsTrigger>
+          <TabsTrigger value="snapshot">Message text</TabsTrigger>
           <TabsTrigger value="evidence">Evidence</TabsTrigger>
           <TabsTrigger value="responses">Broker responses</TabsTrigger>
         </TabsList>
@@ -485,10 +552,17 @@ export default async function RequestDetailPage({
               label="Request history"
               events={history.items.map((event) => ({
                 id: event.id,
-                title: event.type.replaceAll("_", " ").toLowerCase(),
+                title: eventTitle(event.type),
                 timestamp: formatStamp(event.createdAt),
                 dateTime: event.createdAt.toISOString(),
-                actor: event.actorType.toLowerCase(),
+                actor:
+                  event.actorType === "USER"
+                    ? "You"
+                    : event.actorType === "ADMIN"
+                      ? "Instance operator"
+                      : event.actorType === "BROKER"
+                        ? "Broker"
+                        : "System",
                 detail: event.message,
               }))}
             />
@@ -507,7 +581,8 @@ export default async function RequestDetailPage({
             <LetterPreview subject={snapshot.subject} body={snapshot.body} />
           ) : (
             <p className="py-4 text-sm text-muted-foreground">
-              No snapshot has been rendered yet.
+              No message text saved yet. A saved version appears here once you prepare or
+              edit a draft.
             </p>
           )}
         </TabsContent>

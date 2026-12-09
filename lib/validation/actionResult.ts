@@ -29,7 +29,7 @@ export function failedAction<T extends Record<string, string>>(
     status: "error",
     message: known
       ? error.message
-      : "This could not be saved. Your entries are still here; try again.",
+      : "This could not be saved. Your entries are still here — check them, then try again.",
     code: known ? error.code : "INTERNAL_ERROR",
     fieldErrors,
     values,

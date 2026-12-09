@@ -65,7 +65,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
   await fillProfile(page, email, "Synthetic California requester");
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await page.getByRole("link", { name: "Start new removal workflow" }).click();
+  await page.getByRole("link", { name: "Start a new request" }).click();
   const deletion = page.getByRole("radio", { name: "Deletion / erasure", exact: true });
   const optOutType = page.getByRole("radio", { name: "opt out", exact: true });
   const linkedBroker = page.getByRole("checkbox", {
@@ -73,7 +73,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
     exact: true,
   });
   await expect(deletion).toBeChecked();
-  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await expect(page.getByRole("status")).toContainText("0 brokers selected.");
 
   const bookmark = `/requests/new?brokers=${optOut.id}`;
   await test.step("broker details link", async () => {
@@ -88,8 +88,10 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
     await expect(optOutType).toBeChecked();
     await expect(linkedBroker).toBeChecked();
   });
-  await expect(page.getByRole("status")).toContainText("Request type set to opt out");
-  await expect(linkedBroker).toHaveAccessibleDescription("Source-reviewed manual method");
+  await expect(page.getByRole("status")).toContainText("was set to opt out");
+  await expect(linkedBroker).toHaveAccessibleDescription(
+    "Manual option — you submit it yourself"
+  );
   await expect(page.getByRole("button", { name: "Generate drafts" })).toBeEnabled();
 
   await page.goto(`${bookmark}&type=DELETION`);
@@ -102,10 +104,10 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
 
   await page.goto(`${bookmark},${ambiguous.id}`);
   await expect(deletion).toBeChecked();
-  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.goto(`/requests/new?brokers=${ambiguous.id}`);
   await expect(deletion).toBeChecked();
-  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.getByRole("link", { name: "opt out", exact: true }).click();
   await expect(optOutType).toBeChecked();
   await expect(
@@ -114,7 +116,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
 
   await page.goto(`/requests/new?brokers=${demo.id}`);
   await expect(deletion).toBeChecked();
-  await expect(page.getByRole("status")).toContainText("0 selected.");
+  await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.goto(`/brokers/${demo.id}`);
   await page.getByRole("link", { name: "Practise with a draft" }).click();
   await expect(optOutType).toBeChecked();
@@ -278,9 +280,9 @@ test("recommends only compatible routes and reconciles selections across request
       ).toHaveCount(0);
     await page.getByRole("link", { name: "Next page of broker results" }).click();
     await expect(table.getByRole("row")).toHaveCount(2);
-    await expect(table).toContainText("Source-reviewed manual method");
-    await expect(table).toContainText("Source review due");
-    await expect(table).toContainText("Broker email off");
+    await expect(table).toContainText("Manual option — you submit it yourself");
+    await expect(table).toContainText("Source needs a fresh check");
+    await expect(table).toContainText("Email sending off for this broker");
     await page.goBack();
     await expect(search).toHaveValue(marker);
     await expect(table.getByRole("row")).toHaveCount(26);
@@ -292,12 +294,14 @@ test("recommends only compatible routes and reconciles selections across request
 
     await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeChecked();
     await expect(
-      page.getByText(/Source-reviewed manual method · Source review due/)
+      page.getByText(
+        /Manual option — you submit it yourself · Source needs a fresh check/
+      )
     ).toHaveCount(1);
     await page.goto(`/requests/new?type=BOGUS&brokers=${deletion.id}`);
     await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeChecked();
     await expect(page.getByRole("status")).toContainText(
-      "request type was not recognized"
+      "request type in that link was not recognised"
     );
     await page.getByRole("radio", { name: "access", exact: true }).focus();
     await page.keyboard.press("Space");
@@ -311,14 +315,14 @@ test("recommends only compatible routes and reconciles selections across request
     await page.goto(
       `/requests/new?type=DELETION&brokers=${local.id},${demo.id},${emailRoute.id}`
     );
-    await expect(page.getByRole("status")).toContainText("0 selected");
+    await expect(page.getByRole("status")).toContainText("0 brokers selected");
     await expect(page.getByRole("status")).toContainText(
       "Some broker selections were cleared"
     );
     await page.getByLabel("Find a broker").fill("Preferred email");
     await page.getByLabel("Find a broker").press("Enter");
     await expect(
-      page.getByText(/No matching broker has an available source-reviewed route/)
+      page.getByText(/No broker matches this search with a usable contact method/)
     ).toBeVisible();
     await page.getByRole("link", { name: "Practise with fictional brokers" }).click();
     await expect(

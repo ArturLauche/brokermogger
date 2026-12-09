@@ -29,11 +29,11 @@ test("explains inactive real drafts and operator review work on desktop and mobi
       const row = page
         .getByRole("row")
         .filter({ has: page.getByRole("link", { name: "Epsilon", exact: true }) });
-      await expect(row).toContainText("Inactive real draft");
+      await expect(row).toContainText("Inactive — details not checked yet");
       await expect(row.getByRole("link", { name: /Prepare|Practise/ })).toHaveCount(0);
       await row.getByRole("link", { name: "Epsilon", exact: true }).click();
       await expect(
-        page.getByRole("heading", { name: "Verification readiness" })
+        page.getByRole("heading", { name: "Can you use this broker for a request?" })
       ).toBeVisible();
       await expect(
         page.getByText("New requests are disabled for this inactive entry.")

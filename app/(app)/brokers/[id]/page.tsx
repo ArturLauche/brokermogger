@@ -59,7 +59,7 @@ export default async function BrokerInstructionsPage({
             {broker.isActive ? "Active" : "Inactive"}
           </span>
           <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            Broker sending {broker.productionSendingEnabled ? "enabled" : "disabled"}
+            Email sending {broker.productionSendingEnabled ? "on" : "off"} for this broker
           </span>
         </div>
         <p className="leading-6 text-foreground/95">
@@ -127,7 +127,7 @@ export default async function BrokerInstructionsPage({
           id="broker-methods"
           className="font-heading text-base font-semibold tracking-[-0.01em]"
         >
-          Active methods
+          Contact methods
         </h2>
         {!broker.contactMethods.length ? (
           <p className="text-sm text-muted-foreground">

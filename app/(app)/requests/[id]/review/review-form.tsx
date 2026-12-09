@@ -48,8 +48,12 @@ export function ReviewApprovalForm({
         </Label>
       </div>
       <p id={hintId} className="text-sm leading-6 text-muted-foreground">
-        Approval covers this exact text, destination, channel, reply address, and selected
-        identifiers. Check the confirmation to enable approval.
+        Approving covers this exact text, destination, delivery method, reply address and
+        included details.{" "}
+        {manual
+          ? "After you approve, you will still need to submit the message yourself and record the submission date."
+          : "After you approve, the message is queued for sending by email. Approval alone does not prove the broker received it."}{" "}
+        Tick the box above to enable the approve button.
       </p>
       <ApprovalButton checked={checked} manual={manual} hintId={hintId} />
     </form>

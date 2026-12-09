@@ -53,7 +53,8 @@ export function DraftForm({
         />
         <p id="body-hint" className="text-sm text-muted-foreground">
           Use plain text. Include only the details this broker needs. Saving creates a new
-          snapshot that you must review and approve.
+          version of the message, which you will need to review and approve before it can
+          be sent.
         </p>
         <FieldError id="body-error" message={state.fieldErrors.body} />
       </div>
@@ -76,8 +77,9 @@ export function DraftForm({
       </div>
       {canRegenerate ? (
         <p id="regenerate-hint" className="text-sm text-muted-foreground">
-          Regenerating replaces these edits with current profile, broker and published
-          template information. Earlier snapshots remain in the request history.
+          Regenerating discards your edits and creates a new message from your current
+          profile, the broker details and the standard template. Earlier versions stay in
+          the request history.
         </p>
       ) : null}
     </form>

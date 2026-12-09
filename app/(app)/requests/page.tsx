@@ -21,6 +21,7 @@ import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListResultSummary } from "@/components/common/list-result-summary";
 import { REQUEST_STATUS_LABELS } from "@/components/common/status-badge";
+import { parseCreatedCount } from "@/lib/requests/createdCount";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
@@ -47,23 +48,27 @@ export default async function RequestsPage({
   );
   if (!result.ok) return <ListInputErrorPage title="Requests" path="/requests" />;
   const page = result.value;
-  const { created } = params;
+  // The link from the composer carries a plain decimal count. Anything else
+  // in the address is ignored instead of being shown back as if it were a
+  // count (see parseCreatedCount for the strict format).
+  const created = parseCreatedCount(params.created);
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Requests"
-        description="Prepared, approved and sent privacy requests for the active profile."
+        description="All your privacy requests for the active profile, including drafts that have not been sent yet."
         actions={
           <Button asChild>
-            <Link href="/requests/new">Start new removal workflow</Link>
+            <Link href="/requests/new">Start a new request</Link>
           </Button>
         }
       />
       {created ? (
         <Alert className="border-success/30 bg-success/8">
           <AlertDescription>
-            {created} draft{created === "1" ? "" : "s"} prepared. Nothing has been sent.
+            {created} draft{created === 1 ? "" : "s"} prepared. Nothing has been sent yet
+            — review and approve each draft before submitting it.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -109,10 +114,17 @@ export default async function RequestsPage({
               ? "No matching requests"
               : "No requests yet"
           }
-          description="Change the filters or prepare a draft. Every outbound message needs your approval."
+          description={
+            params.search ||
+            (params.status && params.status !== "all") ||
+            (params.requestType && params.requestType !== "all") ||
+            params.cursor
+              ? "Try a different search or filter. Your existing requests are unchanged."
+              : "You have not started a request yet. Prepare a draft, check the exact message, and approve it before anything is sent."
+          }
           action={
             <Button asChild>
-              <Link href="/requests/new">Start new removal workflow</Link>
+              <Link href="/requests/new">Start a new request</Link>
             </Button>
           }
         />
@@ -123,7 +135,7 @@ export default async function RequestsPage({
               <TableHead>Broker</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Response target</TableHead>
+              <TableHead>Reply expected by</TableHead>
               <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -139,7 +151,7 @@ export default async function RequestsPage({
                   </Link>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {request.requestType.toLowerCase().replaceAll("_", " ")}
+                  {REQUEST_TYPE_LABELS[request.requestType]}
                 </TableCell>
                 <TableCell>
                   <StatusBadge kind="request" status={request.status} />
@@ -147,7 +159,7 @@ export default async function RequestsPage({
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {request.deadlineOn
                     ? `${request.deadlineOn.toISOString().slice(0, 10)}${request.deadlineIsEstimate ? " (estimate)" : ""}`
-                    : "—"}
+                    : "Not recorded"}
                 </TableCell>
                 <TableCell>
                   {request.status === "AWAITING_USER_APPROVAL" ||

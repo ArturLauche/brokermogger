@@ -47,8 +47,9 @@ export default async function ManualSubmissionPage({
       {!ready ? (
         <div className="space-y-3">
           <p>
-            This request needs a current manual-channel approval before you can record
-            submission.
+            You cannot record a submission yet. This request first needs your approval of
+            the exact message for manual submission. Return to the request page to review
+            it.
           </p>
           <Button asChild variant="outline">
             <Link href={`/requests/${id}`}>Return to request</Link>

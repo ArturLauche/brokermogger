@@ -55,7 +55,7 @@ export default async function NewRequestPage({
             <Link className="underline" href="/onboarding">
               Set up your profile
             </Link>{" "}
-            before generating requests.
+            before you can start a request.
           </AlertDescription>
         </Alert>
       </div>
@@ -154,17 +154,17 @@ export default async function NewRequestPage({
   ];
   const selectionNotice = [
     unavailableType
-      ? "The requested type is unavailable for this profile. Review the request type and choose brokers again."
+      ? "The request type in that link is not available for this profile. Choose a request type below, then select brokers again."
       : params.type && !parsedType.success
-        ? "The link’s request type was not recognized. Review the selected request type before proceeding."
+        ? "The request type in that link was not recognised. Choose a request type below before continuing."
         : null,
     inferredContext && directory.selected.length
-      ? `Request type set to ${REQUEST_TYPE_LABELS[inferredContext.requestType]} for the linked broker.`
+      ? `The request type for the linked broker was set to ${REQUEST_TYPE_LABELS[inferredContext.requestType]}.`
       : null,
     !unavailableType &&
     !typeOptions.length &&
     requested.length > directory.selected.length
-      ? "Some broker selections were cleared because they are unavailable for this profile, request type or mode, or exceed the selection limit."
+      ? "Some brokers selected earlier are no longer available for this profile, request type or mode, or you reached the selection limit. Please check the list below."
       : null,
   ]
     .filter(Boolean)
@@ -182,12 +182,13 @@ export default async function NewRequestPage({
         </p>
         <details className="text-sm">
           <summary className="cursor-pointer py-2 font-medium">
-            Applicable rules and review notes
+            Which rules apply, and anything you should check
           </summary>
           <div className="space-y-4 pt-2">
             <p className="text-muted-foreground">
-              Response timing starts after submission. The request review identifies the
-              rule and source used for the selected request type.
+              The reply deadline counts from when the request was submitted or received.
+              When you review the draft, you will see the rule and source used for your
+              request type.
             </p>
             {resolved.rules.map((rule) => (
               <div key={rule.legalRuleVersionId} className="space-y-1">

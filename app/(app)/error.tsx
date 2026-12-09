@@ -17,7 +17,7 @@ export default function WorkspaceError({
     <ErrorState
       headingLevel={1}
       title="This screen could not be loaded"
-      description="Try loading it again. Check your request history before repeating an action. If the problem continues, pass the error code to the instance operator."
+      description="Try loading it again. Do not assume that a request was or was not sent — check your request history first if you were in the middle of an action. If the problem continues, copy the error code below and pass it to the instance operator."
       errorCode={error.digest ?? "WORKSPACE_LOAD_FAILED"}
       onRetry={reset}
       action={

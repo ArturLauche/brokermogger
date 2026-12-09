@@ -92,28 +92,28 @@ export function brokerReadiness(broker: BrokerReadinessInput, now = new Date()) 
   );
   const canPrepare = broker.isActive && !broker.deletedAt;
   const label = broker.isDemoData
-    ? "Fictional example"
+    ? "Fictional practice broker"
     : !canPrepare
       ? broker.verificationStatus === "UNVERIFIED" ||
         broker.verificationStatus === "SOURCE_FOUND"
-        ? "Inactive real draft"
-        : "Inactive real entry"
+        ? "Inactive — details not checked yet"
+        : "Inactive — not available to use"
       : activation.sendable && email
         ? broker.productionSendingEnabled
-          ? "Eligible email contact"
-          : "Verified email · sending off"
+          ? "You can prepare an email request"
+          : "Checked email address — email sending off"
         : activation.sendable && manual
-          ? "Verified manual method"
-          : "Needs operator review";
+          ? "You can prepare a request — you submit it yourself"
+          : "Needs a closer check first";
   const description = broker.isDemoData
-    ? "Use this fictional entry to practise the workflow with simulated delivery. It cannot contact a real broker."
+    ? "Use this fictional broker to practise the workflow with simulated delivery. It cannot contact a real broker."
     : !canPrepare
-      ? "Request preparation is unavailable until an operator reviews and activates this entry. You can read the public sources and check the official manual instructions yourself."
+      ? "You cannot prepare a request for this broker yet. An operator first needs to review and activate this entry. You can still read the public sources and check the official manual instructions yourself."
       : activation.sendable && email
-        ? "A verified email contact is recorded. Delivery still requires an approved message, current consent and all instance sending gates. Provider acceptance does not prove receipt or removal."
+        ? "We have a checked email address for this broker. The message will only be sent by email after you approve it, consent is still valid, and email sending is switched on for this instance. A reviewed address is not a guarantee of delivery, and the provider accepting an email does not prove the broker received it or removed your data."
         : activation.sendable && manual
-          ? "A verified manual method is recorded. Prepare and approve the text, submit it yourself through the official channel, then record submission and receipt separately."
-          : "You may prepare a draft, but missing verification or coverage needs review before submission. Check the official source for lawful manual options.";
+          ? "We have a checked manual contact method for this broker. Prepare and approve the text, submit it yourself through the official channel, then record the submission date and any receipt separately."
+          : "This broker is not ready to use for a request yet because checks are missing. The checks need to be completed first. You can still read the official source below, and if you decide to contact the broker yourself, follow their official instructions.";
   const reviewed = reviewAge(broker.lastVerifiedAt, BROKER_REVIEW_INTERVAL_DAYS, now);
   const staleContacts = contacts.filter(
     (method) =>

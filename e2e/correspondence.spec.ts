@@ -179,7 +179,7 @@ test("edits and approves a manual request, records submission, then confirms a r
     .getByRole("button", { name: "Prepare follow-up", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Follow-up scheduled", exact: true })
+    page.getByRole("heading", { name: "Follow-up being prepared", exact: true })
   ).toBeVisible();
   await processFollowUp(requestId, true);
   await page.reload();
@@ -208,7 +208,7 @@ test("edits and approves a manual request, records submission, then confirms a r
     ).toBeVisible();
     releaseRetry();
     await expect(
-      page.getByRole("heading", { name: "Follow-up scheduled", exact: true })
+      page.getByRole("heading", { name: "Follow-up being prepared", exact: true })
     ).toBeVisible();
   } finally {
     releaseRetry();
@@ -416,7 +416,7 @@ async function expectNoRealDashboardCounts(page: Page) {
   await page.getByText("Detailed request counts", { exact: true }).click();
   const summary = page.getByRole("region", { name: "Request summary" });
   for (const label of [
-    "Requests sent",
+    "Requests with a submission record",
     "Awaiting broker response",
     "Upcoming deadlines",
   ]) {

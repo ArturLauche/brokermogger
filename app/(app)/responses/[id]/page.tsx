@@ -235,8 +235,8 @@ export default async function ResponsePage({
       ) : null}
       {response.content.previewOnly ? (
         <p role="status" className="text-sm">
-          Only a preview survived from the previous version. Review the original reply and
-          record its full text or evidence before applying an outcome.
+          Only a short preview was kept from an older version. Open your original reply,
+          then record its full text or attach evidence before applying an outcome.
         </p>
       ) : null}
       <section aria-labelledby="confirm-reply" className="space-y-4 border-t pt-6">

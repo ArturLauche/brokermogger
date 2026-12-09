@@ -48,23 +48,23 @@ describe("broker readiness and activation", () => {
       now
     );
     expect(draft).toMatchObject({
-      label: "Inactive real draft",
+      label: "Inactive — details not checked yet",
       canPrepare: false,
       activationReady: false,
     });
     expect(draft.verificationExplanation).toContain("still need verification");
     expect(brokerReadiness(broker({ isDemoData: true }), now)).toMatchObject({
-      label: "Fictional example",
+      label: "Fictional practice broker",
       activationReady: false,
     });
   });
   it("separates complete verification from the operator sending switch", () => {
     expect(brokerReadiness(broker(), now)).toMatchObject({
-      label: "Verified email · sending off",
+      label: "Checked email address — email sending off",
       activationReady: true,
     });
     expect(brokerReadiness(broker({ productionSendingEnabled: true }), now).label).toBe(
-      "Eligible email contact"
+      "You can prepare an email request"
     );
   });
   it.each([
@@ -84,7 +84,7 @@ describe("broker readiness and activation", () => {
     ).toBe(false);
     expect(
       brokerReadiness(broker({ contactMethods: [{ ...contact, ...changes }] }), now).label
-    ).toBe("Needs operator review");
+    ).toBe("Needs a closer check first");
   });
   it("requires a confirmed type in an active jurisdiction", () => {
     const coverage = broker().jurisdictionCoverage[0]!;
@@ -116,7 +116,7 @@ describe("broker readiness and activation", () => {
         }),
         now
       ).label
-    ).toBe("Verified manual method");
+    ).toBe("You can prepare a request — you submit it yourself");
     expect(
       brokerReadiness(
         broker({
@@ -124,7 +124,7 @@ describe("broker readiness and activation", () => {
         }),
         now
       ).label
-    ).toBe("Needs operator review");
+    ).toBe("Needs a closer check first");
   });
   it("flags stale sources without changing existing activation permissions or revealing evidence", () => {
     const old = new Date("2026-01-01");

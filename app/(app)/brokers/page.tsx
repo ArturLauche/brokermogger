@@ -112,7 +112,7 @@ export default async function BrokersPage({
         }
         actions={
           <Button asChild>
-            <Link href={workflowPath}>Start new removal workflow</Link>
+            <Link href={workflowPath}>Start a new request</Link>
           </Button>
         }
       />
@@ -121,7 +121,7 @@ export default async function BrokersPage({
         <AlertDescription>
           {reviewing
             ? "Fictional entries are labelled Demo. Open an entry to review its sources and instructions."
-            : "Recommendations match the request type and a source-reviewed method. Review and approve the draft before any submission."}
+            : "These brokers have a reviewed contact method we can use for your request type and location. A reviewed method is not a guarantee of delivery: you will still review and approve the exact message first, and email sending must be switched on for this instance."}
           <Link className="w-fit underline" href={`/brokers?${viewQuery}`}>
             {reviewing ? "See recommendations" : "Browse all entries for review"}
           </Link>
@@ -192,7 +192,7 @@ export default async function BrokersPage({
               <TableHead>Name</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Verification</TableHead>
-              <TableHead>Readiness and next step</TableHead>
+              <TableHead>Next step</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -236,15 +236,17 @@ export default async function BrokersPage({
                     <div className="flex flex-wrap gap-1.5">
                       {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
                       {broker.productionSendingEnabled ? (
-                        <Badge>Broker email enabled</Badge>
+                        <Badge>Email sending on for this broker</Badge>
                       ) : (
-                        <Badge variant="secondary">Broker email off</Badge>
+                        <Badge variant="secondary">
+                          Email sending off for this broker
+                        </Badge>
                       )}
                     </div>
                     {(broker.choice?.sourceReviewDue ??
                     broker.readiness.warnings.length > 0) ? (
                       <p className="text-xs font-medium text-warning">
-                        Source review due
+                        Source needs a fresh check
                       </p>
                     ) : null}
                   </div>

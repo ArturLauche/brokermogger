@@ -33,8 +33,8 @@ export default function GlobalRouteError({
         <ErrorState
           headingLevel={1}
           className="w-full"
-          title="Something went wrong"
-          description="This screen could not be loaded. Check your request history before repeating an action. If the problem continues, pass the error code to the instance operator."
+          title="This screen could not be loaded"
+          description="Try loading the page again. Do not assume that a request was or was not sent — check your request history first if you were in the middle of an action. If the problem continues, copy the error code below and pass it to the instance operator."
           errorCode={error.digest ?? "UNKNOWN"}
           onRetry={reset}
           action={

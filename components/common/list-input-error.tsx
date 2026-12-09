@@ -8,9 +8,10 @@ export function ListInputErrorPage({ title, path }: { title: string; path: strin
     <div className="flex flex-col gap-6">
       <PageHeader title={title} />
       <Alert variant="destructive">
-        <AlertTitle>These filters or page links are invalid</AlertTitle>
+        <AlertTitle>Invalid filters or page link</AlertTitle>
         <AlertDescription>
-          Open the first page to choose new filters. Your saved records are unchanged.
+          The filters or page address are not valid. Open the first page below to start
+          again with fresh filters. Your saved requests and replies are not affected.
         </AlertDescription>
       </Alert>
       <Button asChild variant="outline" className="self-start">

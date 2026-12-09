@@ -144,8 +144,8 @@ export function RecordResponseForm({
         />
       </div>
       <p className="text-sm text-muted-foreground">
-        Saving does not change the request status. You will review and confirm the reply’s
-        meaning next.
+        Saving a reply does not change the request status yet. Next, you will check the
+        reply and confirm what it means.
       </p>
       <Button className="self-start" disabled={pending}>
         {pending ? "Saving…" : "Save reply and review"}
@@ -207,8 +207,9 @@ export function ConfirmResponseForm({
           ))}
         </select>
         <p id="classification-hint" className="text-sm text-muted-foreground">
-          Any suggestion uses simple local text matching. Check the full reply yourself.
-          Reported completion does not guarantee removal.
+          If a meaning is already selected, it is only a suggestion based on simple text
+          matching. Read the full reply and choose what it actually says. Even if the
+          broker says the work is finished, removal is not guaranteed.
         </p>
         <FieldError
           id="classification-error"

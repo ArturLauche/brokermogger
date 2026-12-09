@@ -22,14 +22,15 @@ function activityLabel(entry: Activity) {
   switch (entry.kind) {
     case "manual":
       return entry.practice
-        ? `Practice manual submission recorded for ${formatIsoDate(entry.submittedOn)}`
+        ? `Practice submission recorded for ${formatIsoDate(entry.submittedOn)} — not sent to a real broker`
         : `Manual submission recorded for ${formatIsoDate(entry.submittedOn)}`;
     case "mail":
-      if (entry.provider === "MOCK") return "Email simulated locally";
-      if (entry.provider === "SANDBOX") return "Email sent to sandbox";
+      if (entry.provider === "MOCK") return "Simulated email — not sent to the broker";
+      if (entry.provider === "SANDBOX")
+        return "Email sent to the test (sandbox) mailbox — not to the broker";
       return entry.reconciledAt
-        ? "Provider acceptance recorded by you"
-        : "Email accepted by provider";
+        ? "You recorded that the email provider accepted the email"
+        : "Email provider accepted the email";
     case "reply":
       return `Reply reviewed by you · ${RESPONSE_LABELS[entry.classification]}`;
     case "event":
@@ -42,11 +43,12 @@ function activityLabel(entry: Activity) {
         case "EMAIL_FAILED": {
           const report = entry.type === "EMAIL_DELIVERED" ? "delivery" : "delivery issue";
           if (entry.deliveryProvider === "SANDBOX")
-            return `Sandbox email ${report} reported`;
+            return `Test (sandbox) email ${report} reported`;
           if (entry.deliveryProvider === "MOCK")
-            return `Simulated email ${report} report`;
-          if (entry.deliveryProvider === "RESEND") return `Email ${report} reported`;
-          return `Email ${report} report with unverified destination`;
+            return `Simulated email ${report} reported — not sent to the broker`;
+          if (entry.deliveryProvider === "RESEND")
+            return `Email ${report} reported by the provider`;
+          return `Email ${report} reported — destination not verified`;
         }
         default:
           return entry.toStatus
@@ -83,7 +85,7 @@ export default async function DashboardPage() {
       count(["AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"]),
     ],
     ["Requests approved", count(["APPROVED"])],
-    ["Requests sent", dashboard.sentCount],
+    ["Requests with a submission record", dashboard.sentCount],
     ["Requests completed or partially completed", completed + partial],
     ["Awaiting broker response", dashboard.awaitingCount],
     ["Requests needing attention", dashboard.attentionCount],
@@ -96,13 +98,13 @@ export default async function DashboardPage() {
         title="Dashboard"
         description={
           active
-            ? `Working as ${active.displayName}.`
-            : "Create a profile to start a removal workflow."
+            ? `Showing requests for ${active.displayName}.`
+            : "Add a profile first, then you can start a request."
         }
         actions={
           <Button asChild>
             <Link href={active ? "/requests/new" : "/onboarding"}>
-              {active ? "Start new removal workflow" : "Set up your profile"}
+              {active ? "Start a new request" : "Set up your profile"}
             </Link>
           </Button>
         }
@@ -112,7 +114,7 @@ export default async function DashboardPage() {
         <EmptyState
           icon={UserIcon}
           title="No profile yet"
-          description="Set up your own profile first. Household profiles can be added later, with explicit consent."
+          description="Add your own profile to get started. You can add a household member later, once they have given their permission."
         />
       ) : (
         <section aria-labelledby="attention-title" className="space-y-3">
@@ -177,8 +179,8 @@ export default async function DashboardPage() {
               title={dashboard.total ? "Nothing needs your action" : "No requests yet"}
               description={
                 dashboard.total
-                  ? "Your waiting requests and recent updates are listed below."
-                  : "Choose a broker, prepare a draft, and review the exact message before approving it."
+                  ? "There is nothing for you to do right now. Requests waiting for a broker reply are counted below."
+                  : "Choose a broker to prepare a draft. You will check the exact message and approve it before anything is sent."
               }
             />
           )}
@@ -189,7 +191,7 @@ export default async function DashboardPage() {
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4">
           {[
             ["Needs attention", dashboard.attentionCount],
-            ["Waiting for broker", dashboard.awaitingCount],
+            ["Awaiting a reply", dashboard.awaitingCount],
             ["Completed", completed],
             ["Brokers selected", dashboard.brokerCount],
           ].map(([label, value]) => (
@@ -213,15 +215,16 @@ export default async function DashboardPage() {
           </summary>
           <div className="border-t border-border px-4 py-4">
             <p className="text-xs leading-5 text-muted-foreground">
-              Counts cover {dashboard.total} requests. A request counts as sent once when
-              you recorded a manual submission to a real broker or the email provider
-              accepted it for delivery. Older requests may lack submission evidence.
-              Provider acceptance and broker replies are separate records.
+              Counts cover {dashboard.total} requests. “Requests with a submission record”
+              counts each request once, when you recorded a manual submission to a real
+              broker or the email provider accepted the message. Provider acceptance does
+              not prove the broker received or read it, and a broker reply is recorded
+              separately. Some older requests have no submission record.
             </p>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Awaiting broker response counts sent requests in a waiting state with no
-              reply pending your review. Practice submissions, simulated mail, and failed
-              attempts are excluded from the sent count and upcoming deadlines.
+              “Awaiting broker response” counts submitted requests that are waiting for a
+              reply and do not already have a reply waiting for your review. Practice
+              requests, simulated emails and failed attempts are not counted as submitted.
             </p>
             <dl className="mt-3 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
               {detailed.map(([label, value]) => (
@@ -330,7 +333,7 @@ export default async function DashboardPage() {
                       </div>
                     ) : (
                       <span className="text-xs text-muted-foreground">
-                        Calendar date unavailable
+                        No response date recorded
                       </span>
                     )}
                   </li>
@@ -339,13 +342,13 @@ export default async function DashboardPage() {
               {dashboard.upcomingCount > dashboard.upcoming.length ? (
                 <p className="text-xs text-muted-foreground">
                   Showing {dashboard.upcoming.length} of {dashboard.upcomingCount}{" "}
-                  response targets.
+                  requests with a response date.
                 </p>
               ) : null}
             </>
           ) : (
             <p className="border-t border-border/80 pt-4 text-sm leading-6 text-muted-foreground">
-              No upcoming response targets for waiting requests with submission evidence.
+              No requests are waiting for a reply with a recorded response date right now.
             </p>
           )}
         </section>
@@ -357,10 +360,11 @@ export default async function DashboardPage() {
             Completion and limitations
           </h2>
           <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-            {completed} of {dashboard.total} requests are marked completed
-            {partial ? `. Another ${partial} are partially completed` : ""}. These counts
-            reflect recorded workflow outcomes. Brokers can refuse, ignore, or keep
-            records they are legally allowed to keep.
+            {completed} of {dashboard.total} requests are recorded as completed
+            {partial ? `. Another ${partial} are recorded as partly completed` : ""}.
+            “Completed” means a completion outcome was confirmed and recorded — it does
+            not guarantee that all data was deleted. Brokers can refuse, not reply, or
+            keep records they are allowed by law to keep.
           </p>
         </section>
         <section aria-labelledby="fair-use-title" className="space-y-1.5">
