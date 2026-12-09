@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "./db";
 import { test, expect } from "./fixtures";
-import { readMailLink, resetBrowserAuthenticationLimit } from "./helpers";
+import { readMockEmail, resetBrowserAuthenticationLimit } from "./helpers";
 import { env } from "../lib/config/env";
 
 test.beforeEach(resetBrowserAuthenticationLimit);
@@ -70,16 +70,39 @@ test("form and direct Auth.js access share quotas without exposing throttled add
   }
 });
 
-test("returns to the requested broker directory after sign-in", async ({ page }) => {
-  const email = `directory-${randomUUID()}@example.org`;
-  await page.goto("/brokers?search=Synthetic");
+test("the mock sign-in email returns to the requested broker directory once", async ({
+  page,
+}) => {
+  const email = `directory-${randomUUID()}@example.invalid`;
+  const destination = "/brokers?search=Synthetic&view=review";
+  await page.goto(destination);
   await expect(page).toHaveURL(/\/login\?next=/);
   await page.getByRole("button", { name: "Send me a sign in link" }).click();
   await expect(page.getByText("Enter an email address", { exact: false })).toBeVisible();
   await page.getByLabel("Your email address").fill(email);
   await page.getByRole("button", { name: "Send me a sign in link" }).click();
   await expect(page).toHaveURL(/\/login\/check-email/);
-  await page.goto(await readMailLink(email, "/api/auth/callback/"));
-  await expect(page).toHaveURL(/\/brokers\?search=Synthetic$/);
-  await expect(page.getByRole("heading", { name: "Brokers", exact: true })).toBeVisible();
+
+  const { link, html } = await readMockEmail(email, "/api/auth/callback/");
+  const callback = new URL(link);
+  const origin = new URL(env.APP_BASE_URL).origin;
+  expect(callback.origin).toBe(origin);
+  expect(callback.searchParams.get("callbackUrl")).toBe(`${origin}${destination}`);
+
+  const inbox = await page.context().newPage();
+  await inbox.setContent(html);
+  const button = inbox.getByRole("link", { name: "Sign in to Brokermogger" });
+  await expect(button).toHaveAttribute("href", link);
+  await expect(inbox.getByRole("link", { name: link, exact: true })).toHaveAttribute(
+    "href",
+    link
+  );
+  await button.click();
+  await expect(inbox).toHaveURL(`${origin}${destination}`);
+  await expect(
+    inbox.getByRole("heading", { name: "Brokers", exact: true })
+  ).toBeVisible();
+
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/login\/error\?error=Verification$/);
 });
