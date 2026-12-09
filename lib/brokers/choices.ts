@@ -4,7 +4,7 @@ import { isValidEmailAddress } from "@/lib/security/sanitize";
 import { publicUrlSchema } from "@/lib/validation/publicUrl";
 import { confirmedRequestCoverage, requestCoverage } from "./coverage";
 import { contactVerificationComplete, type BrokerReadinessInput } from "./readiness";
-import { requiresPostalMatchingAddress } from "./requirements";
+import { isGermanyPostalSuppressionPilot } from "./requirements";
 import {
   evaluateBrokerSendable,
   preferredContact,
@@ -17,6 +17,7 @@ export type BrokerChoiceContext = {
   jurisdictionCode: string;
   requestType: RequestType;
   channels: readonly RequestChannel[];
+  pilotPostalTemplateAvailable: boolean;
   emailEnabled: boolean;
 };
 export type BrokerChoice = {
@@ -52,7 +53,16 @@ export function brokerChoice(
   // the same broker cannot make the destination of a new draft eligible.
   const contact = preferredContact(broker);
   const channel = contact ? requestChannelForContact(contact.type) : "EMAIL";
-  if (!context.channels.includes(channel)) return null;
+  const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, {
+    jurisdictionCode: context.jurisdictionCode,
+    requestType: context.requestType,
+    channel,
+  });
+  if (
+    !context.channels.includes(channel) &&
+    !(context.pilotPostalTemplateAvailable && germanyPostalSuppressionPilot)
+  )
+    return null;
 
   if (mode === "practice") {
     if (
@@ -92,11 +102,7 @@ export function brokerChoice(
 
   return {
     route: channel === "EMAIL" ? "email" : "manual",
-    postalMatchingAddressRequired: requiresPostalMatchingAddress(broker, {
-      jurisdictionCode: context.jurisdictionCode,
-      requestType: context.requestType,
-      channel,
-    }),
+    postalMatchingAddressRequired: germanyPostalSuppressionPilot,
     sourceReviewDue: [broker.lastVerifiedAt, contact.verifiedAt].some(
       (reviewedAt) =>
         reviewAge(reviewedAt, BROKER_REVIEW_INTERVAL_DAYS, now).state === "stale"

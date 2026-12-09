@@ -21,6 +21,7 @@ import {
   type UsInitialRequestType,
 } from "@/lib/jurisdiction/us";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
+import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY } from "@/lib/brokers/requirements";
 
 export interface RequestTemplateVersionSeed {
   version: number;
@@ -111,7 +112,7 @@ Date of this request: {{today}}
 
 /** Installed with the opt-in Germany broker pilot. */
 export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE = {
-  key: "de.postal-suppression",
+  key: GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
   name: "Postal direct-marketing objection (Germany, GDPR)",
   description: "An objection to use of personal data for postal direct marketing.",
   requestType: "SUPPRESSION",

@@ -10,9 +10,10 @@ export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
     "https://www.acxiom.de/datenschutz/datenschutzinformationen-fuer-verbraucher-und-firmendatenbank/",
   azDirect: "https://www.az-direct.com/site/faq",
 };
+export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY = "de.postal-suppression";
 
 /** The source provenance survives directory activation and template changes. */
-export function requiresPostalMatchingAddress(
+export function isGermanyPostalSuppressionPilot(
   broker: {
     isDemoData: boolean;
     verificationStatus: BrokerVerificationStatus;

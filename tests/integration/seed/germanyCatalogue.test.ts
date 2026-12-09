@@ -5,11 +5,15 @@ import { resetEnvCacheForTests } from "@/lib/config/env";
 import {
   findPublishedTemplate,
   getInitialBrokerContext,
+  listBrokersForChoice,
   listEligibleContextsForBroker,
+  selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { addIdentifier } from "@/lib/db/repositories/profiles";
+import { regenerateRequestDraft } from "@/lib/requests/editing";
+import { prepareRequestDrafts } from "@/lib/requests/generation";
 import { approveRequest, generateRequests } from "@/lib/requests/lifecycle";
 import { importGermanyCatalogue } from "@/prisma/catalogue/germany";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
@@ -21,7 +25,7 @@ import {
 } from "@/prisma/seeds/realBrokers";
 import { templateChecksum } from "@/prisma/seeds/checksum";
 import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
 import { TEST_DATABASE_URL } from "../../setup/integration-env";
 
 const slugs = GERMANY_BROKER_PILOT.map(({ slug }) => slug);
@@ -241,7 +245,7 @@ describe("Germany broker catalogue import", () => {
       const body = "Synthetic operator suppression body\n\n{{identifiers.list}}";
       const operator = await testPrisma.requestTemplate.create({
         data: {
-          key: "operator.suppression",
+          key: channel === "POSTAL" ? templateKey : "operator.suppression",
           name: "Synthetic operator letter",
           requestType: "SUPPRESSION",
           channel,
@@ -271,9 +275,11 @@ describe("Germany broker catalogue import", () => {
         status: "applied",
         template: { preserved: operator.key },
       });
-      expect(
-        await testPrisma.requestTemplate.findUnique({ where: { key: templateKey } })
-      ).toBeNull();
+      const reservedKey = await testPrisma.requestTemplate.findUnique({
+        where: { key: templateKey },
+        select: { id: true },
+      });
+      expect(reservedKey?.id ?? null).toBe(channel === "POSTAL" ? operator.id : null);
       expect(
         await testPrisma.requestTemplate.findUnique({
           where: { id: operator.id },
@@ -344,11 +350,13 @@ describe("Germany broker catalogue import", () => {
     }
   );
 
-  it("allows a different reviewed Germany postal suppression route without pilot provenance", async () => {
-    const { actor, input } = await workflowFixture({ brokerCount: 0 });
+  it("preserves unrelated postal suppression on import, regeneration and mixed batches in either order", async () => {
+    const { actor, profile, input } = await workflowFixture({ brokerCount: 0 });
     const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
       where: { code: "DE" },
     });
+    const reviewedAt = new Date(Date.now() - 86_400_000);
+    const sourceUrl = "https://example.org/synthetic-postal-privacy";
     const broker = await testPrisma.broker.create({
       data: {
         slug: "synthetic-other-postal",
@@ -356,11 +364,16 @@ describe("Germany broker catalogue import", () => {
         category: "MARKETING_LIST_PROVIDER",
         isDemoData: false,
         verificationStatus: "REQUEST_METHOD_VERIFIED",
+        sourceUrl,
+        lastVerifiedAt: reviewedAt,
         contactMethods: {
           create: {
             type: "POSTAL",
             value: "1 Synthetic Street",
             isVerified: true,
+            verifiedAt: reviewedAt,
+            sourceUrl,
+            verificationNote: "Synthetic evidence for a different postal route.",
           },
         },
         jurisdictionCoverage: {
@@ -377,10 +390,110 @@ describe("Germany broker catalogue import", () => {
       brokerIds: [broker.id],
       requestType: "SUPPRESSION",
     });
-    expect(await getOwnedRequest(actor, requestIds[0]!)).toMatchObject({
+    const before = await getOwnedRequest(actor, requestIds[0]!);
+    const snapshot = before.snapshots[0]!;
+    const generic = await testPrisma.requestTemplate.findUniqueOrThrow({
+      where: { key: "generic.suppression" },
+      include: { versions: true },
+    });
+    expect(before).toMatchObject({
       channel: "POSTAL",
       includedIdentifierIds: input.identifierIds,
+      templateVersionId: generic.versions[0]!.id,
     });
+    expect(snapshot.body).toContain("on your suppression list");
+    expect(snapshot.body).not.toMatch(objection);
+
+    const plan = await catalogue();
+    if (plan.status !== "eligible") throw new Error("Expected an import plan");
+    expect(await catalogue(plan)).toMatchObject({
+      status: "applied",
+      template: { created: templateKey },
+    });
+    const pilot = await testPrisma.broker.update({
+      where: { slug: "az-direct" },
+      data: { isActive: true },
+    });
+    const pilotTemplate = await testPrisma.requestTemplate.findUniqueOrThrow({
+      where: { key: templateKey },
+      include: { versions: true },
+    });
+
+    await regenerateRequestDraft(actor, before.id, snapshot.id);
+    const after = await getOwnedRequest(actor, before.id);
+    expect(after.templateVersionId).toBe(before.templateVersionId);
+    expect(after.snapshots[0]?.subject).toBe(snapshot.subject);
+    const withoutDate = (body: string) => body.replace(/^Date of this request: .*$/m, "");
+    expect(withoutDate(after.snapshots[0]!.body)).toBe(withoutDate(snapshot.body));
+
+    for (const brokerIds of [
+      [pilot.id, broker.id],
+      [broker.id, pilot.id],
+    ]) {
+      const { actor, profile } = await workflowProfileFixture();
+      const address = await addIdentifier(actor, profile.id, {
+        type: "POSTAL_ADDRESS",
+        value: fixtureAddress,
+      });
+      const { requestIds } = await generateRequests(actor, {
+        profileId: profile.id,
+        brokerIds,
+        requestType: "SUPPRESSION",
+        identifierIds: [address.id],
+      });
+      const drafts = await Promise.all(
+        requestIds.map((id) => getOwnedRequest(actor, id))
+      );
+      const pilotDraft = drafts.find(({ brokerId }) => brokerId === pilot.id);
+      expect(pilotDraft).toMatchObject({
+        channel: "POSTAL",
+        templateVersionId: pilotTemplate.versions[0]!.id,
+      });
+      expect(pilotDraft?.snapshots[0]?.body).toMatch(objection);
+      const ordinaryDraft = drafts.find(({ brokerId }) => brokerId === broker.id);
+      expect(ordinaryDraft).toMatchObject({
+        channel: "POSTAL",
+        templateVersionId: generic.versions[0]!.id,
+      });
+      expect(ordinaryDraft?.snapshots[0]?.body).toContain("on your suppression list");
+      expect(ordinaryDraft?.snapshots[0]?.body).not.toMatch(objection);
+    }
+
+    await testPrisma.requestTemplate.update({
+      where: { id: generic.id },
+      data: { isActive: false },
+    });
+    const initial = await getInitialBrokerContext(profile);
+    const context = await selectBrokerChoiceContext(initial, "SUPPRESSION");
+    const choices = await listBrokersForChoice({}, context, "recommended", [
+      broker.id,
+      pilot.id,
+    ]);
+    expect(choices.items.map(({ id }) => id)).toEqual([pilot.id]);
+    expect(choices.selected.map(({ id }) => id)).toEqual([pilot.id]);
+    expect(
+      await listEligibleContextsForBroker(initial, broker.id, "recommended")
+    ).toEqual([]);
+    expect(
+      await listEligibleContextsForBroker(initial, pilot.id, "recommended")
+    ).toMatchObject([{ requestType: "SUPPRESSION" }]);
+
+    // An operator can also choose a compatible fallback after the import.
+    await testPrisma.requestTemplate.update({
+      where: { id: generic.id },
+      data: { isActive: true, updatedById: actor.userId },
+    });
+    const address = await addIdentifier(actor, profile.id, {
+      type: "POSTAL_ADDRESS",
+      value: fixtureAddress,
+    });
+    const { drafts } = await prepareRequestDrafts(actor, {
+      ...input,
+      brokerIds: [pilot.id],
+      requestType: "SUPPRESSION",
+      identifierIds: [address.id],
+    });
+    expect(drafts[0]?.templateVersionId).toBe(generic.versions[0]!.id);
   });
 
   it("requires the existing active Germany jurisdiction", async () => {
