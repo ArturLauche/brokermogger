@@ -15,8 +15,14 @@ import { addIdentifier } from "@/lib/db/repositories/profiles";
 import { regenerateRequestDraft } from "@/lib/requests/editing";
 import { prepareRequestDrafts } from "@/lib/requests/generation";
 import { approveRequest, generateRequests } from "@/lib/requests/lifecycle";
+import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
+import {
+  catalogueEndpoint,
+  catalogueTargetIdentity,
+} from "@/prisma/catalogue/databaseTarget";
 import { importGermanyCatalogue } from "@/prisma/catalogue/germany";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
+import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE } from "@/prisma/seeds/data/templates";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import {
   resolveSourcedBrokerCoverage,
@@ -24,11 +30,14 @@ import {
   sourcedBrokerSeedData,
 } from "@/prisma/seeds/realBrokers";
 import { templateChecksum } from "@/prisma/seeds/checksum";
+import { templateSeedData } from "@/prisma/seeds/templates";
 import { testPrisma } from "../../helpers/db";
 import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
 import { TEST_DATABASE_URL } from "../../setup/integration-env";
 
-const slugs = GERMANY_BROKER_PILOT.map(({ slug }) => slug);
+const originalSlugs = ["acxiom-deutschland", "az-direct"];
+const deutschePostDirekt = "deutsche-post-direkt";
+const slugs = [...originalSlugs, deutschePostDirekt];
 const templateKey = "de.postal-suppression";
 const objection = /I object under Article 21\(2\) GDPR .* for postal direct marketing\./;
 const fixtureAddress = "1 Fixture Street, 00000 Example Town, Germany";
@@ -56,15 +65,78 @@ describe("Germany broker catalogue import", () => {
     await seedRealBrokerDrafts(testPrisma);
     expect(await testPrisma.broker.count({ where })).toBe(0);
 
-    const plan = command("--pack", "germany");
-    expect(plan).toMatchObject({
+    const plan = await catalogue();
+    if (plan.status !== "eligible") throw new Error("Expected an import plan");
+    expect(command("--pack", "germany")).toMatchObject({
       status: "eligible",
+      preview: plan.preview,
       changes: {
         preserve: [],
         template: { create: { key: templateKey, channel: "POSTAL" } },
       },
     });
-    expect(plan.changes.create.map(({ slug }: { slug: string }) => slug)).toEqual(slugs);
+    expect(plan.changes.create.map(({ slug }) => slug)).toEqual(slugs);
+    const postDirekt = plan.changes.create.find(
+      ({ slug }) => slug === deutschePostDirekt
+    );
+    expect(postDirekt).toMatchObject({
+      legalName: "Deutsche Post Direkt GmbH",
+      isActive: false,
+      isDemoData: false,
+      productionSendingEnabled: false,
+      manualReviewRequired: true,
+      privacyRequestUrl: null,
+      webFormUrl: null,
+      contactMethods: {
+        create: {
+          type: "POSTAL",
+          value: "Deutsche Post Direkt GmbH\nJunkersring 57\n53844 Troisdorf\nGermany",
+          sourceUrl:
+            "https://www.deutschepost.de/dam/jcr%3Ad2c20ba5-1b40-45c3-ab68-5ab2373b4119/dp-ddp-informationen-zur-dv-fuer-av-und-adressabgleich.pdf",
+          verificationNote: expect.stringContaining("no fixed mandatory matching fields"),
+        },
+      },
+      jurisdictionCoverage: {
+        create: [
+          {
+            code: "DE",
+            coverageType: "STATUTORY",
+            supportedRequestTypes: ["SUPPRESSION"],
+            notes: expect.stringContaining(
+              "consumer address-leasing data for postal direct marketing"
+            ),
+          },
+        ],
+      },
+    });
+
+    // Reconstruct the two-route preview against this target using the plan
+    // format shipped in #100. It cannot authorize the additional entry.
+    const { targetIdentity, jurisdiction } = await testPrisma.$transaction(
+      async (tx) => ({
+        targetIdentity: await catalogueTargetIdentity(
+          tx,
+          catalogueEndpoint(TEST_DATABASE_URL)
+        ),
+        jurisdiction: await tx.jurisdiction.findUniqueOrThrow({
+          where: { code: "DE" },
+          select: { id: true, countryCode: true, region: true, isActive: true },
+        }),
+      })
+    );
+    const oldPreview = sha256Hex(
+      canonicalJson({
+        targetIdentity,
+        transition: "germany-postal-suppression-v2",
+        jurisdiction,
+        existing: [],
+        changes: {
+          ...plan.changes,
+          create: plan.changes.create.filter(({ slug }) => originalSlugs.includes(slug)),
+        },
+      })
+    );
+    expect(await catalogue({ preview: oldPreview })).toMatchObject({ status: "stale" });
     expect(await testPrisma.broker.count({ where })).toBe(0);
     expect(await testPrisma.auditLog.count()).toBe(0);
     expect(await testPrisma.requestTemplate.count()).toBe(0);
@@ -124,14 +196,14 @@ describe("Germany broker catalogue import", () => {
     expect(await testPrisma.backgroundJob.count()).toBe(0);
   });
 
-  it("rejects a stale plan and retains an archived custom record", async () => {
+  it("rejects a stale plan and preserves an archived operator entry for Deutsche Post Direkt", async () => {
     await seedJurisdictions(testPrisma, ["DE"]);
     const before = await catalogue();
     if (before.status !== "eligible") throw new Error("Expected an import plan");
 
     const custom = await testPrisma.broker.create({
       data: {
-        slug: slugs[0]!,
+        slug: deutschePostDirekt,
         legalName: "Synthetic operator entry",
         category: "MARKETING_LIST_PROVIDER",
         notes: "Local instructions.",
@@ -151,7 +223,89 @@ describe("Germany broker catalogue import", () => {
     expect(await testPrisma.broker.findUnique({ where: { id: custom.id } })).toEqual(
       custom
     );
-    expect(await testPrisma.auditLog.count()).toBe(2);
+    expect(await testPrisma.auditLog.count()).toBe(slugs.length);
+  });
+
+  it("adds only Deutsche Post Direkt to the installed two-route pilot", async () => {
+    await seedJurisdictions(testPrisma, ["DE"]);
+    const germany = await testPrisma.jurisdiction.findUniqueOrThrow({
+      where: { code: "DE" },
+    });
+    const jurisdictions = new Map([["DE", germany.id]]);
+    for (const route of GERMANY_BROKER_PILOT.filter(({ slug }) =>
+      originalSlugs.includes(slug)
+    )) {
+      await testPrisma.broker.create({
+        data: resolveSourcedBrokerCoverage(sourcedBrokerSeedData(route), jurisdictions),
+      });
+    }
+
+    const operator = await testPrisma.user.create({
+      data: { email: "pilot-operator@example.org", role: "INSTANCE_ADMIN" },
+    });
+    await testPrisma.broker.update({
+      where: { slug: "az-direct" },
+      data: {
+        notes: "Synthetic operator notes.",
+        isActive: true,
+        updatedById: operator.id,
+      },
+    });
+    const { parent, version } = templateSeedData(
+      GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+      germany.id
+    );
+    const previousTemplate = await testPrisma.requestTemplate.create({
+      data: {
+        ...parent,
+        key: templateKey,
+        description: "Synthetic operator description.",
+        updatedById: operator.id,
+        isActive: true,
+        versions: { create: version },
+      },
+      include: { versions: true },
+    });
+    const readOriginalBrokers = () =>
+      testPrisma.broker.findMany({
+        where: { slug: { in: originalSlugs } },
+        orderBy: { slug: "asc" },
+        include: {
+          contactMethods: { orderBy: { id: "asc" } },
+          jurisdictionCoverage: { orderBy: { id: "asc" } },
+          seedSources: { orderBy: { id: "asc" } },
+        },
+      });
+    const previousBrokers = await readOriginalBrokers();
+
+    const plan = command("--pack", "germany");
+    expect(plan).toMatchObject({
+      status: "eligible",
+      changes: {
+        create: [
+          { slug: deutschePostDirekt, isActive: false, productionSendingEnabled: false },
+        ],
+        preserve: originalSlugs,
+        template: { preserve: { id: previousTemplate.id, key: templateKey } },
+      },
+    });
+    expect(plan.changes.create).toHaveLength(1);
+    expect(await testPrisma.broker.count()).toBe(2);
+    expect(command("--apply", "germany", "--preview", plan.preview)).toMatchObject({
+      status: "applied",
+      created: [deutschePostDirekt],
+      preserve: originalSlugs,
+      template: { preserved: templateKey },
+    });
+    expect(await catalogue(plan)).toMatchObject({ status: "no-changes" });
+    expect(await readOriginalBrokers()).toEqual(previousBrokers);
+    expect(
+      await testPrisma.requestTemplate.findUnique({
+        where: { id: previousTemplate.id },
+        include: { versions: true },
+      })
+    ).toEqual(previousTemplate);
+    expect(await testPrisma.auditLog.count()).toBe(1);
   });
 
   it("adds only the letter to an existing pilot and preserves the earlier approved text", async () => {
@@ -411,7 +565,7 @@ describe("Germany broker catalogue import", () => {
       template: { created: templateKey },
     });
     const pilot = await testPrisma.broker.update({
-      where: { slug: "az-direct" },
+      where: { slug: deutschePostDirekt },
       data: { isActive: true },
     });
     const pilotTemplate = await testPrisma.requestTemplate.findUniqueOrThrow({

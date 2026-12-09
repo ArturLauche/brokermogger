@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { importGermanyCatalogue } from "../prisma/catalogue/germany";
 import { accountEmailIndex } from "../lib/security/accountEmail";
 import { PrismaClient } from "./db";
@@ -8,10 +9,37 @@ import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers"
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
-test("opts into a German postal route and records a synthetic marketing objection", async ({
+test("prepares and records a synthetic AZ Direct objection", async ({
   page,
   baseURL,
 }) => {
+  await exercisePostalPilot(page, baseURL, {
+    slug: "az-direct",
+    instruction: /AZ Direct accepts an ordinary letter/,
+    destination: /33311 Gütersloh/,
+  });
+});
+
+test("prepares and records a synthetic Deutsche Post Direkt objection", async ({
+  page,
+  baseURL,
+}) => {
+  await exercisePostalPilot(page, baseURL, {
+    slug: "deutsche-post-direkt",
+    instruction: /Mail already selected or prepared may still arrive/,
+    destination: /53844 Troisdorf/,
+  });
+});
+
+async function exercisePostalPilot(
+  page: Page,
+  baseURL: string | undefined,
+  {
+    slug,
+    instruction,
+    destination,
+  }: { slug: string; instruction: RegExp; destination: RegExp }
+) {
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
   );
@@ -24,7 +52,7 @@ test("opts into a German postal route and records a synthetic marketing objectio
       expect(await importGermanyCatalogue(db, url, importPlan)).toMatchObject({
         status: "applied",
       });
-    const broker = await db.broker.findUniqueOrThrow({ where: { slug: "az-direct" } });
+    const broker = await db.broker.findUniqueOrThrow({ where: { slug } });
     expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
 
     const email = `germany-pilot-${randomUUID()}@example.org`;
@@ -53,7 +81,7 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
 
     await page.goto(`/brokers/${broker.id}`);
-    await expect(page.getByText(/AZ Direct accepts an ordinary letter/)).toBeVisible();
+    await expect(page.getByText(instruction)).toBeVisible();
     await page.getByRole("link", { name: "Check request options" }).click();
     await expect(
       page.getByRole("radio", { name: "suppression", exact: true })
@@ -108,10 +136,14 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await preview.getByText("Reveal the exact message (contains personal data)").click();
     const message = preview.getByText(objection);
     await expect(message).toBeVisible();
+    await expect(message).toContainText(`Dear ${broker.legalName} privacy team`);
+    await expect(message).toContainText("Alex Sample");
     await expect(message).toContainText(address);
     await expect(message).toContainText("If you reply by post");
     await expect(message).toContainText("Please stop using the data for that purpose.");
-    await expect(message).not.toContainText(/erase|delete/i);
+    await expect(message).not.toContainText(
+      /erase|delete|forwarding|delivery guarantee/i
+    );
     const body = await message.textContent();
     const subject = await preview
       .getByText(/^Subject: Objection to postal direct marketing/)
@@ -124,7 +156,7 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
     await page.getByRole("link", { name: "Submit manually", exact: true }).click();
     await expect(page.getByText(/Print the approved message and post it/)).toBeVisible();
-    await expect(page.getByText(/33311 Gütersloh/)).toBeVisible();
+    await expect(page.getByText(destination)).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download approved text" }).click();
     expect(await readFile(await (await download).path(), "utf8")).toBe(
@@ -185,4 +217,4 @@ test("opts into a German postal route and records a synthetic marketing objectio
       await db.$disconnect();
     }
   }
-});
+}
