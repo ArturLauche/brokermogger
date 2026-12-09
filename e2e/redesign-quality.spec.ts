@@ -176,10 +176,19 @@ test.describe("theme, focus, touch targets and no-JS resilience", () => {
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.height).toBeGreaterThanOrEqual(44);
 
-        const signUp = page.getByRole("link", { name: "Sign up" });
-        const signUpBox = await signUp.boundingBox();
-        expect(signUpBox).not.toBeNull();
-        expect(signUpBox!.height).toBeGreaterThanOrEqual(44);
+        const headerSignIn = page
+          .locator("header")
+          .getByRole("link", { name: "Sign in", exact: true });
+        const headerSignInBox = await headerSignIn.boundingBox();
+        expect(headerSignInBox).not.toBeNull();
+        expect(headerSignInBox!.height).toBeGreaterThanOrEqual(44);
+
+        const heroSignIn = page
+          .getByRole("link", { name: /sign in with email/i })
+          .first();
+        const heroSignInBox = await heroSignIn.boundingBox();
+        expect(heroSignInBox).not.toBeNull();
+        expect(heroSignInBox!.height).toBeGreaterThanOrEqual(44);
 
         const axe = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
