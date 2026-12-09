@@ -134,6 +134,14 @@ test("edits and approves a manual request, records submission, then confirms a r
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();
   await expect(page).toHaveURL(/saved=submission/);
+  // Narrow viewport: the practice status guidance stays readable and the
+  // page does not overflow horizontally.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(page.getByText(/Practice request with a fictional broker/)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(360);
+  await page.setViewportSize(desktop);
   await expect(
     page.getByText("Estimated response target", { exact: true })
   ).toBeVisible();

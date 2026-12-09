@@ -12,7 +12,6 @@ function guidance(overrides: Partial<StatusGuidanceInput>): string {
     isDemoBroker: false,
     deadlineBasis: "DISPATCH_ESTIMATE",
     manualSubmissionCount: 0,
-    hasConfirmedResponse: false,
     sentAt: true,
     followUpCount: 0,
     ...overrides,
@@ -27,36 +26,41 @@ describe("evidence-aware request status guidance", () => {
     expect(text).not.toMatch(/wait for a reply/i);
   });
 
-  it("does not tell simulated-email users to wait for a real broker", () => {
+  it("calls a simulated recorded dispatch simulated without claiming more", () => {
     const text = guidance({ deadlineBasis: "SIMULATED_DISPATCH" });
-    expect(text).toMatch(/simulated/i);
-    expect(text).toMatch(/nothing was sent to a real broker/i);
+    expect(text).toMatch(/recorded dispatch.*was simulated/i);
     expect(text).not.toMatch(/wait for a reply/i);
+    expect(text).not.toMatch(/provider accepted/i);
   });
 
-  it("lets earlier real manual evidence win over a simulated basis", () => {
+  it("stays neutral and request-level for mixed evidence", () => {
+    // A simulated basis plus a recorded manual submission: the submission
+    // count is request-wide (a follow-up may use another channel), so the
+    // text must not attribute it to “this message” or override either side.
     const text = guidance({
       deadlineBasis: "SIMULATED_DISPATCH",
       manualSubmissionCount: 1,
     });
-    expect(text).toMatch(/you recorded submitting/i);
-    expect(text).not.toMatch(/simulated email only/i);
+    expect(text).toMatch(/you recorded a submission for this request/i);
+    expect(text).toMatch(/does not confirm receipt or removal/i);
+    expect(text).not.toMatch(/submitting this message/i);
+    expect(text).not.toMatch(/provider accepted/i);
   });
 
-  it("describes a recorded manual submission without claiming receipt", () => {
-    const text = guidance({ manualSubmissionCount: 1 });
-    expect(text).toMatch(/you recorded submitting this message yourself/i);
-    expect(text).toMatch(/not confirmation that the broker received it/i);
+  it("does not infer provider acceptance from a recorded receipt alone", () => {
+    const text = guidance({ deadlineBasis: "RECORDED_RECEIPT" });
+    expect(text).toBe(
+      "Waiting for a reply. See the timeline for recorded submissions or delivery reports."
+    );
+    expect(text).not.toMatch(/provider accepted/i);
   });
 
-  it("describes provider acceptance without claiming broker receipt", () => {
+  it("uses neutral fallback when provenance is not known", () => {
     const text = guidance({});
-    // No manual/receipt evidence on file: wording stays neutral.
-    expect(text).toMatch(/not proof that a real broker was contacted/i);
-
-    const receiptText = guidance({ deadlineBasis: "RECORDED_RECEIPT" });
-    expect(receiptText).toMatch(/provider accepted/i);
-    expect(receiptText).toMatch(/does not prove the broker received/i);
+    expect(text).toBe(
+      "Waiting for a reply. See the timeline for recorded submissions or delivery reports."
+    );
+    expect(text).not.toMatch(/provider accepted|broker received/i);
   });
 
   it("scopes draft wording to this message after an earlier send", () => {
@@ -78,11 +82,10 @@ describe("evidence-aware request status guidance", () => {
   });
 
   it("keeps completed wording free of removal guarantees", () => {
-    const text = guidance({
-      status: "COMPLETED",
-      manualSubmissionCount: 1,
-    });
-    expect(text).toMatch(/does not guarantee/i);
+    expect(guidance({ status: "COMPLETED", manualSubmissionCount: 1 })).toMatch(
+      /does not guarantee/i
+    );
+    expect(guidance({ status: "COMPLETED" })).toMatch(/completed outcome is recorded/i);
   });
 });
 

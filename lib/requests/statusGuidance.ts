@@ -1,26 +1,25 @@
 import type { DeadlineBasis, RequestStatus } from "@prisma/client";
 
 /**
- * Evidence-aware guidance sentence for a request status.
+ * Guidance sentence for a request status, kept at request level.
  *
- * Some statuses are reached by simulation or practice as well as by real
- * submission (a captured mock email and a practice manual submission both
- * land in WAITING_FOR_BROKER), so the status alone must never be read as
- * proof that a real broker was contacted. The caller passes only facts the
- * request page already has: whether the broker is a fictional practice
- * entry, how the response deadline was based, and whether real submission
- * evidence (a recorded manual submission, a recorded receipt, or a
- * confirmed reply) exists. Real evidence wins over a later simulation:
- * a simulated basis never masks an earlier real submission.
+ * A status alone never proves what happened: the same waiting status is
+ * reached by a real provider dispatch, a simulated capture and a practice
+ * manual submission, and a recorded receipt date or a classified reply
+ * says nothing about provider acceptance. So unless the page has exact
+ * evidence (a fictional demo broker, a simulated recorded dispatch, or a
+ * submission you recorded), the sentence stays neutral and points at the
+ * timeline instead of claiming sending, receipt, or removal. Wording
+ * about submissions is request-wide because the count is request-wide —
+ * a later follow-up may use a different channel than an earlier message.
  */
 export interface StatusGuidanceInput {
   status: RequestStatus;
-  /** Fictional demo broker: every submission is practice only. */
+  /** Fictional demo broker: every submission is practice only, no real contact. */
   isDemoBroker: boolean;
   deadlineBasis: DeadlineBasis | null;
-  /** A manual submission recorded on a non-demo broker counts as real evidence. */
+  /** Manual submissions recorded for this request (any snapshot/channel). */
   manualSubmissionCount: number;
-  hasConfirmedResponse: boolean;
   sentAt: boolean;
   followUpCount: number;
 }
@@ -40,42 +39,39 @@ const SENT_FAMILY: readonly RequestStatus[] = [
 type DraftFamilyStatus =
   "DRAFT" | "PREPARED" | "AWAITING_USER_APPROVAL" | "MANUAL_REVIEW_REQUIRED" | "APPROVED";
 
+const WAITING_NEUTRAL =
+  "Waiting for a reply. See the timeline for recorded submissions or delivery reports.";
+
 export function requestStatusGuidance(input: StatusGuidanceInput): string {
   const { status } = input;
-  const hasRealEvidence =
-    !input.isDemoBroker &&
-    (input.manualSubmissionCount > 0 ||
-      input.deadlineBasis === "RECORDED_RECEIPT" ||
-      input.hasConfirmedResponse);
-  const isSimulatedOnly =
-    !hasRealEvidence &&
-    (input.isDemoBroker || input.deadlineBasis === "SIMULATED_DISPATCH");
+  const recordedManualSubmission = !input.isDemoBroker && input.manualSubmissionCount > 0;
+  const simulatedRecordedDispatch =
+    !recordedManualSubmission && input.deadlineBasis === "SIMULATED_DISPATCH";
   const hasEarlierSend =
     input.sentAt || input.manualSubmissionCount > 0 || input.followUpCount > 0;
 
-  if (isSimulatedOnly && SENT_FAMILY.includes(status)) {
-    return input.isDemoBroker
-      ? "Practice request with a fictional broker: this status only tracks your practice run. Nothing was sent to a real broker, so no real reply is expected."
-      : "Simulated email only: this status tracks a practice run captured locally or in a test mailbox. Nothing was sent to a real broker, so no real reply is expected. Record a reply only to practise the workflow.";
+  if (input.isDemoBroker && SENT_FAMILY.includes(status)) {
+    return "Practice request with a fictional broker: this status only tracks your practice run. Nothing was sent to a real broker, so no real reply is expected.";
+  }
+
+  if (simulatedRecordedDispatch && SENT_FAMILY.includes(status)) {
+    return "The recorded dispatch for this request was simulated (captured locally or in a test mailbox), so no real broker reply is expected from that dispatch. See the timeline for recorded submissions or delivery reports.";
   }
 
   if (SENT_FAMILY.includes(status)) {
-    if (!hasRealEvidence) {
-      return "This status is recorded, but the evidence on file is not shown here. Check the timeline below for what is actually recorded — a waiting status alone is not proof that a real broker was contacted, received anything, or removed any data.";
-    }
     switch (status) {
       case "WAITING_FOR_BROKER":
-        return input.manualSubmissionCount > 0
-          ? "You recorded submitting this message yourself. That is not confirmation that the broker received it or removed any data — wait for a reply, or record one when it arrives."
-          : "The email provider accepted this message. That does not prove the broker received or read it — wait for a reply.";
+        return recordedManualSubmission
+          ? "Waiting for a reply. You recorded a submission for this request — see the timeline for the recorded dates and any delivery reports. A recorded submission alone does not confirm receipt or removal."
+          : WAITING_NEUTRAL;
       case "SENT":
-        return input.manualSubmissionCount > 0
-          ? "A submission of this message is recorded as sent. That is not proof the broker received or read it — check the timeline for the evidence on file."
-          : "The email provider accepted this message. That does not prove the broker received or read it — check the timeline for the evidence on file.";
+        return recordedManualSubmission
+          ? "A submission by you is recorded for this request. See the timeline for the recorded dates and any delivery reports; that alone does not confirm receipt or removal."
+          : "A dispatch is recorded for this request. See the timeline for recorded submissions or delivery reports; a dispatch record alone does not confirm receipt or removal.";
       case "DELIVERED":
-        return "Delivery was reported by the provider. That does not confirm the broker read the message or removed any data — wait for a reply.";
+        return "A delivery was reported for this request. That does not confirm the broker read the message or removed any data. See the timeline for the delivery report.";
       case "FOLLOW_UP_SENT":
-        return "A follow-up message is recorded as sent. Wait for a reply to the original request or the follow-up.";
+        return "A follow-up is recorded as sent for this request. Wait for a reply to the original request or the follow-up, and see the timeline for recorded submissions or delivery reports.";
       case "NO_RESPONSE":
         return "The expected reply date has passed and no reply is recorded yet. You can prepare a follow-up or an escalation summary, or close the request.";
       case "COMPLETED":
@@ -87,7 +83,7 @@ export function requestStatusGuidance(input: StatusGuidanceInput): string {
       case "ESCALATION_RECOMMENDED":
         return "No satisfactory reply is recorded. You can prepare a summary to take to the relevant authority yourself. Nothing has been filed for you.";
       default:
-        return "See the timeline below for what is recorded for this request.";
+        return "See the timeline for recorded submissions or delivery reports.";
     }
   }
 
@@ -109,7 +105,7 @@ export function requestStatusGuidance(input: StatusGuidanceInput): string {
       "Preparing or sending this message failed. Check the timeline for the reason, then fix the details and prepare a fresh draft, or close the request.",
       input,
       hasEarlierSend,
-      isSimulatedOnly
+      simulatedRecordedDispatch
     );
   }
 
@@ -129,7 +125,7 @@ export function requestStatusGuidance(input: StatusGuidanceInput): string {
     draftLead[status as DraftFamilyStatus],
     input,
     hasEarlierSend,
-    isSimulatedOnly
+    simulatedRecordedDispatch
   );
 }
 
@@ -137,14 +133,14 @@ function withEarlierSendClause(
   lead: string,
   input: StatusGuidanceInput,
   hasEarlierSend: boolean,
-  isSimulatedOnly: boolean
+  simulatedRecordedDispatch: boolean
 ): string {
   if (!hasEarlierSend) return lead;
   if (input.isDemoBroker) {
     return `${lead} An earlier practice message was recorded for this request — see the timeline below.`;
   }
-  if (isSimulatedOnly) {
-    return `${lead} An earlier simulated message was recorded for this request — see the timeline below.`;
+  if (simulatedRecordedDispatch) {
+    return `${lead} An earlier simulated dispatch was recorded for this request — see the timeline below.`;
   }
   return `${lead} An earlier message for this request may already have been sent — see the timeline below.`;
 }

@@ -208,9 +208,6 @@ export default async function RequestDetailPage({
           isDemoBroker: request.broker.isDemoData,
           deadlineBasis: request.deadlineBasis,
           manualSubmissionCount: submissions.total,
-          hasConfirmedResponse: request.responses.some(
-            (response) => response.confirmedAt !== null
-          ),
           sentAt: Boolean(request.sentAt),
           followUpCount: request.followUpCount,
         })}
