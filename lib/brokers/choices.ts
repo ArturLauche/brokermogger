@@ -4,6 +4,7 @@ import { isValidEmailAddress } from "@/lib/security/sanitize";
 import { publicUrlSchema } from "@/lib/validation/publicUrl";
 import { confirmedRequestCoverage, requestCoverage } from "./coverage";
 import { contactVerificationComplete, type BrokerReadinessInput } from "./readiness";
+import { requiresPostalMatchingAddress } from "./requirements";
 import {
   evaluateBrokerSendable,
   preferredContact,
@@ -13,6 +14,7 @@ import {
 export type BrokerChoiceMode = "recommended" | "practice";
 export type BrokerChoiceContext = {
   jurisdictionId: string;
+  jurisdictionCode: string;
   requestType: RequestType;
   channels: readonly RequestChannel[];
   emailEnabled: boolean;
@@ -20,9 +22,11 @@ export type BrokerChoiceContext = {
 export type BrokerChoice = {
   route: "manual" | "email" | "practice";
   sourceReviewDue: boolean;
+  postalMatchingAddressRequired?: boolean;
 };
 
 type ChoiceBroker = BrokerReadinessInput & {
+  seedSources: readonly { sourceUrl: string | null }[];
   jurisdictionCoverage: readonly (BrokerReadinessInput["jurisdictionCoverage"][number] & {
     jurisdictionId: string;
   })[];
@@ -88,6 +92,11 @@ export function brokerChoice(
 
   return {
     route: channel === "EMAIL" ? "email" : "manual",
+    postalMatchingAddressRequired: requiresPostalMatchingAddress(broker, {
+      jurisdictionCode: context.jurisdictionCode,
+      requestType: context.requestType,
+      channel,
+    }),
     sourceReviewDue: [broker.lastVerifiedAt, contact.verifiedAt].some(
       (reviewedAt) =>
         reviewAge(reviewedAt, BROKER_REVIEW_INTERVAL_DAYS, now).state === "stale"

@@ -35,18 +35,11 @@ test("opts into a German postal route and records a synthetic marketing objectio
     await page.getByRole("button", { name: "Finish setup" }).click();
     await expect(page).toHaveURL(/\/dashboard/);
 
-    await page.goto("/vault");
-    await page.getByRole("tab", { name: "Addresses" }).click();
-    const address = "1 Fixture Street, 00000 Example Town, Germany";
-    await page.getByLabel("Value (required)").fill(address);
-    await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-    await expect(page.getByText("No addresses stored.")).toHaveCount(0);
-
     await page.goto(`/brokers/${broker.id}`);
     await expect(page.getByRole("link", { name: "Check request options" })).toHaveCount(
       0
     );
-    await db.user.update({
+    const user = await db.user.update({
       where: { emailBi: accountEmailIndex(email) },
       data: { role: "INSTANCE_ADMIN" },
     });
@@ -66,9 +59,44 @@ test("opts into a German postal route and records a synthetic marketing objectio
       page.getByRole("radio", { name: "suppression", exact: true })
     ).toBeChecked();
     await expect(page.getByRole("checkbox", { name: broker.legalName })).toBeChecked();
-    await page.getByRole("checkbox", { name: /^Postal address/ }).check();
+    const workflowUrl = page.url();
+    const postalAddress = page.getByRole("checkbox", { name: /^Postal address/ });
+    const generate = page.getByRole("button", { name: "Generate drafts" });
+    const noDraft = () =>
+      expect(db.removalRequest.count({ where: { userId: user.id } })).resolves.toBe(0);
+    const addressRequired = "Select a current postal address to prepare this request.";
+    const addressError = page.getByRole("alert").filter({ hasText: addressRequired });
+    await expect(postalAddress).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /^Email address/ })).toBeChecked();
+    await generate.click();
+    await expect(addressError).toHaveText(addressRequired);
+    await noDraft();
+
+    await page
+      .getByRole("group", { name: "Identifiers to include" })
+      .getByRole("link", { name: "Vault", exact: true })
+      .click();
+    await page.getByRole("tab", { name: "Addresses" }).click();
+    const address = "1 Fixture Street, 00000 Example Town, Germany";
+    await page.getByLabel("Value (required)").fill(address);
+    await page.getByRole("button", { name: "Add identifier", exact: true }).click();
+    await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+    // Even an address marked primary in legacy data needs an explicit choice here.
+    await db.profileIdentifier.updateMany({
+      where: { type: "POSTAL_ADDRESS", profile: { ownerUserId: user.id } },
+      data: { isPrimary: true },
+    });
+
+    await page.goto(workflowUrl);
+    await expect(postalAddress).toBeVisible();
+    await expect(postalAddress).not.toBeChecked();
+    await generate.click();
+    await expect(addressError).toHaveText(addressRequired);
+    await noDraft();
+
+    await postalAddress.check();
     await page.getByRole("checkbox", { name: /^Email address/ }).uncheck();
-    await page.getByRole("button", { name: "Generate drafts" }).click();
+    await generate.click();
     await expect(page).toHaveURL(/\/requests\?created=1/);
     await page.getByRole("link", { name: broker.legalName, exact: true }).click();
     await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
@@ -81,6 +109,7 @@ test("opts into a German postal route and records a synthetic marketing objectio
     const message = preview.getByText(objection);
     await expect(message).toBeVisible();
     await expect(message).toContainText(address);
+    await expect(message).toContainText("If you reply by post");
     await expect(message).toContainText("Please stop using the data for that purpose.");
     await expect(message).not.toContainText(/erase|delete/i);
     const body = await message.textContent();

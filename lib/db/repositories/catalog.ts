@@ -31,6 +31,7 @@ import {
   type BrokerChoiceMode,
 } from "@/lib/brokers/choices";
 import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
+import { GERMANY_POSTAL_SUPPRESSION_SOURCES } from "@/lib/brokers/requirements";
 import { applicableInitialTypes } from "@/lib/requests/initial";
 import { env } from "@/lib/config/env";
 import { getSetting } from "@/lib/config/runtimeSettings";
@@ -194,6 +195,7 @@ function brokerChoiceContext(
   );
   return {
     jurisdictionId: resolved.jurisdiction.id,
+    jurisdictionCode: resolved.jurisdiction.code,
     requestType,
     channels,
     emailEnabled,
@@ -225,6 +227,16 @@ const directoryListSchema = pageInputSchema.extend({
   category: z.union([z.literal("all"), brokerCategorySchema]).default("all"),
   search: z.string().trim().max(100).default(""),
 });
+const POSTAL_MATCHING_PROVENANCE = {
+  where: {
+    sourceType: "OFFICIAL_PRIVACY_PAGE",
+    isDemo: false,
+    sourceUrl: { in: Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES) },
+  },
+  take: 1,
+  select: { sourceUrl: true },
+} satisfies Prisma.Broker$seedSourcesArgs;
+
 const DIRECTORY_SELECT = {
   ...BROKER_READINESS_SELECT,
   id: true,
@@ -235,6 +247,7 @@ const DIRECTORY_SELECT = {
   isDemoData: true,
   productionSendingEnabled: true,
   verificationStatus: true,
+  seedSources: POSTAL_MATCHING_PROVENANCE,
 } satisfies Prisma.BrokerSelect;
 
 /** Check a linked entry against the same route policy as each request-type list. */
@@ -468,6 +481,7 @@ export async function getBrokersWithContacts(brokerIds: readonly string[]) {
     include: {
       contactMethods: { where: { deletedAt: null } },
       jurisdictionCoverage: true,
+      seedSources: POSTAL_MATCHING_PROVENANCE,
     },
   });
 }

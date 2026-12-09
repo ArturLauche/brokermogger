@@ -132,7 +132,7 @@ If you keep a suppression record, please retain only the details needed to respe
 
 ${VERIFICATION_BLOCK}
 
-Please confirm what action you took. You can reply by post to the address included above or in writing to {{reply.address}}.
+Please confirm what action you took. If you reply by post, please use the postal address if one is provided above. If you reply by email, please use {{reply.address}}.
 
 ${footer()}`
     ),

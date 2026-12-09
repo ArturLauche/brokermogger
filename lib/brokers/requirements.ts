@@ -1,3 +1,44 @@
+import type {
+  BrokerVerificationStatus,
+  RequestChannel,
+  RequestType,
+} from "@prisma/client";
+import { requiresReviewedCoverage } from "./coverage";
+
+export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
+  acxiom:
+    "https://www.acxiom.de/datenschutz/datenschutzinformationen-fuer-verbraucher-und-firmendatenbank/",
+  azDirect: "https://www.az-direct.com/site/faq",
+};
+
+/** The source provenance survives directory activation and template changes. */
+export function requiresPostalMatchingAddress(
+  broker: {
+    isDemoData: boolean;
+    verificationStatus: BrokerVerificationStatus;
+    seedSources: readonly { sourceUrl: string | null }[];
+  },
+  {
+    jurisdictionCode,
+    requestType,
+    channel,
+  }: {
+    jurisdictionCode: string;
+    requestType: RequestType;
+    channel: RequestChannel;
+  }
+) {
+  return (
+    jurisdictionCode === "DE" &&
+    requestType === "SUPPRESSION" &&
+    channel === "POSTAL" &&
+    broker.seedSources.some(({ sourceUrl }) =>
+      Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES).some((url) => url === sourceUrl)
+    ) &&
+    requiresReviewedCoverage(broker)
+  );
+}
+
 /** Public catalogue instructions; unknown legacy properties are not rendered as HTML. */
 export function brokerRequirements(raw: unknown) {
   const value =

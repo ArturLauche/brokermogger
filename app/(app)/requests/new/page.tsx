@@ -265,6 +265,7 @@ export default async function NewRequestPage({
         types={types}
         identifiers={profile.identifiers.map((row) => ({
           id: row.id,
+          type: row.type,
           label: `${IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
         }))}
         brokers={brokers.map((broker) => ({

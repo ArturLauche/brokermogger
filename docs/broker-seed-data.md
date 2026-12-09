@@ -78,6 +78,9 @@ adds two inactive postal routes reviewed on **2026-12-09**. Each covers only
 the broker’s German consumer postal direct marketing. Select **Suppression**
 and check the postal address and instructions in the broker directory. Add a
 postal address in **Vault → Addresses** and select it as a matching detail.
+The reviewed postal routes require your explicit selection of a current
+postal address from the request profile. The app keeps saved addresses
+unchecked for these routes until you choose one.
 The pilot letter states the objection to postal direct marketing. Review the
 matching details and text, approve the exact message, then print and post it
 yourself. Keep a copy and

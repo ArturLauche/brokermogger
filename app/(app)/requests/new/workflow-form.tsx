@@ -3,7 +3,7 @@
 import { useActionState, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { RequestType } from "@prisma/client";
+import type { IdentifierType, RequestType } from "@prisma/client";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,7 +30,7 @@ export function WorkflowForm({
 }: {
   initial: WorkflowFields;
   types: RequestType[];
-  identifiers: { id: string; label: string }[];
+  identifiers: { id: string; type: IdentifierType; label: string }[];
   brokers: (BrokerChoice & { id: string; label: string })[];
   mode: BrokerChoiceMode;
   directory: {
@@ -49,9 +49,10 @@ export function WorkflowForm({
     initialActionState(initial)
   );
   const [requestType, setOptimisticType] = useOptimistic(initial.requestType);
-  const [selectedIdentifiers, setIdentifiers] = useState(
+  const [initialIdentifierIds] = useState(
     initial.identifierIds.split(",").filter(Boolean)
   );
+  const [identifierChoices, setIdentifierChoices] = useState<Record<string, boolean>>({});
   const [selection, setSelection] = useState<{ revision: string; ids: string[] }>();
   const [searchEdit, setSearchEdit] = useState<{ revision: string; value: string }>();
   const search =
@@ -62,6 +63,10 @@ export function WorkflowForm({
       : initial.brokerIds.split(",").filter(Boolean);
   const selectedBrokers = localIds.filter((id) =>
     brokers.some((broker) => broker.id === id)
+  );
+  const postalAddressRequired = brokers.some(
+    (broker) =>
+      broker.postalMatchingAddressRequired && selectedBrokers.includes(broker.id)
   );
   const selectionNotice =
     directory.selectionNotice ??
@@ -149,6 +154,17 @@ export function WorkflowForm({
         <p id="identifierIds-hint" className="text-sm text-muted-foreground">
           Select the details the broker needs to match the person. Only selected
           identifiers are included in the draft.
+          {postalAddressRequired && (
+            <>
+              {" "}
+              Select a current postal address for this route. You can add one under
+              Addresses in the{" "}
+              <Link className="underline" href="/vault">
+                Vault
+              </Link>
+              .
+            </>
+          )}
         </p>
         {identifiers.map((identifier) => (
           <label key={identifier.id} className="flex min-h-11 items-center gap-3 text-sm">
@@ -156,8 +172,22 @@ export function WorkflowForm({
               type="checkbox"
               name="identifierId"
               value={identifier.id}
-              checked={selectedIdentifiers.includes(identifier.id)}
-              onChange={() => setIdentifiers(toggle(selectedIdentifiers, identifier.id))}
+              checked={
+                identifierChoices[identifier.id] ??
+                (initialIdentifierIds.includes(identifier.id) &&
+                  !(
+                    postalAddressRequired &&
+                    (identifier.type === "POSTAL_ADDRESS" ||
+                      identifier.type === "PREVIOUS_ADDRESS")
+                  ))
+              }
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setIdentifierChoices((choices) => ({
+                  ...choices,
+                  [identifier.id]: checked,
+                }));
+              }}
               disabled={pending}
               className="size-4 shrink-0"
             />

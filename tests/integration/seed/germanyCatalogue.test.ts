@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyAuditChain } from "@/lib/audit/service";
+import { resetEnvCacheForTests } from "@/lib/config/env";
 import {
   findPublishedTemplate,
   getInitialBrokerContext,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/db/repositories/catalog";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
+import { addIdentifier } from "@/lib/db/repositories/profiles";
 import { approveRequest, generateRequests } from "@/lib/requests/lifecycle";
 import { importGermanyCatalogue } from "@/prisma/catalogue/germany";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
@@ -25,9 +27,15 @@ import { TEST_DATABASE_URL } from "../../setup/integration-env";
 const slugs = GERMANY_BROKER_PILOT.map(({ slug }) => slug);
 const templateKey = "de.postal-suppression";
 const objection = /I object under Article 21\(2\) GDPR .* for postal direct marketing\./;
+const fixtureAddress = "1 Fixture Street, 00000 Example Town, Germany";
 const where = { slug: { in: slugs } };
 const catalogue = (apply?: { preview: string }) =>
   importGermanyCatalogue(testPrisma, TEST_DATABASE_URL, apply);
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetEnvCacheForTests();
+});
 
 function command(...args: string[]) {
   const stdout = execFileSync(
@@ -147,6 +155,10 @@ describe("Germany broker catalogue import", () => {
       catalogue: ["DE", "FR"],
       brokerCount: 0,
     });
+    const address = await addIdentifier(actor, input.profileId, {
+      type: "POSTAL_ADDRESS",
+      value: fixtureAddress,
+    });
     const [germany, france] = await Promise.all([
       testPrisma.jurisdiction.findUniqueOrThrow({ where: { code: "DE" } }),
       testPrisma.jurisdiction.findUniqueOrThrow({ where: { code: "FR" } }),
@@ -165,6 +177,7 @@ describe("Germany broker catalogue import", () => {
         requestIds: [id],
       } = await generateRequests(actor, {
         ...input,
+        identifierIds: [address.id],
         requestType: "SUPPRESSION",
         brokerIds: [brokerId],
       });
@@ -218,14 +231,14 @@ describe("Germany broker catalogue import", () => {
   });
 
   it.each(["POSTAL", "EMAIL"] as const)(
-    "preserves a published operator suppression template via %s",
+    "requires a selected address while preserving a published operator %s template",
     async (channel) => {
-      const { user } = await workflowFixture({ brokerCount: 0 });
+      const { user, actor, input } = await workflowFixture({ brokerCount: 0 });
       const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
         where: { code: "DE" },
       });
       const subject = "Synthetic operator suppression subject";
-      const body = "Synthetic operator suppression body";
+      const body = "Synthetic operator suppression body\n\n{{identifiers.list}}";
       const operator = await testPrisma.requestTemplate.create({
         data: {
           key: "operator.suppression",
@@ -240,6 +253,7 @@ describe("Germany broker catalogue import", () => {
               status: "PUBLISHED",
               subjectTemplate: subject,
               bodyTemplate: body,
+              requiredVariables: ["identifiers.list"],
               checksum: templateChecksum(subject, body),
               createdById: user.id,
             },
@@ -272,8 +286,102 @@ describe("Germany broker catalogue import", () => {
         channel: "POSTAL",
       });
       expect(selected?.version.id).toBe(operator.versions[0]!.id);
+
+      const broker = await testPrisma.broker.update({
+        where: { slug: channel === "POSTAL" ? "az-direct" : "acxiom-deutschland" },
+        data: { isActive: true },
+      });
+      const request = {
+        ...input,
+        brokerIds: [broker.id],
+        requestType: "SUPPRESSION",
+      };
+      vi.stubEnv("RESEND_RECEIVING_DOMAIN", "replies.example.org");
+      vi.stubEnv("RESEND_API_KEY", "test-receiving-key");
+      vi.stubEnv("RESEND_WEBHOOK_SECRET", "test-webhook-key");
+      resetEnvCacheForTests();
+
+      const writes = () =>
+        Promise.all([
+          testPrisma.removalRequest.count(),
+          testPrisma.requestSnapshot.count(),
+          testPrisma.inboundMailbox.count(),
+          testPrisma.rateLimitBucket.count(),
+          testPrisma.auditLog.count(),
+        ]);
+      const expectBlocked = async (identifierIds: string[]) => {
+        const before = await writes();
+        await expect(
+          generateRequests(actor, { ...request, identifierIds })
+        ).rejects.toMatchObject({
+          code: "VALIDATION_FAILED",
+          details: { fieldErrors: { identifierIds: expect.stringContaining("Vault") } },
+        });
+        expect(await writes()).toEqual(before);
+      };
+      await expectBlocked(input.identifierIds);
+      const address = await addIdentifier(actor, input.profileId, {
+        type: "POSTAL_ADDRESS",
+        value: fixtureAddress,
+      });
+      const previousAddress = await addIdentifier(actor, input.profileId, {
+        type: "PREVIOUS_ADDRESS",
+        value: "2 Fixture Street, 00000 Example Town, Germany",
+      });
+      await expectBlocked([...input.identifierIds, previousAddress.id]);
+
+      const {
+        requestIds: [id],
+      } = await generateRequests(actor, { ...request, identifierIds: [address.id] });
+      const draft = await getOwnedRequest(actor, id!);
+      expect(draft.templateVersionId).toBe(operator.versions[0]!.id);
+      expect(draft.includedIdentifierIds).toEqual([address.id]);
+      expect(draft.snapshots[0]?.body).toContain(
+        `Synthetic operator suppression body\n\n- Postal address: ${fixtureAddress}`
+      );
+      expect(await testPrisma.inboundMailbox.count()).toBe(1);
+      expect(await testPrisma.outboundEmail.count()).toBe(0);
     }
   );
+
+  it("allows a different reviewed Germany postal suppression route without pilot provenance", async () => {
+    const { actor, input } = await workflowFixture({ brokerCount: 0 });
+    const jurisdiction = await testPrisma.jurisdiction.findUniqueOrThrow({
+      where: { code: "DE" },
+    });
+    const broker = await testPrisma.broker.create({
+      data: {
+        slug: "synthetic-other-postal",
+        legalName: "Synthetic other postal broker",
+        category: "MARKETING_LIST_PROVIDER",
+        isDemoData: false,
+        verificationStatus: "REQUEST_METHOD_VERIFIED",
+        contactMethods: {
+          create: {
+            type: "POSTAL",
+            value: "1 Synthetic Street",
+            isVerified: true,
+          },
+        },
+        jurisdictionCoverage: {
+          create: {
+            jurisdictionId: jurisdiction.id,
+            coverageType: "STATUTORY",
+            supportedRequestTypes: ["SUPPRESSION"],
+          },
+        },
+      },
+    });
+    const { requestIds } = await generateRequests(actor, {
+      ...input,
+      brokerIds: [broker.id],
+      requestType: "SUPPRESSION",
+    });
+    expect(await getOwnedRequest(actor, requestIds[0]!)).toMatchObject({
+      channel: "POSTAL",
+      includedIdentifierIds: input.identifierIds,
+    });
+  });
 
   it("requires the existing active Germany jurisdiction", async () => {
     expect(await catalogue()).toMatchObject({ status: "conflict" });

@@ -1,3 +1,4 @@
+import { GERMANY_POSTAL_SUPPRESSION_SOURCES } from "@/lib/brokers/requirements";
 import type { ReviewedPostalBrokerSeed } from "./real-brokers";
 
 type Route = Pick<
@@ -20,8 +21,7 @@ const routes: Route[] = [
     slug: "acxiom-deutschland",
     legalName: "Acxiom Deutschland GmbH",
     websiteUrl: "https://www.acxiom.de/",
-    sourceUrl:
-      "https://www.acxiom.de/datenschutz/datenschutzinformationen-fuer-verbraucher-und-firmendatenbank/",
+    sourceUrl: GERMANY_POSTAL_SUPPRESSION_SOURCES.acxiom,
     sourceTitle:
       "Acxiom Deutschland, consumer and business address database, sections 3 and 7",
     postalAddress:
@@ -41,7 +41,7 @@ const routes: Route[] = [
     slug: "az-direct",
     legalName: "AZ Direct GmbH",
     websiteUrl: "https://www.az-direct.com/",
-    sourceUrl: "https://www.az-direct.com/site/faq",
+    sourceUrl: GERMANY_POSTAL_SUPPRESSION_SOURCES.azDirect,
     sourceTitle: "AZ Direct, FAQ on postal advertising and data subject requests",
     postalAddress: "AZ Direct GmbH\nCarl-Bertelsmann-Str. 161s\n33311 Gütersloh\nGermany",
     additionalSources: [
@@ -70,7 +70,7 @@ export const GERMANY_BROKER_PILOT: readonly ReviewedPostalBrokerSeed[] = routes.
     coverageCodes: ["DE"],
     supportedRequestTypes: ["SUPPRESSION"],
     accountRequired: false,
-    instructions: `${instructions}\n\nSelect Suppression. Choose your postal address and include only the matching details the broker needs. Review the objection to postal direct marketing before approving it. Print and post the approved letter yourself and keep a copy. The route may leave a limited suppression record.`,
+    instructions: `${instructions}\n\nSelect Suppression and select a current postal address for matching. Add it in Vault → Addresses if you have not saved it. Review the objection to postal direct marketing before approving it. Print and post the approved letter yourself and keep a copy. The route may leave a limited suppression record.`,
     verifiedManualRoute: {
       reviewedAt,
       reviewedBy: "Brokermogger source review",
