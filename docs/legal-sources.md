@@ -185,6 +185,36 @@ These packs cover the common GDPR baseline, not every national derogation or
 sector law. Suppression limits a use such as marketing and does not establish
 erasure. No country holiday calendar is invented, and legal review stays required.
 
+#### Germany pilot review
+
+Reviewed on **2026-12-09**. A confirmed German residence selects the existing
+country-level `DE` pack. The pilot uses its shared GDPR Article 21(2) and (3)
+rule for an objection to direct marketing. Article 12(3) sets a response period
+of one calendar month from receipt and permits up to two further months where
+necessary because of complexity or request volume. The controller must give
+reasons for an extension within the first month. The app estimates a target
+from the recorded postal submission when receipt is unknown. A recorded receipt
+improves the anchor. German state holidays are outside the verified calendar,
+so any applicable non-working-day adjustment still requires review. This is
+response timing. Erasure has separate grounds and exceptions. [GDPR, Articles
+12, 17 and 21](https://eur-lex.europa.eu/eli/reg/2016/679/oj), [Regulation (EEC,
+Euratom) No 1182/71, Article 3](https://eur-lex.europa.eu/eli/reg/1971/1182/oj)
+
+Article 77 permits a complaint in the place of habitual residence, work or
+alleged infringement. In Germany, state authorities generally supervise
+private organisations under BDSG section 40. The Germany pack links to the
+official competence directory. The federal BfDI also has sector-specific
+competence, for example for postal-service processing. A complaint about
+Deutsche Post Direkt’s address leasing concerns a different processing purpose
+from delivery or forwarding. Confirm the competent authority for the actual
+processing before filing. Sector and cross-border competence, national
+derogations and case-specific verification remain under legal review. [GDPR,
+Article 77](https://eur-lex.europa.eu/eli/reg/2016/679/oj), [BDSG section
+40](https://www.gesetze-im-internet.de/bdsg_2018/__40.html), [EDPB complaint
+directory](https://www.edpb.europa.eu/contact/file-a-complaint_en), [BfDI directory
+of state authorities](https://www.bfdi.bund.de/EN/Service/Anschriften/Laender/Laender-node.html),
+[BfDI postal-service guidance](https://www.bfdi.bund.de/SharedDocs/Downloads/EN/Flyer/Datenschutz_Postdienstleister.pdf?__blob=publicationFile&v=9)
+
 ### United Kingdom (`GB`)
 
 | Rule                                   | Rights claimed                                                              | Deadline                                     | Confidence |

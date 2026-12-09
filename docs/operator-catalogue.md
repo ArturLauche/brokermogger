@@ -102,7 +102,7 @@ switching endpoints or changing the backend identity. A proxy or separate
 network can present the same endpoint and server and catalogue metadata for
 different installations. Use distinct direct endpoints for those installations.
 
-`liveramp-ca-opt-out-v1` is the only transition. It matches the inactive draft
+`liveramp-ca-opt-out-v1` matches the inactive draft
 shipped in `ecdedaa6436bf3b55640356b718eaa6f363953c8` through the parent of
 [`451a843`](https://github.com/ArturLauche/brokermogger/commit/451a84386b0f8e1d0c0f5064a0a0e7451816613a).
 The [reviewed route](broker-seed-data.md#liveramp-california-opt-out) prepares
@@ -125,6 +125,43 @@ run another dry run to see which state reached the server before retrying. For
 an unwanted successful update, review a corrective catalogue edit with the
 operator or follow the verified backup and restore procedure. The command
 has no reverse transition.
+
+### Import the Germany postal pilot
+
+The [source-backed pilot](broker-seed-data.md#germany-postal-suppression-pilot)
+uses the existing Germany jurisdiction and shared GDPR rule. Use a configured
+instance with those reference entries available.
+
+```bash
+npm run db:upgrade-catalogue -- --pack germany
+npm run db:upgrade-catalogue -- --apply germany --preview <preview-from-dry-run>
+```
+
+The dry run lists the inactive entries it would create and the slugs it would
+preserve. It also shows the proposed postal suppression letter for Germany or
+the template it would preserve. A published operator template that can serve
+this letter takes precedence at import. The command also preserves an existing
+pilot template key, including a retired template. If your operator template
+serves this route, review it for an explicit objection to postal direct
+marketing before offering the route.
+
+Apply uses a preview for the same database and schema. An existing broker
+slug is preserved in full, including a custom, edited or archived entry. The
+command creates the missing entries, applicable template and audit records
+in one transaction. Run the same preview and apply on an installation that
+already imported the brokers to add the letter. It serves newly generated
+drafts. Older drafts can be regenerated for review. Existing approved
+snapshots retain the original text. Once there is nothing to create, the
+command returns `no-changes`. If catalogue state invalidates a preview, run a
+new dry run and review it before applying.
+
+Review the broker's sources, postal address and Germany Suppression coverage
+in **Admin → Brokers**. Set **Active in the directory** to **Yes** and save the
+broker details to offer the route for preparation. Leave **Allow sending to
+this broker** at **No**. Each route uses a postal address and requires personal
+submission by the user after approval. To withdraw a route, set **Active in the
+directory** back to **No** and save. Historical requests and approvals remain
+available. An approved letter can already have been downloaded or posted.
 
 ## Request templates
 

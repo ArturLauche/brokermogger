@@ -17,8 +17,16 @@ import {
 import { templateChecksum } from "@/prisma/seeds/checksum";
 import { isKnownClause, TEMPLATE_CLAUSE_KEYS } from "@/prisma/seeds/data/clauses";
 import { JURISDICTIONS } from "@/prisma/seeds/data/jurisdictions";
-import { REQUEST_TEMPLATES } from "@/prisma/seeds/data/templates";
+import {
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+  REQUEST_TEMPLATES as DEFAULT_REQUEST_TEMPLATES,
+} from "@/prisma/seeds/data/templates";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
+
+const REQUEST_TEMPLATES = [
+  ...DEFAULT_REQUEST_TEMPLATES,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+];
 
 const ALL_REQUEST_TYPES = [
   "DELETION",
@@ -191,7 +199,7 @@ describe("request template seed data", () => {
           : "PUBLISHED"
       );
       expect(template.version.locale).toBe("en");
-      expect(["EMAIL", "DROP"]).toContain(template.channel);
+      expect(["EMAIL", "DROP", "POSTAL"]).toContain(template.channel);
       expect(template.isActive).toBe(true);
     }
   });

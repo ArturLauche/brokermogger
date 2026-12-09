@@ -21,6 +21,7 @@ import {
   type UsInitialRequestType,
 } from "@/lib/jurisdiction/us";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
+import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY } from "@/lib/brokers/requirements";
 
 export interface RequestTemplateVersionSeed {
   version: number;
@@ -108,6 +109,38 @@ Date of this request: {{today}}
 
 {{profile.fullName}}`;
 }
+
+/** Installed with the opt-in Germany broker pilot. */
+export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE = {
+  key: GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+  name: "Postal direct-marketing objection (Germany, GDPR)",
+  description: "An objection to use of personal data for postal direct marketing.",
+  requestType: "SUPPRESSION",
+  channel: "POSTAL",
+  jurisdictionCode: "DE",
+  isActive: true,
+  clauses: [...CLAUSES_BASE, "direct-marketing-objection"],
+  version: {
+    ...version(
+      "Objection to postal direct marketing - reference {{request.reference}}",
+      `Dear {{broker.name}} privacy team,
+
+I object under Article 21(2) GDPR to the use of the named person's personal data for postal direct marketing. Please stop using the data for that purpose. This {{request.type}} request is limited to that objection under {{request.legalBasis}}.
+
+${IDENTIFIER_BLOCK}
+
+If you keep a suppression record, please retain only the details needed to respect this objection.
+
+${VERIFICATION_BLOCK}
+
+Please confirm what action you took. If you reply by post, please use the postal address if one is provided above. If you reply by email, please use {{reply.address}}.
+
+${footer()}`
+    ),
+    changeNotes:
+      "Initial Germany pilot letter for an objection to postal direct marketing.",
+  },
+} satisfies RequestTemplateSeed;
 
 export const REQUEST_TEMPLATES: RequestTemplateSeed[] = [
   ...(["DELETION", "FOLLOW_UP", "FINAL_REMINDER"] as const).map((requestType) => ({

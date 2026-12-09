@@ -31,6 +31,10 @@ import {
   type BrokerChoiceMode,
 } from "@/lib/brokers/choices";
 import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
+import {
+  GERMANY_POSTAL_SUPPRESSION_SOURCES,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+} from "@/lib/brokers/requirements";
 import { applicableInitialTypes } from "@/lib/requests/initial";
 import { env } from "@/lib/config/env";
 import { getSetting } from "@/lib/config/runtimeSettings";
@@ -111,40 +115,87 @@ export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
   }));
 }
 
+// An operator-created key collision still follows normal scope precedence.
+const SHIPPED_PILOT_TEMPLATE = {
+  key: GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+  requestType: "SUPPRESSION",
+  channel: "POSTAL",
+  createdById: null,
+} as const;
+const PILOT_TEMPLATE_SCOPE = {
+  ...SHIPPED_PILOT_TEMPLATE,
+  jurisdiction: { code: "DE" },
+} satisfies Prisma.RequestTemplateWhereInput;
+
 export async function findPublishedTemplate(input: {
   requestType: RequestType;
   jurisdictionId: string | null;
   channel?: RequestChannel;
+  germanyPostalSuppressionPilot?: boolean;
 }) {
   const channel = input.channel ?? "EMAIL";
   const jurisdictions = input.jurisdictionId ? [input.jurisdictionId, null] : [null];
+  const allowPilotTemplate =
+    input.germanyPostalSuppressionPilot &&
+    input.jurisdictionId &&
+    input.requestType === "SUPPRESSION" &&
+    channel === "POSTAL";
+  let genericSuppression = null;
   // Jurisdiction language takes precedence. EMAIL is the shared plain-letter
   // fallback for manual channels; a portal template never serves an email.
   const channels = templateChannels(channel);
   for (const jurisdictionId of jurisdictions) {
     for (const deliveryChannel of channels) {
-      const template = await prisma.requestTemplate.findFirst({
-        where: {
-          requestType: input.requestType,
-          jurisdictionId,
-          channel: deliveryChannel,
-          isActive: true,
-          deletedAt: null,
-          versions: { some: { status: "PUBLISHED" } },
-        },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        include: {
-          versions: {
-            where: { status: "PUBLISHED" },
-            orderBy: { version: "desc" },
-            take: 1,
-          },
-        },
+      const selected = await readPublishedTemplate({
+        requestType: input.requestType,
+        jurisdictionId,
+        channel: deliveryChannel,
+        ...(input.requestType === "SUPPRESSION" && deliveryChannel === "POSTAL"
+          ? { NOT: PILOT_TEMPLATE_SCOPE }
+          : {}),
       });
-      if (template?.versions[0]) return { template, version: template.versions[0] };
+      if (!selected) continue;
+      // The pilot letter takes precedence only over the shipped generic fallback.
+      if (
+        !allowPilotTemplate ||
+        jurisdictionId !== null ||
+        deliveryChannel !== "EMAIL" ||
+        selected.template.key !== "generic.suppression" ||
+        selected.template.createdById ||
+        selected.template.updatedById ||
+        selected.version.createdById
+      )
+        return selected;
+      genericSuppression = selected;
     }
   }
-  return null;
+  if (!allowPilotTemplate) return null;
+  return (
+    (await readPublishedTemplate({
+      ...PILOT_TEMPLATE_SCOPE,
+      jurisdictionId: input.jurisdictionId,
+    })) ?? genericSuppression
+  );
+}
+
+async function readPublishedTemplate(scope: Prisma.RequestTemplateWhereInput) {
+  const template = await prisma.requestTemplate.findFirst({
+    where: {
+      ...scope,
+      isActive: true,
+      deletedAt: null,
+      versions: { some: { status: "PUBLISHED" } },
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    include: {
+      versions: {
+        where: { status: "PUBLISHED" },
+        orderBy: { version: "desc" },
+        take: 1,
+      },
+    },
+  });
+  return template?.versions[0] ? { template, version: template.versions[0] } : null;
 }
 
 function templateChannels(channel: RequestChannel): RequestChannel[] {
@@ -159,27 +210,43 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
   ]);
   const resolved = resolveJurisdiction(location, jurisdictions, rules);
   const jurisdictionId = resolved.jurisdiction.id;
-  const templates = await prisma.requestTemplate.findMany({
+  const published = await prisma.requestTemplate.findMany({
     where: {
       isActive: true,
       deletedAt: null,
       OR: [{ jurisdictionId }, { jurisdictionId: null }],
       versions: { some: { status: "PUBLISHED" } },
     },
-    select: { requestType: true, channel: true },
-    distinct: ["requestType", "channel"],
+    select: {
+      key: true,
+      requestType: true,
+      channel: true,
+      jurisdictionId: true,
+      createdById: true,
+    },
   });
-  const types = applicableInitialTypes(
-    resolved.availableRequestTypes,
-    templates.map((row) => row.requestType)
-  );
-  return { resolved, types, templates };
+  const pilotPostalTemplate =
+    resolved.jurisdiction.code === "DE" &&
+    published.find(
+      (row) =>
+        row.key === SHIPPED_PILOT_TEMPLATE.key &&
+        row.jurisdictionId === jurisdictionId &&
+        row.requestType === SHIPPED_PILOT_TEMPLATE.requestType &&
+        row.channel === SHIPPED_PILOT_TEMPLATE.channel &&
+        row.createdById === SHIPPED_PILOT_TEMPLATE.createdById
+    );
+  const templates = published.filter((row) => row !== pilotPostalTemplate);
+  const pilotPostalTemplateAvailable = Boolean(pilotPostalTemplate);
+  const templatedTypes = templates.map((row) => row.requestType);
+  if (pilotPostalTemplateAvailable) templatedTypes.push("SUPPRESSION");
+  const types = applicableInitialTypes(resolved.availableRequestTypes, templatedTypes);
+  return { resolved, types, templates, pilotPostalTemplateAvailable };
 }
 
 type InitialBrokerContext = Awaited<ReturnType<typeof getInitialBrokerContext>>;
 
 function brokerChoiceContext(
-  { resolved, templates }: InitialBrokerContext,
+  { resolved, templates, pilotPostalTemplateAvailable }: InitialBrokerContext,
   requestType: RequestType,
   emailEnabled: boolean
 ): BrokerChoiceContext {
@@ -194,8 +261,13 @@ function brokerChoiceContext(
   );
   return {
     jurisdictionId: resolved.jurisdiction.id,
+    jurisdictionCode: resolved.jurisdiction.code,
     requestType,
     channels,
+    pilotPostalTemplateAvailable:
+      pilotPostalTemplateAvailable &&
+      requestType === "SUPPRESSION" &&
+      Boolean(primaryRuleForType(resolved, requestType, "POSTAL")),
     emailEnabled,
   };
 }
@@ -225,6 +297,16 @@ const directoryListSchema = pageInputSchema.extend({
   category: z.union([z.literal("all"), brokerCategorySchema]).default("all"),
   search: z.string().trim().max(100).default(""),
 });
+const POSTAL_MATCHING_PROVENANCE = {
+  where: {
+    sourceType: "OFFICIAL_PRIVACY_PAGE",
+    isDemo: false,
+    sourceUrl: { in: Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES) },
+  },
+  take: 1,
+  select: { sourceUrl: true },
+} satisfies Prisma.Broker$seedSourcesArgs;
+
 const DIRECTORY_SELECT = {
   ...BROKER_READINESS_SELECT,
   id: true,
@@ -235,6 +317,7 @@ const DIRECTORY_SELECT = {
   isDemoData: true,
   productionSendingEnabled: true,
   verificationStatus: true,
+  seedSources: POSTAL_MATCHING_PROVENANCE,
 } satisfies Prisma.BrokerSelect;
 
 /** Check a linked entry against the same route policy as each request-type list. */
@@ -313,7 +396,8 @@ export async function listBrokersForChoice(
     selectedIds
   );
   let cursor = createdBeforeCursor(input.cursor);
-  if (!context?.channels.length) return { items: [], selected: [], nextCursor: null };
+  if (!context || (!context.channels.length && !context.pilotPostalTemplateAvailable))
+    return { items: [], selected: [], nextCursor: null };
 
   const now = new Date();
   const candidates: Prisma.BrokerWhereInput = {
@@ -468,6 +552,7 @@ export async function getBrokersWithContacts(brokerIds: readonly string[]) {
     include: {
       contactMethods: { where: { deletedAt: null } },
       jurisdictionCoverage: true,
+      seedSources: POSTAL_MATCHING_PROVENANCE,
     },
   });
 }

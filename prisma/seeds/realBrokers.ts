@@ -3,6 +3,7 @@ import {
   REAL_BROKER_DRAFTS,
   BROKER_SOURCE_REVIEWED_AT,
   type RealBrokerDraftSeed,
+  type ReviewedPostalBrokerSeed,
 } from "./data/real-brokers";
 import { loadJurisdictionIds, requireJurisdictionId } from "./jurisdictions";
 import { emptyResult, type SeedStepResult } from "./types";
@@ -20,17 +21,8 @@ export async function seedRealBrokerDrafts(
         await tx.broker.findUnique({ where: { slug: entry.slug }, select: { id: true } })
       )
         return false;
-      const { jurisdictionCoverage, ...data } = sourcedBrokerSeedData(entry);
       await tx.broker.create({
-        data: {
-          ...data,
-          jurisdictionCoverage: {
-            create: jurisdictionCoverage.create.map(({ code, ...coverage }) => ({
-              ...coverage,
-              jurisdictionId: requireJurisdictionId(jurisdictions, code),
-            })),
-          },
-        },
+        data: resolveSourcedBrokerCoverage(sourcedBrokerSeedData(entry), jurisdictions),
       });
       return true;
     });
@@ -42,6 +34,21 @@ export async function seedRealBrokerDrafts(
   return result;
 }
 
+export function resolveSourcedBrokerCoverage(
+  { jurisdictionCoverage, ...data }: ReturnType<typeof sourcedBrokerSeedData>,
+  jurisdictions: Awaited<ReturnType<typeof loadJurisdictionIds>>
+) {
+  return {
+    ...data,
+    jurisdictionCoverage: {
+      create: jurisdictionCoverage.create.map(({ code, ...coverage }) => ({
+        ...coverage,
+        jurisdictionId: requireJurisdictionId(jurisdictions, code),
+      })),
+    },
+  } satisfies Prisma.BrokerCreateInput;
+}
+
 /** Serialize first installs and upgrades before taking the same row lock as the editor. */
 export async function lockBrokerSeedSlot(tx: Prisma.TransactionClient, slug: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`broker-seed:${slug}`}, 0))`;
@@ -49,8 +56,12 @@ export async function lockBrokerSeedSlot(tx: Prisma.TransactionClient, slug: str
 }
 
 /** Materialize the shipped source data with coverage identified by stable code. */
-export function sourcedBrokerSeedData(entry: RealBrokerDraftSeed) {
+export function sourcedBrokerSeedData(
+  entry: RealBrokerDraftSeed | ReviewedPostalBrokerSeed
+) {
   const verified = entry.verifiedManualRoute;
+  const postal = "postalAddress" in entry;
+  const portalUrl = postal ? null : entry.portalUrl;
   const reviewedAt = verified ? new Date(verified.reviewedAt) : null;
   const verifiedSource = verified
     ? "Official page reviewed for the published manual route. No submission, login or response observation was performed."
@@ -63,14 +74,15 @@ export function sourcedBrokerSeedData(entry: RealBrokerDraftSeed) {
     category: entry.category,
     countriesServed: entry.countriesServed,
     sourceUrl: entry.sourceUrl,
-    privacyRequestUrl: entry.portalUrl,
+    privacyRequestUrl: portalUrl,
     optOutUrl:
       entry.supportedRequestTypes.includes("SUPPRESSION") ||
       (verified && entry.supportedRequestTypes.includes("OPT_OUT"))
-        ? entry.portalUrl
+        ? portalUrl
         : null,
-    webFormUrl: entry.portalUrl,
-    isActive: Boolean(verified),
+    webFormUrl: portalUrl,
+    ...(postal ? { postalAddress: entry.postalAddress } : {}),
+    isActive: Boolean(verified) && !postal,
     isDemoData: false,
     productionSendingEnabled: false,
     productionUnsafeFlag: false,
@@ -96,9 +108,11 @@ export function sourcedBrokerSeedData(entry: RealBrokerDraftSeed) {
     },
     contactMethods: {
       create: {
-        type: "PRIVACY_PORTAL_URL",
-        value: entry.portalUrl,
-        label: entry.portalLabel,
+        type: postal ? "POSTAL" : "PRIVACY_PORTAL_URL",
+        value: postal ? entry.postalAddress : entry.portalUrl,
+        label: postal
+          ? "Published postal address for privacy requests"
+          : entry.portalLabel,
         isPreferred: true,
         isVerified: Boolean(verified),
         verifiedAt: reviewedAt,

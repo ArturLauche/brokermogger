@@ -4,6 +4,7 @@ import type { RequestType } from "@prisma/client";
 
 import { recordAudit } from "@/lib/audit/service";
 import { evaluateBrokerSendable, selectRequestDelivery } from "@/lib/brokers/sendable";
+import { isGermanyPostalSuppressionPilot } from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { profileIdentityDigest } from "./envelope";
@@ -171,6 +172,37 @@ export async function prepareRequestDrafts(
     });
   }
 
+  const routes = brokerIds.map((brokerId) => {
+    const broker = brokersById.get(brokerId)!;
+    const coverage = assertBrokerRequestCompatible(
+      broker,
+      resolved.jurisdiction.id,
+      input.requestType
+    );
+    const delivery = selectRequestDelivery(broker);
+    const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, {
+      jurisdictionCode: resolved.jurisdiction.code,
+      requestType: input.requestType,
+      channel: delivery.channel,
+    });
+    return { broker, coverage, delivery, germanyPostalSuppressionPilot };
+  });
+  if (
+    !selectedIdentifiers.some(({ type }) => type === "POSTAL_ADDRESS") &&
+    routes.some(({ germanyPostalSuppressionPilot }) => germanyPostalSuppressionPilot)
+  ) {
+    throw new AppError({
+      code: "VALIDATION_FAILED",
+      message: "Select a current postal address to prepare this request.",
+      details: {
+        fieldErrors: {
+          identifierIds:
+            "This postal route uses a current address for matching. If you have not saved one, add it in Vault under Addresses, then return and select it.",
+        },
+      },
+    });
+  }
+
   const volumeByBroker = await countRequestsForBrokers(actor.userId, brokerIds, monthAgo);
   const rejectedBrokerIds = await listRejectedBrokerIds(
     actor.userId,
@@ -180,21 +212,7 @@ export async function prepareRequestDrafts(
   const templates = new Map<string, ReturnType<typeof findPublishedTemplate>>();
   const sendingIdentity = await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
 
-  for (const brokerId of brokerIds) {
-    const broker = brokersById.get(brokerId);
-    if (!broker) {
-      throw new AppError({
-        code: "NOT_FOUND",
-        message: "A selected broker does not exist.",
-      });
-    }
-
-    const coverage = assertBrokerRequestCompatible(
-      broker,
-      resolved.jurisdiction.id,
-      input.requestType
-    );
-
+  for (const { broker, coverage, delivery, germanyPostalSuppressionPilot } of routes) {
     const sendable = evaluateBrokerSendable({
       id: broker.id,
       slug: broker.slug,
@@ -210,7 +228,6 @@ export async function prepareRequestDrafts(
       hasJurisdictionCoverage: confirmedRequestCoverage(coverage, input.requestType),
     });
 
-    const delivery = selectRequestDelivery(broker);
     const selectedContact = broker.contactMethods.find(
       (method) =>
         !method.deletedAt &&
@@ -226,14 +243,16 @@ export async function prepareRequestDrafts(
         message:
           "No published legal rule covers this request type through the selected broker's channel. Choose a compatible method or ask the operator to review its instructions.",
       });
-    let selection = templates.get(delivery.channel);
+    const templateKey = `${delivery.channel}:${germanyPostalSuppressionPilot}`;
+    let selection = templates.get(templateKey);
     if (!selection) {
       selection = findPublishedTemplate({
         requestType: input.requestType,
         jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
+        germanyPostalSuppressionPilot,
       });
-      templates.set(delivery.channel, selection);
+      templates.set(templateKey, selection);
     }
     const template = await selection;
     if (!template)

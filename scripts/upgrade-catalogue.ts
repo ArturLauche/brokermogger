@@ -3,12 +3,14 @@ import { parseArgs } from "node:util";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 
-const usage = `Preview: npm run db:upgrade-catalogue
-Apply:   npm run db:upgrade-catalogue -- --apply liveramp --preview <preview>`;
+const usage = `Preview LiveRamp: npm run db:upgrade-catalogue
+Preview Germany:  npm run db:upgrade-catalogue -- --pack germany
+Apply:            npm run db:upgrade-catalogue -- --apply <liveramp|germany> --preview <preview>`;
 
 async function main() {
   const { values } = parseArgs({
     options: {
+      pack: { type: "string", multiple: true },
       apply: { type: "string", multiple: true },
       preview: { type: "string", multiple: true },
       help: { type: "boolean", short: "h" },
@@ -18,33 +20,39 @@ async function main() {
     console.log(usage);
     return;
   }
+  const apply = values.apply !== undefined || values.preview !== undefined;
+  const pack = (apply ? values.apply?.[0] : values.pack?.[0]) ?? "liveramp";
   if (
-    (values.apply !== undefined || values.preview !== undefined) &&
-    !(
-      values.apply?.length === 1 &&
-      values.apply[0] === "liveramp" &&
-      values.preview?.length === 1 &&
-      /^[a-f0-9]{64}$/.test(values.preview[0] ?? "")
-    )
+    (pack !== "liveramp" && pack !== "germany") ||
+    (apply
+      ? values.pack !== undefined ||
+        values.apply?.length !== 1 ||
+        values.preview?.length !== 1 ||
+        !/^[a-f0-9]{64}$/.test(values.preview[0] ?? "")
+      : values.pack !== undefined && values.pack.length !== 1)
   ) {
     console.error(usage);
     process.exitCode = 1;
     return;
   }
 
-  const { upgradeLiveRampCatalogue } = await import("@/prisma/catalogue/upgrade");
+  const upgrade =
+    pack === "germany"
+      ? (await import("@/prisma/catalogue/germany")).importGermanyCatalogue
+      : (await import("@/prisma/catalogue/upgrade")).upgradeLiveRampCatalogue;
   const { prisma } = await import("@/lib/db/client");
   try {
-    const result = await upgradeLiveRampCatalogue(
+    const result = await upgrade(
       prisma,
       env.DATABASE_URL,
       values.preview?.[0] ? { preview: values.preview[0] } : undefined
     );
     console.log(JSON.stringify(result, null, 2));
     if (
-      values.apply &&
+      apply &&
       result.status !== "applied" &&
-      result.status !== "already-current"
+      result.status !== "already-current" &&
+      result.status !== "no-changes"
     )
       process.exitCode = 2;
   } finally {

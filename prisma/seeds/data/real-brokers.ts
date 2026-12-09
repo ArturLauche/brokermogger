@@ -47,6 +47,15 @@ export interface RealBrokerDraftSeed {
   verifiedManualRoute?: VerifiedManualRouteSeed;
 }
 
+/** A reviewed postal route imported inactive for individual operator opt-in. */
+export type ReviewedPostalBrokerSeed = Omit<
+  RealBrokerDraftSeed,
+  "portalUrl" | "portalLabel" | "verifiedManualRoute"
+> & {
+  postalAddress: string;
+  verifiedManualRoute: VerifiedManualRouteSeed;
+};
+
 const US_COVERAGE = [
   "US-CA",
   ...US_PRIVACY_PACKS.map((pack) => `US-${pack.region}`),

@@ -1,10 +1,60 @@
 /** Seed updates append versions; published and operator-maintained history stays intact. */
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { templateChecksum } from "./checksum";
-import { REQUEST_TEMPLATES } from "./data/templates";
+import { REQUEST_TEMPLATES, type RequestTemplateSeed } from "./data/templates";
 import { loadJurisdictionIds, requireJurisdictionId } from "./jurisdictions";
 import { emptyResult, type SeedStepResult } from "./types";
 import { hasSameSeedContent } from "./versioning";
+
+export async function lockTemplateSeedScope(
+  tx: Prisma.TransactionClient,
+  { requestType, channel }: Pick<RequestTemplateSeed, "requestType" | "channel">,
+  jurisdictionId: string | null
+) {
+  const scopeKey = `catalogue:template-scope:${requestType}:${channel}:${jurisdictionId ?? "generic"}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scopeKey}, 0))`;
+}
+
+export async function lockTemplateSeedKey(tx: Prisma.TransactionClient, key: string) {
+  const lockKey = `catalogue:template:${key}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+}
+
+export function templateSeedData(
+  template: RequestTemplateSeed,
+  jurisdictionId: string | null
+) {
+  const {
+    version,
+    status,
+    subjectTemplate,
+    bodyTemplate,
+    requiredVariables,
+    optionalVariables,
+    locale,
+    changeNotes,
+  } = template.version;
+  return {
+    parent: {
+      name: template.name,
+      description: template.description,
+      requestType: template.requestType,
+      channel: template.channel,
+      jurisdictionId,
+    },
+    version: {
+      version,
+      status,
+      subjectTemplate,
+      bodyTemplate,
+      requiredVariables,
+      optionalVariables,
+      locale,
+      changeNotes,
+      checksum: templateChecksum(subjectTemplate, bodyTemplate),
+    },
+  };
+}
 
 export async function seedRequestTemplates(
   prisma: PrismaClient,
@@ -24,10 +74,8 @@ export async function seedRequestTemplates(
       ? requireJurisdictionId(jurisdictionIds, template.jurisdictionCode)
       : null;
     const outcome = await prisma.$transaction(async (tx) => {
-      const scopeKey = `catalogue:template-scope:${template.requestType}:${template.channel}:${jurisdictionId ?? "generic"}`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scopeKey}, 0))`;
-      const lockKey = `catalogue:template:${template.key}`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      await lockTemplateSeedScope(tx, template, jurisdictionId);
+      await lockTemplateSeedKey(tx, template.key);
       const previous = await tx.requestTemplate.findUnique({
         where: { key: template.key },
       });
@@ -43,13 +91,10 @@ export async function seedRequestTemplates(
         },
         select: { id: true },
       }));
-      const data = {
-        name: template.name,
-        description: template.description,
-        requestType: template.requestType,
-        channel: template.channel,
-        jurisdictionId,
-      };
+      const {
+        parent: data,
+        version: { version: _number, ...desired },
+      } = templateSeedData(template, jurisdictionId);
       const reference = await tx.requestTemplate.upsert({
         where: { key: template.key },
         create: {
@@ -69,17 +114,6 @@ export async function seedRequestTemplates(
         where: { templateId: stored.id },
         orderBy: { version: "desc" },
       });
-      const source = template.version;
-      const desired = {
-        status: source.status,
-        subjectTemplate: source.subjectTemplate,
-        bodyTemplate: source.bodyTemplate,
-        requiredVariables: source.requiredVariables,
-        optionalVariables: source.optionalVariables,
-        locale: source.locale,
-        changeNotes: source.changeNotes,
-        checksum: templateChecksum(source.subjectTemplate, source.bodyTemplate),
-      };
       if (versions.some((version) => hasSameSeedContent(version, desired)))
         return { existed: !!previous, added: false };
       const operatorManaged =

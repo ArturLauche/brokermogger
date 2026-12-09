@@ -1,6 +1,6 @@
 # Broker seed data
 
-The catalogue contains **44 fictional examples**, **two inactive real-company
+The default seed contains **44 fictional examples**, **two inactive real-company
 drafts** and **one verified manual route**. `prisma/seeds/data/brokers.ts` retains
 only reserved example domains. The separate `real-brokers.ts` data module supplies
 primary-source manual-method entries for operator review. None of them enables
@@ -64,6 +64,66 @@ LiveRamp route active for manual preparation. Existing installations can
 [preview and explicitly apply the reviewed LiveRamp update](operator-catalogue.md#apply-a-reviewed-catalogue-update)
 when their record still matches the original shipped draft. Review local edits
 in `/admin/brokers`.
+
+## Germany postal suppression pilot
+
+Before the pilot import, a confirmed German profile can resolve the existing
+`DE` GDPR pack and practise with fictional brokers. The shipped reviewed
+LiveRamp route covers California only, and the inactive US source drafts
+provide no German route. Legal rules and templates alone provide no
+source-reviewed broker destination for a German profile.
+
+The optional [operator import](operator-catalogue.md#import-the-germany-postal-pilot)
+adds two inactive postal routes reviewed on **2026-12-09**. Each covers only
+the broker’s German consumer postal direct marketing. Select **Suppression**
+and check the postal address and instructions in the broker directory. Add a
+postal address in **Vault → Addresses** and select it as a matching detail.
+The reviewed postal routes require your explicit selection of a current
+postal address from the request profile. The app keeps saved addresses
+unchecked for these routes until you choose one.
+The pilot letter states the objection to postal direct marketing. Review the
+matching details and text, approve the exact message, then print and post it
+yourself. Keep a copy and
+record submission. Record the date of receipt when known so the response
+target can be anchored to it.
+
+- **Acxiom Deutschland GmbH.** Sections 3 and 7 of the German controller’s
+  address database notice document consumer address processing and a free-form
+  postal objection. Include the relevant name and postal address for matching.
+  Acxiom describes recording a suppression marker and notifying recipients of
+  the affected data. It publishes no fixed fields for a postal objection.
+  [Database notice](https://www.acxiom.de/datenschutz/datenschutzinformationen-fuer-verbraucher-und-firmendatenbank/),
+  [German consumer marketing](https://www.acxiom.de/b2c-marketing/)
+- **AZ Direct GmbH.** The postal advertising FAQ accepts an ordinary letter and
+  asks for a full postal address. Include your name. AZ Direct says it flags
+  matching records or records the suppression request when it has no record and
+  generally replies by post. The product page confirms German address coverage.
+  [Postal advertising FAQ](https://www.az-direct.com/site/faq),
+  [Dialog-marketing privacy notice](https://www.az-direct.com/site/dm),
+  [German Direct Mail product](https://www.az-direct.com/site/multichannel-marketing-produkte/postalische-werbung/direct-mail)
+
+These are public-source verifications of the postal path. Delivery, matching,
+languages accepted in practice, further verification, response and outcomes
+remain unobserved. Suppression can retain a limited record used to respect
+the objection. Marketing already in progress may still arrive. [German data
+protection authorities’ direct-marketing guidance, section 5.1](https://www.datenschutzkonferenz-online.de/media/oh/OH-Werbung_Februar%202022_final.pdf)
+
+**Deferred.** Deutsche Post Direkt’s April 2026 supplement describes German
+address leasing. The linked consumer notice describes a postal objection, but
+a live check of that notice and the privacy landing page returned HTTP 404.
+Reconfirm a reachable official consumer route before adding it. [Address services
+supplement](https://service.postdirekt.de/portal/download/Zusatzinfo_Datenschutzkonforme_Adressloesungen_DSGVO.pdf),
+[Broker privacy landing page](https://www.postdirekt.de/datenschutz)
+
+Erasure, access, correction and non-marketing objections need
+request-specific review. The pilot also leaves Acxiom’s consent-gated form,
+electronic routes, postal forwarding or delivery, and profiles outside Germany
+out of scope. See the [German authority and timing review](legal-sources.md#germany-pilot-review).
+For future broker coverage, Austria is the first candidate for reusing
+German-language instructions with local controller and authority checks.
+France is a separate candidate for testing a localized route under the
+shared GDPR workflow. Prioritization is provisional pending user demand
+and verified local broker instructions.
 
 ## Why the demonstration data is invented
 
