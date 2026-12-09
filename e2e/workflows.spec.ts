@@ -21,9 +21,14 @@ test.describe("profile and household workflows", () => {
     await signIn(page, email);
     await page.goto("/onboarding");
     await fillProfile(page, email, "Alex Browser");
-    await page.getByLabel("Other email addresses").fill(`extra-${email}`);
+    await page.getByLabel("Additional email addresses (optional)").fill(`extra-${email}`);
     await page.getByRole("button", { name: "Save and finish later" }).click();
     await expect(page.getByRole("status")).toContainText("Your profile is saved");
+    await expect(page.getByLabel("Additional email addresses (optional)")).toHaveValue(
+      ""
+    );
+    await expect(page.getByLabel("Country of residence")).toHaveValue("US");
+    await expect(page.getByLabel("State or District of Columbia")).toHaveValue("CA");
     await page.reload();
     await expect(page.getByLabel("Full legal name")).toHaveValue("Alex Browser");
     await page.goto("/requests/new");
@@ -45,7 +50,9 @@ test.describe("profile and household workflows", () => {
       .filter({ has: page.getByRole("cell", { name: "No", exact: true }) })
       .first();
     await extra.getByRole("link", { name: "Edit", exact: true }).click();
-    await page.getByLabel("Value", { exact: true }).fill(`changed-${email}`);
+    await page
+      .getByLabel("Email address (required)", { exact: true })
+      .fill(`changed-${email}`);
     await page.getByRole("button", { name: "Save identifier" }).click();
     await expect(page).toHaveURL(/\/vault\?saved=identifier/);
     await page.goto("/settings/account");

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/common/page-header";
-import { requireActorOrRedirect } from "@/lib/auth";
+import { getSessionUser, requireActorOrRedirect } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
 import { getOwnedProfile } from "@/lib/db/repositories/profiles";
 import { requirePermission } from "@/lib/permissions/policy";
 import { decryptField } from "@/lib/security/crypto";
+import { maskEmail } from "@/lib/security/masking";
 import { EditProfileForm } from "./profile-form";
 export const metadata = { title: "Edit profile" };
 export default async function EditProfilePage({
@@ -27,6 +28,7 @@ export default async function EditProfilePage({
         notFound();
       throw error;
     });
+  const user = profile.kind === "SELF" ? await getSessionUser() : null;
   const read = (column: "legalNameEnc" | "contactEmailEnc") =>
     profile[column]
       ? decryptField(profile[column], {
@@ -43,6 +45,7 @@ export default async function EditProfilePage({
       />
       <EditProfileForm
         household={profile.kind === "HOUSEHOLD_ADULT"}
+        maskedSignInEmail={user ? maskEmail(user.email) : undefined}
         initial={{
           profileId: profile.id,
           displayName: profile.displayName,

@@ -2,6 +2,13 @@
 
 import { useActionState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { useActionForm } from "@/components/common/use-action-form";
+import {
+  emailIdentifierExample,
+  emailIdentifierFormat,
+  phoneIdentifierExample,
+  phoneIdentifierFormat,
+} from "@/components/profiles/identifier-guidance";
 import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -13,29 +20,42 @@ import {
 } from "@/lib/profiles/limits";
 import { saveOnboarding, type OnboardingFields } from "./actions";
 
-export function OnboardingForm({ initial }: { initial: OnboardingFields }) {
+export function OnboardingForm({
+  initial,
+  maskedSignInEmail,
+}: {
+  initial: OnboardingFields;
+  maskedSignInEmail?: string | undefined;
+}) {
   const [state, action, pending] = useActionState(
     saveOnboarding,
     initialActionState(initial)
   );
+  const { key: formKey, ref: formRef } = useActionForm(state);
+
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form key={formKey} ref={formRef} action={action} className="flex flex-col gap-5">
       <input name="profileId" type="hidden" value={state.values.profileId} />
-      <FormFeedback state={state} />
+      <FormFeedback state={state} focusableError />
       <section className="space-y-5 rounded-lg border border-border bg-card p-5 md:p-6">
         <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
           Profile details
         </h2>
-        <ProfileFields values={state.values} errors={state.fieldErrors} />
+        <ProfileFields
+          values={state.values}
+          errors={state.fieldErrors}
+          maskedSignInEmail={maskedSignInEmail}
+        />
       </section>
       <section className="space-y-5 rounded-lg border border-border bg-card p-5 md:p-6">
         <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
           Additional matching details
         </h2>
-        <p className="text-sm text-muted-foreground">
-          Optional. Add one value per line, up to {MAX_ONBOARDING_IDENTIFIERS} distinct
-          details per save. Saved values remain in your data vault, where you can edit or
-          delete them.
+        <p id="matching-details-hint" className="text-sm text-muted-foreground">
+          You can skip any of these fields. To help a broker match records, enter one
+          value per line. Press Enter to start a new line. You can add up to{" "}
+          {MAX_ONBOARDING_IDENTIFIERS} distinct details across these fields each time you
+          save. Edit or delete saved details in the data vault.
         </p>
         {(
           [
@@ -46,13 +66,13 @@ export function OnboardingForm({ initial }: { initial: OnboardingFields }) {
             ],
             [
               "extraEmails",
-              "Other email addresses",
-              "Helps match records associated with another address.",
+              "Additional email addresses",
+              `${emailIdentifierFormat} For example, enter ${emailIdentifierExample} on the first line and alex.work@example.org on the next.`,
             ],
             [
               "phones",
               "Phone numbers",
-              "Helps match people-search records. Include a country code if known.",
+              `${phoneIdentifierFormat} For example, enter ${phoneIdentifierExample} on the first line and 020 7946 0958 on the next.`,
             ],
             [
               "location",
@@ -62,16 +82,24 @@ export function OnboardingForm({ initial }: { initial: OnboardingFields }) {
           ] as const
         ).map(([field, label, why]) => (
           <div key={field} className="space-y-2">
-            <Label htmlFor={field}>{label}</Label>
+            <Label htmlFor={field}>{label} (optional)</Label>
             <Textarea
-              key={`${field}-${state.status}`}
               id={field}
               name={field}
               rows={2}
+              inputMode={field === "extraEmails" ? "email" : "text"}
+              enterKeyHint="enter"
+              autoComplete="off"
+              autoCapitalize={
+                field === "extraEmails" || field === "phones" ? "none" : undefined
+              }
+              spellCheck={
+                field === "extraEmails" || field === "phones" ? false : undefined
+              }
               maxLength={MAX_ONBOARDING_IDENTIFIER_TEXT_LENGTH}
               defaultValue={state.values[field]}
               aria-invalid={Boolean(state.fieldErrors[field])}
-              aria-describedby={`${field}-hint ${field}-error`}
+              aria-describedby={`${field}-hint matching-details-hint ${field}-error`}
             />
             <p id={`${field}-hint`} className="text-sm text-muted-foreground">
               {why}

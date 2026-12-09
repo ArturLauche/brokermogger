@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
 import { FormFeedback } from "@/components/common/form-feedback";
+import { useActionForm } from "@/components/common/use-action-form";
 import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/validation/actionResult";
@@ -8,19 +9,26 @@ import { saveProfileAction, type EditProfileFields } from "./actions";
 export function EditProfileForm({
   initial,
   household,
+  maskedSignInEmail,
 }: {
   initial: EditProfileFields;
   household: boolean;
+  maskedSignInEmail?: string | undefined;
 }) {
   const [state, action, pending] = useActionState(
     saveProfileAction,
     initialActionState(initial)
   );
+  const { key: formKey, ref: formRef } = useActionForm(state);
   return (
-    <form action={action} className="space-y-5">
+    <form key={formKey} ref={formRef} action={action} className="space-y-5">
       <input name="profileId" type="hidden" value={initial.profileId} />
-      <FormFeedback state={state} />
-      <ProfileFields values={state.values} errors={state.fieldErrors} />
+      <FormFeedback state={state} focusableError />
+      <ProfileFields
+        values={state.values}
+        errors={state.fieldErrors}
+        maskedSignInEmail={maskedSignInEmail}
+      />
       <p className="border-t pt-4 text-sm text-muted-foreground">
         Changes to matching details require affected drafts to be regenerated and approved
         again.
