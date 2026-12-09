@@ -1,32 +1,48 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { SettingConflictError, type SettingRevision } from "@/lib/admin/settingCommands";
 import { changeSetting } from "@/lib/admin/settings";
 import { requireActor } from "@/lib/auth";
-import { type ActionState, failedAction } from "@/lib/validation/actionResult";
+import {
+  type ActionState,
+  failedAction,
+  initialActionState,
+} from "@/lib/validation/actionResult";
 import { formString } from "@/lib/validation/form";
 import { isAppError } from "@/lib/core/errors";
 import { createLogger } from "@/lib/observability/logger";
 
+export type SettingActionState = ActionState<{ value: string }> & {
+  revision: SettingRevision;
+};
+
 export async function updateSettingAction(
-  _: ActionState<Record<string, string>>,
+  previous: SettingActionState,
   data: FormData
-): Promise<ActionState<Record<string, string>>> {
+): Promise<SettingActionState> {
   const actor = await requireActor();
-  const values = Object.fromEntries(
-    ["key", "value", "expectedUpdatedAt", "intent"].map((key) => [
-      key,
-      formString(data, key),
-    ])
-  );
+  const value = formString(data, "value");
+  const intent = formString(data, "intent");
   try {
-    await changeSetting(actor, values);
+    const revision = await changeSetting(actor, {
+      key: formString(data, "key"),
+      expectedUpdatedAt: formString(data, "expectedUpdatedAt"),
+      value,
+      intent,
+    });
+    return {
+      ...initialActionState({ value: revision.value }),
+      revision,
+      status: "success",
+      message: intent === "reset" ? "Default restored." : "Setting saved.",
+    };
   } catch (error) {
     if (!isAppError(error))
       createLogger("admin.settings").error({ err: error }, "Setting command failed");
-    return failedAction(error, values);
+    return {
+      ...failedAction(error, { value }),
+      revision:
+        error instanceof SettingConflictError ? error.revision : previous.revision,
+    };
   }
-  redirect(
-    `/admin/settings?saved=${encodeURIComponent(values.key!)}#${encodeURIComponent(values.key!)}`
-  );
 }
