@@ -5,20 +5,25 @@ import { expect, type Page } from "@playwright/test";
 
 const mailDirectory = resolve(process.env.MOCK_EMAIL_DIR ?? ".tmp/e2e-mail");
 
-export async function readMailLink(email: string, path: string) {
+export async function readMockEmail(email: string, path: string) {
   let link = "";
+  let html = "";
   await expect
     .poll(
       async () => {
         const files = await readdir(mailDirectory).catch(() => []);
         for (const filename of files.sort().reverse()) {
-          const text = await readFile(resolve(mailDirectory, filename), "utf8");
-          if (!text.includes(`To: ${email}\n`)) continue;
+          const message = await readFile(resolve(mailDirectory, filename), "utf8");
+          if (!message.includes(`To: ${email}\n`)) continue;
+          const [text = "", htmlPart = ""] = message.split("\n--- html part ---\n");
           link =
             text
               .split("\n")
               .find((line) => line.startsWith("http") && line.includes(path)) ?? "";
-          if (link) break;
+          if (link) {
+            html = htmlPart;
+            break;
+          }
         }
         return Boolean(link);
       },
@@ -28,7 +33,11 @@ export async function readMailLink(email: string, path: string) {
       }
     )
     .toBe(true);
-  return link;
+  return { link, html };
+}
+
+export async function readMailLink(email: string, path: string) {
+  return (await readMockEmail(email, path)).link;
 }
 
 export async function signIn(page: Page, email: string) {
