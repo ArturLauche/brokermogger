@@ -1,7 +1,7 @@
 "use client";
 import { useActionState } from "react";
 import { FormFeedback } from "@/components/common/form-feedback";
-import { useActionFormKey } from "@/components/common/use-action-form-key";
+import { useActionForm } from "@/components/common/use-action-form";
 import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/validation/actionResult";
@@ -19,11 +19,11 @@ export function EditProfileForm({
     saveProfileAction,
     initialActionState(initial)
   );
-  const formKey = useActionFormKey(state);
+  const { key: formKey, ref: formRef } = useActionForm(state);
   return (
-    <form key={formKey} action={action} className="space-y-5">
+    <form key={formKey} ref={formRef} action={action} className="space-y-5">
       <input name="profileId" type="hidden" value={initial.profileId} />
-      <FormFeedback state={state} />
+      <FormFeedback state={state} focusableError />
       <ProfileFields
         values={state.values}
         errors={state.fieldErrors}

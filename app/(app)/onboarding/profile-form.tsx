@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
-import { useActionFormKey } from "@/components/common/use-action-form-key";
+import { useActionForm } from "@/components/common/use-action-form";
 import {
   emailIdentifierExample,
   emailIdentifierFormat,
@@ -31,18 +31,12 @@ export function OnboardingForm({
     saveOnboarding,
     initialActionState(initial)
   );
-  const formKey = useActionFormKey(state);
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (state.status === "error") {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    }
-  }, [state]);
+  const { key: formKey, ref: formRef } = useActionForm(state);
 
   return (
-    <form key={formKey} action={action} ref={form} className="flex flex-col gap-5">
+    <form key={formKey} ref={formRef} action={action} className="flex flex-col gap-5">
       <input name="profileId" type="hidden" value={state.values.profileId} />
-      <FormFeedback state={state} />
+      <FormFeedback state={state} focusableError />
       <section className="space-y-5 rounded-lg border border-border bg-card p-5 md:p-6">
         <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
           Profile details

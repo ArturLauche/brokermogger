@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
-import { useActionFormKey } from "@/components/common/use-action-form-key";
+import { useActionForm } from "@/components/common/use-action-form";
 import {
   emailIdentifierExample,
   emailIdentifierFormat,
@@ -26,12 +26,13 @@ export function IdentifierForm({
     saveIdentifierAction,
     initialActionState(initial)
   );
-  const formKey = useActionFormKey(state);
+  const { key: formKey, ref: formRef } = useActionForm(state);
   const [type, setType] = useState(state.values.type);
   const editing = Boolean(initial.identifierId);
   return (
     <form
       key={formKey}
+      ref={formRef}
       action={action}
       className="max-w-2xl space-y-4 rounded-lg border border-border bg-card p-5"
     >
@@ -42,7 +43,7 @@ export function IdentifierForm({
           {address ? "Add an address" : "Add an identifier"}
         </h2>
       )}
-      <FormFeedback state={state} />
+      <FormFeedback state={state} focusableError />
       <div className="space-y-1.5">
         <Label htmlFor="identifier-type">Type</Label>
         <select
@@ -51,6 +52,7 @@ export function IdentifierForm({
           value={type}
           onChange={(event) => setType(event.target.value)}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
+          aria-invalid={Boolean(state.fieldErrors.type)}
           aria-describedby="identifier-type-error"
         >
           {Object.entries(IDENTIFIER_TYPE_LABELS)

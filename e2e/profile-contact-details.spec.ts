@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
-import { maskEmail } from "../lib/security/masking";
+import { maskEmail, maskPhone } from "../lib/security/masking";
 import { expect, test } from "./fixtures";
 import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
 
@@ -106,9 +106,20 @@ test("keeps contact details distinct and preserves matching details while correc
   await expect(profileEmail).toHaveAccessibleDescription(
     /can appear in letters to brokers/
   );
-  await page.getByRole("link", { name: "Back to data vault" }).click();
+  await profileEmail.fill("alex@localhost");
+  await page.getByLabel("State or District of Columbia").selectOption("NV");
+  await page.getByRole("button", { name: "Save profile", exact: true }).press("Enter");
+  await expect(profileEmail).toHaveAccessibleDescription(/Invalid email address/i);
+  await expect(profileEmail).toBeFocused();
+  await expect(profileEmail).toHaveValue("alex@localhost");
+  await expect(page.getByLabel("State or District of Columbia")).toHaveValue("NV");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(contactEmail);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/vault\?saved=profile/);
 
-  await page.getByLabel("Type", { exact: true }).selectOption("PHONE");
+  const identifierType = page.getByLabel("Type", { exact: true });
+  await identifierType.selectOption("PHONE");
   const phone = page.getByLabel("Phone number (required)");
   const label = page.getByLabel("Label (optional)");
   await expect(phone).toHaveAttribute("inputmode", "tel");
@@ -118,12 +129,45 @@ test("keeps contact details distinct and preserves matching details while correc
   const add = page.getByRole("button", { name: "Add identifier", exact: true });
   await add.press("Enter");
   await expect(phone).toHaveAccessibleDescription(/already exists on this profile/);
+  await expect(phone).toBeFocused();
   await expect(phone).toHaveValue("+12025550142");
   await expect(label).toHaveValue("Previous number");
-  await expect(page.getByLabel("Type", { exact: true })).toHaveValue("PHONE");
+  await expect(identifierType).toHaveValue("PHONE");
 
-  await phone.fill("202.555.0185");
-  await add.press("Enter");
+  const addedPhone = "202.555.0185";
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(addedPhone);
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/vault\?saved=identifier/);
   await expect(phonesInVault).toHaveCount(3);
+
+  await phonesInVault
+    .filter({ hasText: maskPhone(addedPhone) })
+    .getByRole("link", { name: "Edit", exact: true })
+    .click();
+  await expect(phone).toHaveValue(addedPhone);
+  await identifierType.selectOption("EMAIL");
+  const identifierEmail = page.getByLabel("Email address (required)", { exact: true });
+  await identifierEmail.fill("alex@localhost");
+  await page.getByRole("button", { name: "Save identifier", exact: true }).press("Enter");
+  await expect(identifierEmail).toHaveAccessibleDescription(
+    /Enter one valid email address/
+  );
+  await expect(identifierEmail).toBeFocused();
+  await expect(identifierEmail).toHaveValue("alex@localhost");
+  await expect(identifierType).toHaveValue("EMAIL");
+  await expect(label).toHaveValue("Previous number");
+
+  const correctedEmail = "alex.updated@example.net";
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(correctedEmail);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+  await expect(phonesInVault).toHaveCount(2);
+  await emailsInVault
+    .filter({ hasText: maskEmail(correctedEmail) })
+    .getByRole("link", { name: "Edit", exact: true })
+    .click();
+  await expect(identifierType).toHaveValue("EMAIL");
+  await expect(identifierEmail).toHaveValue(correctedEmail);
 });
