@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
 import { getResumableOnboarding } from "@/lib/db/repositories/onboarding";
 import { decryptField } from "@/lib/security/crypto";
+import { maskEmail } from "@/lib/security/masking";
 import { OnboardingForm } from "./profile-form";
 
 export const metadata = { title: "Set up your profile" };
@@ -44,11 +45,12 @@ export default async function OnboardingPage() {
         </div>
       ) : (
         <OnboardingForm
+          maskedSignInEmail={user ? maskEmail(user.email) : undefined}
           initial={{
             profileId: profile?.id ?? "",
             displayName: profile?.displayName ?? "My profile",
             legalName: read("legalNameEnc"),
-            contactEmail: read("contactEmailEnc") || user?.email || "",
+            contactEmail: read("contactEmailEnc"),
             countryCode: profile?.countryCode ?? "DE",
             region: profile?.region ?? "",
             residencyConfirmed: profile?.residencyConfirmed ? "true" : "false",

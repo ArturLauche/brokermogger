@@ -1,9 +1,17 @@
 "use client";
 import { useActionState, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { useActionFormKey } from "@/components/common/use-action-form-key";
+import {
+  emailIdentifierExample,
+  emailIdentifierFormat,
+  phoneIdentifierExample,
+  phoneIdentifierFormat,
+} from "@/components/profiles/identifier-guidance";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MAX_IDENTIFIER_VALUE_LENGTH } from "@/lib/profiles/limits";
 import { IDENTIFIER_TYPE_LABELS } from "@/lib/requests/labels";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { saveIdentifierAction, type IdentifierFields } from "./actions";
@@ -18,10 +26,12 @@ export function IdentifierForm({
     saveIdentifierAction,
     initialActionState(initial)
   );
+  const formKey = useActionFormKey(state);
   const [type, setType] = useState(state.values.type);
   const editing = Boolean(initial.identifierId);
   return (
     <form
+      key={formKey}
       action={action}
       className="max-w-2xl space-y-4 rounded-lg border border-border bg-card p-5"
     >
@@ -60,20 +70,43 @@ export function IdentifierForm({
         <FieldError id="identifier-type-error" message={state.fieldErrors.type} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="identifier-value">Value</Label>
+        <Label htmlFor="identifier-value">
+          {type === "EMAIL"
+            ? "Email address"
+            : type === "PHONE"
+              ? "Phone number"
+              : "Value"}{" "}
+          (required)
+        </Label>
         <Input
           id="identifier-value"
           name="value"
           required
-          maxLength={200}
+          maxLength={MAX_IDENTIFIER_VALUE_LENGTH}
+          inputMode={type === "EMAIL" ? "email" : type === "PHONE" ? "tel" : undefined}
+          autoComplete="off"
+          autoCapitalize={type === "EMAIL" || type === "PHONE" ? "none" : undefined}
+          spellCheck={type === "EMAIL" || type === "PHONE" ? false : undefined}
           defaultValue={state.values.value}
           aria-invalid={Boolean(state.fieldErrors.value)}
-          aria-describedby="identifier-value-hint identifier-value-error"
+          aria-describedby="identifier-value-hint identifier-privacy-hint identifier-value-error"
         />
         <p id="identifier-value-hint" className="text-sm text-muted-foreground">
-          Used to help a broker match records. Stored encrypted; included only when you
-          select it for a request. Do not include dates of birth, identity document
-          numbers, financial data or children’s information.
+          {type === "EMAIL" &&
+            `${emailIdentifierFormat} Enter one address at a time, such as ${emailIdentifierExample}.`}
+          {type === "PHONE" &&
+            `${phoneIdentifierFormat} Enter one number at a time, such as ${phoneIdentifierExample}.`}
+          {type !== "EMAIL" &&
+            type !== "PHONE" &&
+            `Enter up to ${MAX_IDENTIFIER_VALUE_LENGTH} characters.`}
+          {!editing &&
+            (type === "EMAIL" || type === "PHONE") &&
+            " To add more, save each one separately."}
+        </p>
+        <p id="identifier-privacy-hint" className="text-sm text-muted-foreground">
+          Identifiers help a broker match records. They are stored encrypted and included
+          only when you select them for a request. Do not include dates of birth, identity
+          document numbers, financial data or children’s information.
         </p>
         <FieldError id="identifier-value-error" message={state.fieldErrors.value} />
       </div>
@@ -84,6 +117,7 @@ export function IdentifierForm({
           name="label"
           maxLength={80}
           defaultValue={state.values.label}
+          aria-invalid={Boolean(state.fieldErrors.label)}
           aria-describedby="identifier-label-hint identifier-label-error"
         />
         <p id="identifier-label-hint" className="text-sm text-muted-foreground">

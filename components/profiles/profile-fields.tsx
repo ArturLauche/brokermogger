@@ -17,14 +17,27 @@ export type ProfileFields = {
 export function ProfileFields({
   values,
   errors,
+  maskedSignInEmail,
   resetKey,
 }: {
   values: ProfileFields;
   errors: Partial<Record<keyof ProfileFields, string>>;
+  maskedSignInEmail?: string | undefined;
   resetKey?: string | number | undefined;
 }) {
   return (
     <>
+      {maskedSignInEmail && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Sign-in email</p>
+          <p className="font-mono text-sm [overflow-wrap:anywhere]">
+            {maskedSignInEmail}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Brokermogger sends your account sign-in links to this address.
+          </p>
+        </div>
+      )}
       {(
         [
           [
@@ -41,8 +54,8 @@ export function ProfileFields({
           ],
           [
             "contactEmail",
-            "Profile contact email",
-            "Included in letters for record matching and contact. This does not change the account’s sign-in address.",
+            "Profile contact email (required)",
+            "Enter one email address of up to 254 characters, such as alex@example.com. It is selected by default when preparing requests and can appear in letters to brokers.",
             254,
           ],
         ] as const
@@ -55,6 +68,8 @@ export function ProfileFields({
             required
             maxLength={max}
             type={field === "contactEmail" ? "email" : "text"}
+            autoCapitalize={field === "contactEmail" ? "none" : undefined}
+            spellCheck={field === "contactEmail" ? false : undefined}
             autoComplete={
               field === "legalName" ? "name" : field === "contactEmail" ? "email" : "off"
             }

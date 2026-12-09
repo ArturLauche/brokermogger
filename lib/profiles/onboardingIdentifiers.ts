@@ -19,7 +19,7 @@ const boundedText = z
   .string()
   .max(
     MAX_ONBOARDING_IDENTIFIER_TEXT_LENGTH,
-    "This field is too long. Add up to 30 matching details per save, one per line."
+    `Use at most ${MAX_ONBOARDING_IDENTIFIER_TEXT_LENGTH.toLocaleString("en")} characters in this field.`
   );
 const schema = z.object({
   previousNames: boundedText,
@@ -42,9 +42,11 @@ export function parseAdditionalOnboardingIdentifiers(raw: unknown) {
       if (seen.has(key)) continue;
       if (identifiers.length === MAX_ONBOARDING_IDENTIFIERS) {
         throw new ValidationError(
-          "Add no more than 30 distinct matching details per save.",
+          `Add no more than ${MAX_ONBOARDING_IDENTIFIERS} distinct matching details per save.`,
           {
-            fieldErrors: { [field]: "Save these details in groups of up to 30." },
+            fieldErrors: {
+              [field]: `Save up to ${MAX_ONBOARDING_IDENTIFIERS} distinct details at a time across these fields.`,
+            },
           }
         );
       }

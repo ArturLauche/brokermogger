@@ -3,6 +3,7 @@ import { z } from "zod";
 import { normalizeUsState } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { sanitiseText } from "@/lib/security/sanitize";
+import { MAX_IDENTIFIER_VALUE_LENGTH } from "./limits";
 
 export const profileInputSchema = z
   .object({
@@ -54,7 +55,14 @@ export type ProfileInput = z.infer<typeof profileInputSchema>;
 export const identifierInputSchema = z
   .object({
     type: z.enum(IdentifierType),
-    value: z.string().trim().min(1).max(200),
+    value: z
+      .string()
+      .trim()
+      .min(1, "Enter a value.")
+      .max(
+        MAX_IDENTIFIER_VALUE_LENGTH,
+        `Use at most ${MAX_IDENTIFIER_VALUE_LENGTH} characters per entry.`
+      ),
     label: z.string().trim().max(80).optional(),
     isPrimary: z.boolean().optional(),
   })
@@ -63,20 +71,20 @@ export const identifierInputSchema = z
       context.addIssue({
         code: "custom",
         path: ["value"],
-        message: "Enter a valid email address.",
+        message: "Enter one valid email address per entry.",
       });
     if (input.type === "PHONE" && !/^\+?[0-9(). -]{7,40}$/.test(input.value))
       context.addIssue({
         code: "custom",
         path: ["value"],
-        message: "Enter a phone number with its country code if known.",
+        message: "Enter one phone number per entry in the format shown.",
       });
   })
   .transform((input) => ({
     ...input,
     value: sanitiseText(
       input.type === "EMAIL" ? input.value.toLowerCase() : input.value,
-      { fieldName: "value", maxLength: 200 }
+      { fieldName: "value", maxLength: MAX_IDENTIFIER_VALUE_LENGTH }
     ),
   }));
 export type IdentifierInput = z.infer<typeof identifierInputSchema>;
