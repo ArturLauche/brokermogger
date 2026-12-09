@@ -3,6 +3,7 @@
  * real email. These tests check the outbox, the written file and the fact that
  * the result is reported as not dispatched.
  */
+import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,11 +26,15 @@ afterEach(async () => {
 });
 
 describe("mock email provider", () => {
-  it("captures a magic link in the outbox without dispatching it", async () => {
+  it("captures both sign-in formats in the outbox without dispatching them", async () => {
+    const url =
+      "https://brokermogger.example.invalid/api/auth/callback/magic-link?callbackUrl=%2Fbrokers%3Fsearch%3DSynthetic%26page%3D2&token=preview-only&email=reader%40example.invalid";
+    const expiresAt = new Date(Date.now() + 15 * 60_000);
     const result = await provider.sendMagicLinkEmail({
-      to: { address: "ada@example.org" },
-      url: "http://localhost:3000/api/auth/callback/magic-link?token=abc&email=ada%40example.org",
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      to: { address: "reader@example.invalid" },
+      url,
+      expiresAt,
+      requestIpHint: 'Test <location> & "browser"',
     });
 
     expect(result.provider).toBe("MOCK");
@@ -39,9 +44,35 @@ describe("mock email provider", () => {
 
     const outbox = getMockOutbox();
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]?.message.purpose).toBe("MAGIC_LINK");
-    expect(outbox[0]?.message.to.address).toBe("ada@example.org");
-    expect(outbox[0]?.message.text).toContain("token=abc");
+    const { message, filePath } = outbox[0]!;
+    expect(message).toMatchObject({
+      purpose: "MAGIC_LINK",
+      to: { address: "reader@example.invalid" },
+      subject: "Your Brokermogger sign in link",
+      idempotencyKey: `magic-link-${createHash("sha256").update(url).digest("hex").slice(0, 32)}`,
+      tags: { purpose: "magic_link" },
+    });
+    expect(message.text).toContain(`Sign in to Brokermogger:\n${url}\n`);
+    expect(message.text).toContain('Requested from: Test <location> & "browser"');
+    expect(message.html).toContain("Sign in to Brokermogger</a>");
+    expect(message.html).toContain("copy and paste this link");
+    expect(message.html).toContain(
+      "Requested from: Test &lt;location&gt; &amp; &quot;browser&quot;"
+    );
+    expect(message.html).not.toMatch(/<img\b|\b(?:src|srcset)=/i);
+    const expiry = `This link works once and expires in about 15 minutes (${expiresAt
+      .toISOString()
+      .slice(0, 16)
+      .replace("T", " ")} UTC).`;
+    for (const body of [message.text, message.html]) {
+      expect(body).toContain(expiry);
+      expect(body).toContain(
+        "If you did not request this link, you can ignore this email."
+      );
+    }
+    expect(await readFile(filePath ?? "", "utf8")).toContain(
+      `${message.text}\n\n--- html part ---\n${message.html}`
+    );
   });
 
   it("writes a readable file into MOCK_EMAIL_DIR", async () => {
