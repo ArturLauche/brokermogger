@@ -6,6 +6,7 @@ import { parseWithSchema } from "@/lib/validation/form";
 
 export async function changeSetting(actor: ActorContext, raw: unknown) {
   const command = parseWithSchema(settingCommandSchema, raw);
-  await saveAdminSetting(actor, command);
+  const revision = await saveAdminSetting(actor, command);
   invalidateRuntimeSettingsCache();
+  return revision;
 }

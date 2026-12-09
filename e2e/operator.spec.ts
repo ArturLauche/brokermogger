@@ -110,7 +110,7 @@ test("curates a broker with verified contacts and coverage, then edits operation
     .getByLabel("Operator note", { exact: true })
     .fill("Browser-tested local instance");
   await note.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Setting saved.");
+  await expect(note.getByRole("status")).toHaveText("Setting saved.");
   await expect(note.getByLabel("Operator note", { exact: true })).toHaveValue(
     "Browser-tested local instance"
   );

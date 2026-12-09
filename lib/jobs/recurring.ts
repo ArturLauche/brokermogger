@@ -10,6 +10,11 @@ const log = createLogger("jobs.recurring");
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
+export const RECURRING_DEADLINE_WATCH = {
+  idempotencyKey: "recurring:DEADLINE_WATCH",
+  windowDays: 7,
+};
+
 export const RECURRING_INTERVAL_SECONDS = {
   DEADLINE_WATCH: HOUR,
   RETENTION_SWEEP: DAY,
@@ -22,8 +27,8 @@ export async function ensureRecurringJobs(): Promise<void> {
   const results = await Promise.all([
     ensureRecurringJob({
       type: "DEADLINE_WATCH",
-      payload: { windowDays: 7 },
-      idempotencyKey: "recurring:DEADLINE_WATCH",
+      payload: { windowDays: RECURRING_DEADLINE_WATCH.windowDays },
+      idempotencyKey: RECURRING_DEADLINE_WATCH.idempotencyKey,
       priority: 40,
     }),
     ensureRecurringJob({
