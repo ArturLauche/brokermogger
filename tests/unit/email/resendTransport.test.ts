@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { resetEnvCacheForTests } from "@/lib/config/env";
+import { ResendEmailProvider } from "@/lib/email/providers/resend";
 import {
   dispatchThroughResend,
   resetResendClientForTests,
@@ -12,6 +14,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetEnvCacheForTests();
   resetResendClientForTests();
+});
+
+it("posts both magic-link alternatives with the original idempotency key and purpose", async () => {
+  vi.stubEnv("RESEND_API_KEY", "test-provider-key");
+  resetEnvCacheForTests();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ id: "synthetic-message" }));
+  vi.stubGlobal("fetch", fetch);
+
+  const address = "reader@example.invalid";
+  const url =
+    "https://brokermogger.example.invalid/api/auth/callback/magic-link?token=preview-only&email=reader%40example.invalid";
+  await expect(
+    new ResendEmailProvider().sendMagicLinkEmail({
+      to: { address },
+      url,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    })
+  ).resolves.toMatchObject({
+    provider: "RESEND",
+    providerMessageId: "synthetic-message",
+  });
+
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/\/emails$/),
+    expect.objectContaining({ method: "POST" })
+  );
+  const request = fetch.mock.calls[0]?.[1];
+  const digest = createHash("sha256").update(url).digest("hex").slice(0, 32);
+  expect(new Headers(request?.headers).get("Idempotency-Key")).toBe(
+    `magic-link-${digest}`
+  );
+  expect(JSON.parse(String(request?.body))).toMatchObject({
+    to: address,
+    text: expect.stringContaining(`\n${url}\n`),
+    html: expect.stringContaining(">Sign in to Brokermogger</a>"),
+    headers: { "X-Brokermogger-Purpose": "MAGIC_LINK" },
+    tags: expect.arrayContaining([{ name: "purpose", value: "magic_link" }]),
+  });
 });
 
 it("aborts the SDK HTTP request at the send deadline and preserves its idempotency key", async () => {
