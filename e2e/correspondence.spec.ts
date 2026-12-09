@@ -150,7 +150,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByRole("region", { name: "Upcoming deadlines" }).getByRole("link")
   ).toHaveCount(0);
-  await expect(page.getByText(/^Practice manual submission recorded for /)).toBeVisible();
+  await expect(page.getByText(/^Practice submission recorded for /)).toBeVisible();
   await expect(submit).toHaveCount(0);
   await page.goto(requestUrl);
   await page.getByText("Record original receipt date", { exact: true }).click();

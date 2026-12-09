@@ -97,9 +97,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
   await page.goto(`${bookmark}&type=DELETION`);
   await expect(deletion).toBeChecked();
   await expect(linkedBroker).toHaveCount(0);
-  await expect(page.getByRole("status")).toContainText(
-    "Some broker selections were cleared"
-  );
+  await expect(page.getByRole("status")).toContainText("no longer available");
   await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
 
   await page.goto(`${bookmark},${ambiguous.id}`);
@@ -307,18 +305,14 @@ test("recommends only compatible routes and reconciles selections across request
     await page.keyboard.press("Space");
     await expect(page.getByRole("checkbox", { name: access.legalName })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: deletion.legalName })).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(
-      "Some broker selections were cleared"
-    );
+    await expect(page.getByRole("status")).toContainText("no longer available");
     await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
 
     await page.goto(
       `/requests/new?type=DELETION&brokers=${local.id},${demo.id},${emailRoute.id}`
     );
     await expect(page.getByRole("status")).toContainText("0 brokers selected");
-    await expect(page.getByRole("status")).toContainText(
-      "Some broker selections were cleared"
-    );
+    await expect(page.getByRole("status")).toContainText("no longer available");
     await page.getByLabel("Find a broker").fill("Preferred email");
     await page.getByLabel("Find a broker").press("Enter");
     await expect(
@@ -370,9 +364,7 @@ test("recommends only compatible routes and reconciles selections across request
     await expect(page).toHaveURL(/saved=profile/);
     await page.goto(`/requests/new?type=DELETION&brokers=${deletion.id}`);
     await expect(page.getByRole("checkbox", { name: local.legalName })).toBeVisible();
-    await expect(page.getByRole("status")).toContainText(
-      "Some broker selections were cleared"
-    );
+    await expect(page.getByRole("status")).toContainText("no longer available");
     await page.goto(`/brokers?search=${encodeURIComponent(marker)}`);
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(
