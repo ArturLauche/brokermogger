@@ -192,7 +192,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await processFollowUp(requestId, true);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Follow-up preparation needs a retry" })
+    page.getByRole("heading", { name: "The follow-up could not be prepared" })
   ).toBeVisible();
   // Hold the retry POST so the fixture exercises an action still in flight.
   let releaseRetry!: () => void;
@@ -212,7 +212,7 @@ test("edits and approves a manual request, records submission, then confirms a r
       page.getByRole("button", { name: "Scheduling…", exact: true })
     ).toBeDisabled();
     await expect(
-      page.getByRole("heading", { name: "Follow-up preparation needs a retry" })
+      page.getByRole("heading", { name: "The follow-up could not be prepared" })
     ).toBeVisible();
     releaseRetry();
     await expect(

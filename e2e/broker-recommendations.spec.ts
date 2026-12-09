@@ -320,7 +320,7 @@ test("recommends only compatible routes and reconciles selections across request
     ).toBeVisible();
     await page.getByRole("link", { name: "Practise with fictional brokers" }).click();
     await expect(
-      page.getByRole("link", { name: "Return to recommendations" })
+      page.getByRole("link", { name: "Back to recommended brokers" })
     ).toBeVisible();
     await page.getByLabel("Find a broker").fill(demo.legalName);
     await page.getByLabel("Find a broker").press("Enter");
