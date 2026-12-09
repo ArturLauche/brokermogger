@@ -9,6 +9,8 @@ export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
   acxiom:
     "https://www.acxiom.de/datenschutz/datenschutzinformationen-fuer-verbraucher-und-firmendatenbank/",
   azDirect: "https://www.az-direct.com/site/faq",
+  deutschePostDirekt:
+    "https://www.deutschepost.de/dam/jcr%3Ad2c20ba5-1b40-45c3-ab68-5ab2373b4119/dp-ddp-informationen-zur-dv-fuer-av-und-adressabgleich.pdf",
 };
 export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY = "de.postal-suppression";
 

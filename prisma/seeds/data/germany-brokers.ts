@@ -13,6 +13,7 @@ type Route = Pick<
 > & {
   instructions: string;
   evidence: string;
+  coverageScope?: string;
 };
 
 const reviewedAt = "2026-12-09T00:00:00.000Z";
@@ -59,10 +60,40 @@ const routes: Route[] = [
     evidence:
       "The postal advertising FAQ gives the mailing address, asks for a full postal address for matching and describes the steps for a direct-marketing objection. The Direct Mail product page describes German address coverage.",
   },
+  {
+    slug: "deutsche-post-direkt",
+    legalName: "Deutsche Post Direkt GmbH",
+    websiteUrl: "https://www.deutschepost.de/de/d/deutsche-post-direkt.html",
+    sourceUrl: GERMANY_POSTAL_SUPPRESSION_SOURCES.deutschePostDirekt,
+    sourceTitle:
+      "Deutsche Post Direkt, address leasing and matching privacy notice, sections 1, 2, 7 and 8",
+    postalAddress: "Deutsche Post Direkt GmbH\nJunkersring 57\n53844 Troisdorf\nGermany",
+    additionalSources: [
+      {
+        title: "Deutsche Post Direkt, privacy page and linked consumer notice",
+        url: "https://www.deutschepost.de/de/d/deutsche-post-direkt/deutsche-post-direkt-datenschutz.html",
+      },
+      {
+        title: "Deutsche Post Direkt, company imprint",
+        url: "https://www.deutschepost.de/de/d/deutsche-post-direkt/deutsche-post-direkt-impressum.html",
+      },
+    ],
+    instructions:
+      "Use this route only to object to Deutsche Post Direkt’s use of consumer address-leasing data for postal direct marketing. Include your name and current mailing address to help match the record. Leave identity documents and date of birth out of the initial letter. The company describes keeping your address on its advertising suppression list. Mail already selected or prepared may still arrive. Requests about erasure, address matching, delivery or forwarding are separate.",
+    evidence:
+      "Section 1 names the controller and postal contact. Sections 2, 7 and 8 explain consumer address leasing, the objection through that contact, and the advertising suppression list. The company imprint confirms the postal address. The notice gives no fixed mandatory matching fields for the postal objection.",
+    coverageScope:
+      "Deutsche Post Direkt’s use of consumer address-leasing data for postal direct marketing",
+  },
 ];
 
 export const GERMANY_BROKER_PILOT: readonly ReviewedPostalBrokerSeed[] = routes.map(
-  ({ instructions, evidence, ...route }) => ({
+  ({
+    instructions,
+    evidence,
+    coverageScope = "the controller’s consumer postal direct marketing",
+    ...route
+  }) => ({
     ...route,
     tradingNames: [],
     category: "MARKETING_LIST_PROVIDER",
@@ -77,8 +108,7 @@ export const GERMANY_BROKER_PILOT: readonly ReviewedPostalBrokerSeed[] = routes.
       verificationNote: `${evidence} The postal instructions do not prescribe an account or an ID document for the objection.`,
       coverageType: "STATUTORY",
       coverageConfidence: "MEDIUM",
-      coverageNotes:
-        "Germany pilot for the controller’s consumer postal direct marketing under GDPR Article 21(2). Only suppression for this use was reviewed. Whether the controller has a matching record, other processing and case-specific verification or authority competence require review.",
+      coverageNotes: `Germany pilot for ${coverageScope} under GDPR Article 21(2). Only suppression for this use was reviewed. Whether the controller has a matching record, other processing and case-specific verification or authority competence require review.`,
       responseBehaviorNotes:
         "Public instructions reviewed. Delivery, matching, response time and outcome have not been observed.",
     },

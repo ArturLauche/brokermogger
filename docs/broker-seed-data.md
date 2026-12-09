@@ -74,7 +74,7 @@ provide no German route. Legal rules and templates alone provide no
 source-reviewed broker destination for a German profile.
 
 The optional [operator import](operator-catalogue.md#import-the-germany-postal-pilot)
-adds two inactive postal routes reviewed on **2026-12-09**. Each covers only
+adds three inactive postal routes reviewed on **2026-12-09**. Each covers only
 the broker’s German consumer postal direct marketing. Select **Suppression**
 and check the postal address and instructions in the broker directory. Add a
 postal address in **Vault → Addresses** and select it as a matching detail.
@@ -101,6 +101,16 @@ target can be anchored to it.
   [Postal advertising FAQ](https://www.az-direct.com/site/faq),
   [Dialog-marketing privacy notice](https://www.az-direct.com/site/dm),
   [German Direct Mail product](https://www.az-direct.com/site/multichannel-marketing-produkte/postalische-werbung/direct-mail)
+- **Deutsche Post Direkt GmbH.** The pilot covers the use of consumer address-leasing
+  data for postal direct marketing. Section 1 gives the postal contact at Junkersring
+  57, 53844 Troisdorf, which the company imprint confirms. Section 2 describes
+  consumer address leasing. Sections 7 and 8 describe the objection and the
+  advertising suppression list. Use your name and select your current mailing
+  address to help match the record. The notice gives no fixed matching fields for
+  the postal objection. Mail already selected or prepared may still arrive.
+  [Privacy page](https://www.deutschepost.de/de/d/deutsche-post-direkt/deutsche-post-direkt-datenschutz.html),
+  [Address leasing and matching notice](https://www.deutschepost.de/dam/jcr%3Ad2c20ba5-1b40-45c3-ab68-5ab2373b4119/dp-ddp-informationen-zur-dv-fuer-av-und-adressabgleich.pdf),
+  [Company imprint](https://www.deutschepost.de/de/d/deutsche-post-direkt/deutsche-post-direkt-impressum.html)
 
 These are public-source verifications of the postal path. Delivery, matching,
 languages accepted in practice, further verification, response and outcomes
@@ -108,16 +118,9 @@ remain unobserved. Suppression can retain a limited record used to respect
 the objection. Marketing already in progress may still arrive. [German data
 protection authorities’ direct-marketing guidance, section 5.1](https://www.datenschutzkonferenz-online.de/media/oh/OH-Werbung_Februar%202022_final.pdf)
 
-**Deferred.** Deutsche Post Direkt’s April 2026 supplement describes German
-address leasing. The linked consumer notice describes a postal objection, but
-a live check of that notice and the privacy landing page returned HTTP 404.
-Reconfirm a reachable official consumer route before adding it. [Address services
-supplement](https://service.postdirekt.de/portal/download/Zusatzinfo_Datenschutzkonforme_Adressloesungen_DSGVO.pdf),
-[Broker privacy landing page](https://www.postdirekt.de/datenschutz)
-
 Erasure, access, correction and non-marketing objections need
 request-specific review. The pilot also leaves Acxiom’s consent-gated form,
-electronic routes, postal forwarding or delivery, and profiles outside Germany
+electronic routes, address matching, postal forwarding or delivery, and profiles outside Germany
 out of scope. See the [German authority and timing review](legal-sources.md#germany-pilot-review).
 For future broker coverage, Austria is the first candidate for reusing
 German-language instructions with local controller and authority checks.

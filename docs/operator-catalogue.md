@@ -148,9 +148,10 @@ marketing before offering the route.
 Apply uses a preview for the same database and schema. An existing broker
 slug is preserved in full, including a custom, edited or archived entry. The
 command creates the missing entries, applicable template and audit records
-in one transaction. Run the same preview and apply on an installation that
-already imported the brokers to add the letter. It serves newly generated
-drafts. Older drafts can be regenerated for review. Existing approved
+in one transaction. On an installation with the first two brokers and the
+template, a fresh preview and apply adds only the missing inactive Deutsche
+Post Direkt entry. The template serves newly generated drafts. Older drafts
+can be regenerated for review. Existing approved
 snapshots retain the original text. Once there is nothing to create, the
 command returns `no-changes`. If catalogue state invalidates a preview, run a
 new dry run and review it before applying.
