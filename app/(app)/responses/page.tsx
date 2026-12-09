@@ -39,7 +39,7 @@ export default async function ResponsesPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Correspondence"
-        description="Correspondence across all your profiles. Review replies and match messages received at your private reply address."
+        description="Replies linked to all your profiles. Check each reply, and match any message that arrived at your private reply address to the right request."
         actions={
           <Button asChild variant="outline">
             <Link href="/requests">Open requests</Link>
@@ -82,7 +82,7 @@ export default async function ResponsesPage({
             <TableRow>
               <TableHead>Request</TableHead>
               <TableHead>Received</TableHead>
-              <TableHead>Review</TableHead>
+              <TableHead>Reply outcome</TableHead>
               <TableHead>Action</TableHead>
             </TableRow>
           </TableHeader>
@@ -124,8 +124,9 @@ export default async function ResponsesPage({
             No replies in this view
           </h2>
           <p className="text-sm text-muted-foreground">
-            Record a reply from its request page. When receiving is configured, replies to
-            your private address also appear here.
+            No replies here yet. To add one, open the request and choose “Record a reply”.
+            If email receiving is set up on this instance, replies to your private address
+            will also appear here.
           </p>
         </div>
       )}

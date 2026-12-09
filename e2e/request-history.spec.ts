@@ -209,15 +209,15 @@ test("pages private history, retains attachment choices and recovers from invali
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     await expect(
-      page.getByRole("alert").filter({ hasText: "These filters" })
-    ).toContainText("These filters or page links are invalid");
+      page.getByRole("alert").filter({ hasText: "Invalid filters" })
+    ).toContainText("Invalid filters or page link");
     await expect(page.locator("h1")).toHaveCount(1);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
     ).toBe(false);
     await page.getByRole("link", { name: "Reset filters and open first page" }).click();
     await expect(
-      page.getByRole("alert").filter({ hasText: "These filters" })
+      page.getByRole("alert").filter({ hasText: "Invalid filters" })
     ).toHaveCount(0);
   }
   for (const path of [

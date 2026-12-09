@@ -2,19 +2,33 @@
  * Human-readable labels used inside generated letters and the UI.
  * Keep in sync with StatusBadge where the same concept is shown on screen.
  */
-import type { IdentifierType, RequestType } from "@prisma/client";
+import type { IdentifierType, RequestChannel, RequestType } from "@prisma/client";
 import type { BrokerChoice } from "@/lib/brokers/choices";
 
 export const BROKER_CHOICE_LABELS: Record<BrokerChoice["route"], string> = {
-  manual: "Source-reviewed manual method",
-  email: "Source-reviewed email route",
-  practice: "Fictional practice entry",
+  manual: "Manual option — you submit it yourself",
+  email: "Email option · reviewed contact address",
+  practice: "Practice only — fictional broker, nothing is sent",
 };
 
 export const NO_RECOMMENDED_BROKERS =
-  "No matching broker has an available source-reviewed route for this location and request type. Email routes also require sending to be enabled.";
+  "No broker matches this search with a usable contact method for this location and request type. Try a different search or request type. Email sending must also be switched on for this instance.";
 export const MORE_BROKER_CHOICES =
-  "No matching brokers on this page. Continue to the next page to check more entries.";
+  "No matching brokers on this page. Go to the next page to see more.";
+
+/**
+ * How a request can reach the broker, in plain words. These describe the
+ * route, not whether anything has been sent: manual routes are never sent
+ * by this instance, and email sending still needs your approval and the
+ * instance sending switch to be on.
+ */
+export const REQUEST_CHANNEL_LABELS: Record<RequestChannel, string> = {
+  EMAIL: "Email option",
+  WEB_FORM: "Web form — you submit it yourself",
+  API: "Published API",
+  POSTAL: "Post — you send it yourself",
+  DROP: "California DROP platform — you submit it yourself",
+};
 
 export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
   FULL_NAME: "Full name",

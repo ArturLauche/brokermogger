@@ -33,12 +33,13 @@ export default async function EditDraftPage({
       </Link>
       <PageHeader
         title="Edit request draft"
-        description={`${request.broker.legalName} · Saving changes requires fresh review and approval.`}
+        description={`${request.broker.legalName} · If you save changes, you will need to review and approve the new text before it can be sent.`}
       />
       {!editable ? (
         <p className="rounded-lg border border-border bg-card p-5 text-sm leading-6 text-muted-foreground">
-          This message is in progress, has been submitted, or the request is closed.
-          Return to its history for the available next actions.
+          This draft can no longer be edited — it may already have been submitted, or the
+          request is closed. Return to the request page to see its history and the next
+          steps available.
         </p>
       ) : request.status === "APPROVED" ? (
         <form
@@ -47,8 +48,9 @@ export default async function EditDraftPage({
         >
           <input name="requestId" type="hidden" value={request.id} />
           <p className="text-sm leading-6 text-muted-foreground">
-            Approval is still active. Withdraw it before editing. If dispatch has already
-            started, its outcome must be checked first.
+            You have already approved this message, so it cannot be edited as it stands.
+            Withdraw your approval to make changes. If sending has already started, check
+            its outcome on the request page first.
           </p>
           <Button>Withdraw approval and edit</Button>
         </form>
@@ -66,7 +68,8 @@ export default async function EditDraftPage({
         </div>
       ) : (
         <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">
-          This request has no snapshot. Return to the request and create a new draft.
+          There is no saved message text for this request. Return to the request page and
+          start a new draft.
         </p>
       )}
     </div>

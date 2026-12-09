@@ -11,7 +11,7 @@ export function BrokerReadinessSummary({
   return (
     <section className="space-y-4 border-t pt-6" aria-labelledby="readiness-title">
       <h2 id="readiness-title" className="text-xl font-semibold">
-        Verification readiness
+        Can you use this broker for a request?
       </h2>
       <p className="font-medium">{readiness.label}</p>
       <p className="text-sm leading-6">{readiness.description}</p>
@@ -46,8 +46,8 @@ export function BrokerReadinessSummary({
               <p key={warning}>{warning}</p>
             ))}
             <p>
-              The 90-day review reminder does not establish legal applicability or change
-              sending permissions.
+              This 90-day reminder does not change whether sending is allowed, and it does
+              not confirm that a legal right applies to this broker.
             </p>
           </AlertDescription>
         </Alert>

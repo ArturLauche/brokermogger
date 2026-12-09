@@ -71,7 +71,7 @@ export function WorkflowForm({
   const selectionNotice =
     directory.selectionNotice ??
     (localIds.length > selectedBrokers.length
-      ? "Some broker selections were cleared because their routes are unavailable."
+      ? "Some selected brokers were removed because their contact method is no longer available. Check your selection below."
       : null);
   const toggle = (values: string[], value: string) =>
     values.includes(value) ? values.filter((id) => id !== value) : [...values, value];
@@ -98,7 +98,10 @@ export function WorkflowForm({
       <FormFeedback state={state} />
       {state.existingRequestIds?.length ? (
         <div className="space-y-2">
-          <p className="text-sm">Continue an existing request:</p>
+          <p className="text-sm">
+            A request like this already exists. Continue with the existing one instead of
+            creating a duplicate:
+          </p>
           <ul className="list-inside list-disc text-sm">
             {state.existingRequestIds.map((id, index) => (
               <li key={id}>
@@ -117,8 +120,9 @@ export function WorkflowForm({
       >
         <legend className="mb-2 text-lg font-semibold">Request type</legend>
         <p id="requestType-hint" className="text-sm text-muted-foreground">
-          These options have an applicable published rule and template. Follow-ups and
-          escalation preparation belong to an existing request.
+          Choose what you are asking the broker to do. Only request types with a published
+          rule and standard letter for this location are listed. Follow-ups and escalation
+          steps are added later, from an existing request.
         </p>
         {types.length ? (
           types.map((type) => (
@@ -139,8 +143,8 @@ export function WorkflowForm({
           ))
         ) : (
           <p className="text-sm">
-            No initial request types are published for this location. An instance
-            maintainer can review the catalogue.
+            No request type is available for this location yet. The instance maintainer
+            needs to add one before you can start a request here.
           </p>
         )}
         <FieldError id="requestType-error" message={state.fieldErrors.requestType} />
@@ -152,8 +156,9 @@ export function WorkflowForm({
       >
         <legend className="text-lg font-semibold">Identifiers to include</legend>
         <p id="identifierIds-hint" className="text-sm text-muted-foreground">
-          Select the details the broker needs to match the person. Only selected
-          identifiers are included in the draft.
+          Select the details the broker needs to match the person. Only selected details
+          will be included in the draft — this also applies when you are acting for
+          another adult with their consent.
           {postalAddressRequired && (
             <>
               {" "}
@@ -209,16 +214,16 @@ export function WorkflowForm({
         <legend className="text-lg font-semibold">Brokers</legend>
         <p id="brokerIds-hint" className="text-sm text-muted-foreground">
           {mode === "practice"
-            ? "Practise with fictional entries and simulated delivery."
-            : "Choose a source-reviewed method for this profile and request type. Submission is checked during review."}{" "}
-          You can choose up to {MAX_BROKERS_PER_WORKFLOW} brokers.
+            ? "Practice mode: fictional brokers only, with simulated delivery. Nothing you do here contacts a real broker."
+            : "Only brokers with a reviewed contact method for this location and request type are shown. An email is only sent after you approve the exact message and email sending is switched on for this instance; a reviewed address is not a guarantee of delivery. For the manual option, you submit the approved message yourself."}{" "}
+          You can select up to {MAX_BROKERS_PER_WORKFLOW} brokers.
         </p>
         <Link
           className="block w-fit text-sm underline"
           href={`/requests/new?${otherMode}`}
         >
           {mode === "practice"
-            ? "Return to recommendations"
+            ? "Back to recommended brokers"
             : "Practise with fictional brokers"}
         </Link>
         <div className="flex flex-wrap items-end gap-3">
@@ -252,7 +257,9 @@ export function WorkflowForm({
           </Button>
         </div>
         <p className="text-sm" role="status">
-          {searching ? "Updating broker choices…" : `${selectedBrokers.length} selected.`}
+          {searching
+            ? "Updating the broker list…"
+            : `${selectedBrokers.length} broker${selectedBrokers.length === 1 ? "" : "s"} selected.`}
           {!searching && selectionNotice ? (
             <span className="block">{selectionNotice}</span>
           ) : null}
@@ -297,7 +304,7 @@ export function WorkflowForm({
                       className="block text-muted-foreground"
                     >
                       {BROKER_CHOICE_LABELS[broker.route]}
-                      {broker.sourceReviewDue ? " · Source review due" : ""}
+                      {broker.sourceReviewDue ? " · Source needs a fresh check" : ""}
                     </span>
                   </span>
                 </label>
@@ -308,7 +315,7 @@ export function WorkflowForm({
               {directory.nextCursor
                 ? MORE_BROKER_CHOICES
                 : mode === "practice"
-                  ? "No fictional entries match this search and request type."
+                  ? "No fictional practice broker matches this search and request type."
                   : NO_RECOMMENDED_BROKERS}
             </p>
           ) : null}

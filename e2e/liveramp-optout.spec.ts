@@ -104,7 +104,7 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
   await page.getByText("Detailed request counts", { exact: true }).click();
   const summary = page.getByRole("region", { name: "Request summary" });
   const sent = summary.locator("dl > div").filter({
-    has: page.getByText("Requests sent", { exact: true }),
+    has: page.getByText("Requests with a submission record", { exact: true }),
   });
   await expect(sent.locator("dd")).toHaveText("1");
 

@@ -134,6 +134,14 @@ test("edits and approves a manual request, records submission, then confirms a r
     .check();
   await page.getByRole("button", { name: "Record submission", exact: true }).click();
   await expect(page).toHaveURL(/saved=submission/);
+  // Narrow viewport: the practice status guidance stays readable and the
+  // page does not overflow horizontally.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(page.getByText(/Practice request with a fictional broker/)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(360);
+  await page.setViewportSize(desktop);
   await expect(
     page.getByText("Estimated response target", { exact: true })
   ).toBeVisible();
@@ -142,7 +150,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByRole("region", { name: "Upcoming deadlines" }).getByRole("link")
   ).toHaveCount(0);
-  await expect(page.getByText(/^Practice manual submission recorded for /)).toBeVisible();
+  await expect(page.getByText(/^Practice submission recorded for /)).toBeVisible();
   await expect(submit).toHaveCount(0);
   await page.goto(requestUrl);
   await page.getByText("Record original receipt date", { exact: true }).click();
@@ -179,12 +187,12 @@ test("edits and approves a manual request, records submission, then confirms a r
     .getByRole("button", { name: "Prepare follow-up", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Follow-up scheduled", exact: true })
+    page.getByRole("heading", { name: "Follow-up being prepared", exact: true })
   ).toBeVisible();
   await processFollowUp(requestId, true);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Follow-up preparation needs a retry" })
+    page.getByRole("heading", { name: "The follow-up could not be prepared" })
   ).toBeVisible();
   // Hold the retry POST so the fixture exercises an action still in flight.
   let releaseRetry!: () => void;
@@ -204,11 +212,11 @@ test("edits and approves a manual request, records submission, then confirms a r
       page.getByRole("button", { name: "Scheduling…", exact: true })
     ).toBeDisabled();
     await expect(
-      page.getByRole("heading", { name: "Follow-up preparation needs a retry" })
+      page.getByRole("heading", { name: "The follow-up could not be prepared" })
     ).toBeVisible();
     releaseRetry();
     await expect(
-      page.getByRole("heading", { name: "Follow-up scheduled", exact: true })
+      page.getByRole("heading", { name: "Follow-up being prepared", exact: true })
     ).toBeVisible();
   } finally {
     releaseRetry();
@@ -236,7 +244,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(page).toHaveURL(/saved=submission/);
   await page.getByRole("button", { name: "Prepare final reminder", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Final reminder scheduled", exact: true })
+    page.getByRole("heading", { name: "Final reminder being prepared", exact: true })
   ).toBeVisible();
   await processFollowUp(requestId, false, 2);
   await page.getByRole("button", { name: "Refresh status" }).click();
@@ -416,7 +424,7 @@ async function expectNoRealDashboardCounts(page: Page) {
   await page.getByText("Detailed request counts", { exact: true }).click();
   const summary = page.getByRole("region", { name: "Request summary" });
   for (const label of [
-    "Requests sent",
+    "Requests with a submission record",
     "Awaiting broker response",
     "Upcoming deadlines",
   ]) {

@@ -54,9 +54,9 @@ export function ReceiptForm({
           aria-describedby="original-receipt-hint original-receipt-error"
         />
         <p id="original-receipt-hint" className="text-sm text-muted-foreground">
-          Why we ask: a broker acknowledgement or postal receipt can replace a dispatch
-          estimate. Use the original request’s receipt date, not a later follow-up.
-          Reminder times use {timeZone}.
+          Why we ask: a broker acknowledgement or postal receipt is a firmer date than an
+          estimate based on sending. Use the original request’s receipt date, not a later
+          follow-up. Reminder times use {timeZone}.
         </p>
         <FieldError id="original-receipt-error" message={state.fieldErrors.receivedOn} />
       </div>
