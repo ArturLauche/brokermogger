@@ -27,11 +27,18 @@ export const LANDING_SECTION_LINKS: readonly PublicNavLink[] = [
 
 export interface PublicHeaderProps {
   links?: readonly PublicNavLink[];
+  /**
+   * "split" preserves the existing Log in / Sign up buttons on secondary public
+   * routes. "single" renders one Sign in action matching the passwordless
+   * /login handoff on the landing page.
+   */
+  authMode?: "split" | "single";
   className?: string;
 }
 
 export function PublicHeader({
   links = LANDING_SECTION_LINKS,
+  authMode = "split",
   className,
 }: PublicHeaderProps) {
   return (
@@ -75,12 +82,20 @@ export function PublicHeader({
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <ThemeToggle />
-          <Button asChild variant="ghost" size="sm" className="px-2 sm:px-3">
-            <Link href="/login">Log in</Link>
-          </Button>
-          <Button asChild size="sm" className="px-2.5 sm:px-3">
-            <Link href="/login">Sign up</Link>
-          </Button>
+          {authMode === "single" ? (
+            <Button asChild size="sm" className="px-3 sm:px-3.5">
+              <Link href="/login">Sign in</Link>
+            </Button>
+          ) : (
+            <>
+              <Button asChild variant="ghost" size="sm" className="px-2 sm:px-3">
+                <Link href="/login">Log in</Link>
+              </Button>
+              <Button asChild size="sm" className="px-2.5 sm:px-3">
+                <Link href="/login">Sign up</Link>
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </header>

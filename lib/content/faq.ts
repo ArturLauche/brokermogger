@@ -28,7 +28,7 @@ export const PUBLIC_FAQ_ITEMS: readonly PublicFaqItem[] = [
     id: "storage",
     question: "What happens to the data I enter?",
     answer:
-      "It stays in the instance you use. Identifiers are stored encrypted, shown masked, and used only inside requests that you approved. The interface explains for every field why it is collected.",
+      "Your data stays in the instance you use until you explicitly approve a request that sends selected identifiers to a broker. Stored identifiers are encrypted, shown masked, and every field explains why it is asked.",
   },
   {
     id: "household",
@@ -46,7 +46,7 @@ export const PUBLIC_FAQ_ITEMS: readonly PublicFaqItem[] = [
     id: "brokers",
     question: "Where does the broker list come from?",
     answer:
-      "The list that ships with the software is demonstration data. Entries stay marked as unverified until an operator has checked the contact details against the broker's own published information.",
+      "The catalogue ships with demonstration brokers for practice, reviewed manual web-form or postal routes that you submit yourself, and unverified source drafts. Automated email sending stays disabled until an operator verifies a broker's published contact details and enables external sending.",
   },
   {
     id: "export",
