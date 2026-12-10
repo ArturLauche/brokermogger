@@ -40,11 +40,11 @@ const STAGE_DISTINCTIONS = [
   },
   {
     title: "Manual or approved email",
-    body: "Web forms, postal letters, and California DROP are submitted by you and logged here. Email dispatch only runs when you approve and the instance enables sending.",
+    body: "Web forms, postal letters, and California DROP are submitted by you and logged here. Email dispatch only runs when you approve an eligible broker and both instance sending switches are enabled.",
   },
   {
-    title: "Recorded evidence, not guaranteed outcomes",
-    body: "A recorded submission or delivery receipt proves what you asked and when. Whether a broker confirms deletion or refuses is tracked separately.",
+    title: "Recorded submissions, not guaranteed outcomes",
+    body: "Brokermogger logs what was prepared, when you say you submitted it, and any receipt or broker reply you attach — it does not prove a broker received the full approved text. Whether a broker confirms deletion or refuses is tracked separately.",
   },
 ] as const;
 

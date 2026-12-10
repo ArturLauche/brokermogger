@@ -18,8 +18,8 @@ const PRINCIPLES = [
     body: "Database triggers protect audit logs, request events, approved snapshots, and consent records from silent edits. Corrections are recorded as new rows.",
   },
   {
-    title: "Four-gate outbound sending",
-    body: "An outgoing broker email requires an approved snapshot, a valid consent record, a broker the operator marked as sendable, and external sending switched on for the instance.",
+    title: "Explicit outbound sending checks",
+    body: "An outgoing broker email requires an approved snapshot, a valid consent record, an eligible broker marked as sendable by the operator, and both instance sending switches enabled.",
   },
   {
     title: "Sanitised outgoing messages",
@@ -37,7 +37,7 @@ export function SecurityPrinciples() {
       id="security"
       layout="split"
       title="How your data is handled"
-      description="Your account data stays in the instance you use until you explicitly approve a request that sends selected identifiers to a broker. Every safeguard here is enforced in the open-source code."
+      description="Brokermogger does not send request details to data brokers without your explicit approval. Sign-in links and optional account emails use the instance's configured mail provider. Every safeguard here is enforced in the open-source code."
     >
       <dl className="divide-y divide-border border-y border-border">
         {PRINCIPLES.map((principle) => (

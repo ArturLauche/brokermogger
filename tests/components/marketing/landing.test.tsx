@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { PublicHeader } from "@/components/layout/public-header";
 import { CountryCoverage } from "@/components/marketing/country-coverage";
 import { Hero } from "@/components/marketing/hero";
+import { HowItWorks } from "@/components/marketing/how-it-works";
 import { OpenSourceHosting } from "@/components/marketing/open-source-hosting";
+import { SecurityPrinciples } from "@/components/marketing/security-principles";
+import { PUBLIC_FAQ_ITEMS } from "@/lib/content/faq";
 
 describe("Landing page components", () => {
   it("renders a plain-English H1, single /login hero CTA, and non-interactive synthetic preview", () => {
@@ -95,5 +98,26 @@ describe("Landing page components", () => {
       "href",
       "/login"
     );
+  });
+
+  it("keeps privacy, manual submission, and dual-switch sending claims accurate", () => {
+    const { container: securityContainer } = render(<SecurityPrinciples />);
+    const securityText = securityContainer.textContent ?? "";
+    expect(securityText).toMatch(/configured mail provider/i);
+    expect(securityText).toMatch(/both instance sending switches/i);
+    expect(securityText).not.toMatch(/stays in the instance/i);
+    expect(securityText).not.toMatch(/four-gate/i);
+
+    const { container: workflowContainer } = render(<HowItWorks />);
+    const workflowText = workflowContainer.textContent ?? "";
+    expect(workflowText).toMatch(/does not prove a broker received/i);
+    expect(workflowText).toMatch(/both instance sending switches/i);
+
+    const storageFaq = PUBLIC_FAQ_ITEMS.find((item) => item.id === "storage");
+    expect(storageFaq?.answer).toMatch(/configured mail provider/i);
+    expect(storageFaq?.answer).not.toMatch(/stays in the instance/i);
+
+    const sendingFaq = PUBLIC_FAQ_ITEMS.find((item) => item.id === "sending");
+    expect(sendingFaq?.answer).toMatch(/both instance sending switches/i);
   });
 });

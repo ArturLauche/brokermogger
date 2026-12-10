@@ -111,7 +111,7 @@ export function CountryCoverage() {
             The shipped catalogue includes fictional practice brokers, reviewed manual
             web-form or postal routes you submit yourself, and inactive source drafts.
             Real email sending stays off until an operator verifies a broker and enables
-            external sending.
+            both instance sending switches.
           </p>
         </div>
       </div>
