@@ -1,6 +1,8 @@
 /**
- * Closing call to action. Both buttons lead to the same sign in screen: the
- * one time link works for a new account and for an existing one.
+ * Closing call to action inside the continuous architectural rail.
+ *
+ * One clear action to `/login` matching the passwordless email-link flow used
+ * for both new and returning accounts.
  */
 import Link from "next/link";
 
@@ -11,31 +13,29 @@ export function ClosingCta() {
     <section
       id="get-started"
       aria-labelledby="get-started-heading"
-      className="border-t border-border bg-card"
+      className="scroll-mt-16 border-t border-border bg-muted/40"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 md:py-20">
-        <div className="flex flex-col justify-between gap-6 rounded-xl border border-border bg-background p-7 md:flex-row md:items-center md:p-10">
-          <div className="flex max-w-xl flex-col gap-2">
-            <h2
-              id="get-started-heading"
-              className="font-heading text-2xl leading-tight font-semibold tracking-[-0.025em] text-balance md:text-[1.75rem]"
-            >
-              Start with one request
-            </h2>
-            <p className="text-sm leading-6 text-pretty text-muted-foreground">
-              Create an account, describe one profile and prepare a single request. You
-              can look at everything the product would send before you approve it, and you
-              can stop at any point.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-3">
-            <Button asChild size="lg">
-              <Link href="/login">Create an account</Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link href="/login">Log in</Link>
-            </Button>
-          </div>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-12 sm:px-6 md:flex-row md:items-center md:justify-between md:py-14 lg:border-x lg:border-border lg:px-8">
+        <div className="flex max-w-xl flex-col gap-2">
+          <h2
+            id="get-started-heading"
+            className="font-heading text-2xl leading-tight font-semibold tracking-[-0.025em] text-balance md:text-[1.75rem]"
+          >
+            Start with one request
+          </h2>
+          <p className="text-sm leading-6 text-pretty text-muted-foreground">
+            Sign in with a one-time email link, prepare a draft for a single broker, and
+            read every word before deciding whether to submit it. You can stop or delete
+            your data at any point.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
+          <Button asChild size="lg">
+            <Link href="/login">Sign in with email</Link>
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Same one-time email link for new and returning users. No password or payment.
+          </p>
         </div>
       </div>
     </section>

@@ -28,7 +28,7 @@ export const PUBLIC_FAQ_ITEMS: readonly PublicFaqItem[] = [
     id: "storage",
     question: "What happens to the data I enter?",
     answer:
-      "It stays in the instance you use. Identifiers are stored encrypted, shown masked, and used only inside requests that you approved. The interface explains for every field why it is collected.",
+      "Brokermogger does not send request details to data brokers until you explicitly approve a request. Stored identifiers are encrypted and shown masked, every field explains why it is asked, and sign-in or optional account emails use the instance's configured mail provider.",
   },
   {
     id: "household",
@@ -40,13 +40,13 @@ export const PUBLIC_FAQ_ITEMS: readonly PublicFaqItem[] = [
     id: "sending",
     question: "Can the product send something without me?",
     answer:
-      "No. A broker message requires your approval of the exact text, a valid consent record for the profile, a broker the operator marked as sendable, and external sending enabled for the instance.",
+      "No. A broker email requires your approval of the exact text, a valid consent record for the profile, an eligible broker marked as sendable by the operator, and both instance sending switches enabled.",
   },
   {
     id: "brokers",
     question: "Where does the broker list come from?",
     answer:
-      "The list that ships with the software is demonstration data. Entries stay marked as unverified until an operator has checked the contact details against the broker's own published information.",
+      "The catalogue ships with demonstration brokers for practice, reviewed manual web-form or postal routes that you submit yourself, and unverified source drafts. Automated email sending stays disabled until an operator verifies a broker's published contact details and enables both instance sending switches.",
   },
   {
     id: "export",
