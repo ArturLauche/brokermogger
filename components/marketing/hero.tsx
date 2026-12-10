@@ -23,9 +23,9 @@ export function Hero() {
             </h1>
             <p className="max-w-2xl text-[15.5px] leading-7 text-pretty text-muted-foreground sm:text-[17px] sm:leading-[1.6]">
               Data brokers collect and resell personal details without asking you.
-              Brokermogger prepares privacy requests for your jurisdiction and tracks
-              every reply — you inspect and approve the exact wording before anything is
-              sent.
+              Brokermogger prepares privacy requests for your jurisdiction and helps you
+              track deadlines and log broker replies. You inspect and approve the exact
+              wording before request details are sent to a broker.
             </p>
           </div>
 

@@ -10,7 +10,7 @@ export const SITE_NAME = "Brokermogger";
 export const SITE_TAGLINE = "Prepare, approve and track your own privacy requests";
 
 export const SITE_DESCRIPTION =
-  "Brokermogger is a free and open source privacy request desk. It prepares privacy requests to data brokers, shows you the exact text, and sends nothing without your approval.";
+  "Brokermogger is a free and open source privacy request desk. It prepares privacy requests to data brokers, shows you the exact text, and sends no request details to a broker without your approval.";
 
 export const SITE_SHORT_DESCRIPTION =
   "Prepare, approve and track your own privacy requests. Free, open source and self hostable.";

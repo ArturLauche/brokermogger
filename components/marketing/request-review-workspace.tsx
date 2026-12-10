@@ -128,7 +128,7 @@ export function RequestReviewWorkspace() {
           <div className="border-t border-border bg-muted/35 px-4 py-3.5 sm:px-6 lg:px-8">
             <div className="flex items-center gap-2 text-xs font-medium text-foreground">
               <LockIcon aria-hidden="true" className="size-3.5 shrink-0" />
-              <span>What happens next — nothing leaves without your approval</span>
+              <span>What happens next: review before sending to a broker.</span>
             </div>
             <ol className="mt-2.5 grid gap-2 sm:grid-cols-3">
               {NEXT_STEPS.map((item) => (

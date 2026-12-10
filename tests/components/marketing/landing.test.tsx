@@ -7,6 +7,7 @@ import { Hero } from "@/components/marketing/hero";
 import { HowItWorks } from "@/components/marketing/how-it-works";
 import { OpenSourceHosting } from "@/components/marketing/open-source-hosting";
 import { SecurityPrinciples } from "@/components/marketing/security-principles";
+import { SITE_DESCRIPTION } from "@/lib/config/site";
 import { PUBLIC_FAQ_ITEMS } from "@/lib/content/faq";
 
 describe("Landing page components", () => {
@@ -38,6 +39,21 @@ describe("Landing page components", () => {
     expect(within(preview).queryAllByRole("button")).toHaveLength(0);
     expect(within(preview).queryAllByRole("checkbox")).toHaveLength(0);
     expect(preview.textContent ?? "").not.toMatch(/\bremoved\b/i);
+
+    expect(
+      screen.getByText(/track deadlines and log broker replies/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/before request details are sent to a broker/i)
+    ).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toMatch(/tracks\s+every reply/i);
+    expect(document.body.textContent ?? "").not.toMatch(/before anything is sent/i);
+    expect(
+      within(preview).getByText(/What happens next: review before sending to a broker/)
+    ).toBeInTheDocument();
+    expect(preview.textContent ?? "").not.toMatch(
+      /nothing leaves without your approval/i
+    );
   });
 
   it("distinguishes supported legal rules from contactable brokers in coverage", () => {
@@ -115,6 +131,22 @@ describe("Landing page components", () => {
     const workflowText = workflowContainer.textContent ?? "";
     expect(workflowText).toMatch(/does not prove a broker received/i);
     expect(workflowText).toMatch(/both instance sending switches/i);
+    expect(workflowText).toMatch(
+      /No request details are sent to a broker until you confirm/i
+    );
+    expect(workflowText).not.toMatch(/Nothing is sent until you confirm/i);
+    expect(workflowText).toMatch(/Submit and log replies/i);
+    expect(workflowText).not.toMatch(/Submit and track replies/i);
+
+    expect(SITE_DESCRIPTION).toMatch(
+      /no request details to a broker without your approval/i
+    );
+    expect(SITE_DESCRIPTION).not.toMatch(/sends nothing without your approval/i);
+
+    const deletionFaq = PUBLIC_FAQ_ITEMS.find((item) => item.id === "deletion");
+    expect(deletionFaq?.answer).toMatch(/you log any reply/i);
+    expect(deletionFaq?.answer).not.toMatch(/sends it after your approval/i);
+    expect(deletionFaq?.answer).not.toMatch(/records the answer/i);
 
     const storageFaq = PUBLIC_FAQ_ITEMS.find((item) => item.id === "storage");
     expect(storageFaq?.answer).toMatch(/configured mail provider/i);
