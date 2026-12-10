@@ -65,9 +65,9 @@ test("reviews and records a synthetic Jannausch postal access request", async ({
     await reply.check();
     await generate.click();
     const companyRequired = "Select a company name to prepare this request.";
-    await expect(
-      page.getByRole("alert").filter({ hasText: companyRequired })
-    ).toHaveText(companyRequired);
+    await expect(page.getByRole("alert").filter({ hasText: companyRequired })).toHaveText(
+      companyRequired
+    );
     expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
 
     await page
