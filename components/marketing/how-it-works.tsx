@@ -24,11 +24,11 @@ const STEPS: readonly Step[] = [
   {
     number: "03",
     title: "Review and approve text",
-    body: "Read the rendered letter, destination, legal basis, and included identifiers. Nothing is sent until you confirm it, locking an immutable approval snapshot.",
+    body: "Read the rendered letter, destination, legal basis, and included identifiers. No request details are sent to a broker until you confirm it, locking an immutable approval snapshot.",
   },
   {
     number: "04",
-    title: "Submit and track replies",
+    title: "Submit and log replies",
     body: "Send via an enabled email route or submit manually through the broker's web form or post. Log submission dates, store replies as evidence, and follow statutory deadlines.",
   },
 ];

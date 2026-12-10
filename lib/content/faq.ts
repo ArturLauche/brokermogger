@@ -22,7 +22,7 @@ export const PUBLIC_FAQ_ITEMS: readonly PublicFaqItem[] = [
     id: "deletion",
     question: "Will my data actually be deleted?",
     answer:
-      "That depends on the broker and on the law that applies to them. The product prepares the request, sends it after your approval and records the answer. It cannot compel anyone to act.",
+      "That depends on the broker and on the law that applies to them. The product prepares the request for your review; you submit it yourself, or it is emailed only where an enabled route applies, and you log any reply. It cannot compel anyone to act.",
   },
   {
     id: "storage",
