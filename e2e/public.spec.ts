@@ -22,15 +22,31 @@ test.describe("public screens", () => {
       await context.close();
     }
   });
-  test("landing explains the product without a paywall", async ({ page }) => {
+  test("landing explains the product without a paywall and hands off cleanly to /login", async ({
+    page,
+  }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/data broker/i);
     await expect(page.getByText(/not a law firm/i).first()).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /create an account/i }).first()
-    ).toBeVisible();
-    const results = await new AxeBuilder({ page }).analyze();
+    await expect(page.getByText(/Draft · Not sent/i)).toBeVisible();
+
+    for (const anchor of ["how-it-works", "coverage", "limitations", "security", "faq"]) {
+      await expect(page.locator(`#${anchor}`)).toBeAttached();
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
     expect(results.violations).toEqual([]);
+
+    const primaryCta = page.getByRole("link", { name: /sign in with email/i }).first();
+    await expect(primaryCta).toBeVisible();
+    await primaryCta.click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(
+      page.getByRole("heading", { name: /sign in to brokermogger/i })
+    ).toBeVisible();
   });
 
   test("sign in form is labelled and does not enumerate accounts", async ({ page }) => {
