@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { accountEmailIndex } from "../lib/security/accountEmail";
+import { maskIdentifier } from "../lib/security/masking";
 import { importGermanyPostalRightsCatalogue } from "../prisma/catalogue/germany";
 import { PrismaClient } from "./db";
 import { expect, test } from "./fixtures";
@@ -8,144 +10,290 @@ import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers"
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
-test("reviews and records a synthetic Jannausch postal access request", async ({
-  page,
-  baseURL,
-}) => {
-  await page.route("**/*", (route) =>
-    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
-  );
-  const db = new PrismaClient();
-  const url = process.env.DATABASE_URL!;
-  let activatedId: string | undefined;
-  try {
-    const plan = await importGermanyPostalRightsCatalogue(db, url);
-    if (plan.status === "eligible")
-      expect(await importGermanyPostalRightsCatalogue(db, url, plan)).toMatchObject({
-        status: "applied",
-      });
-    const broker = await db.broker.findUniqueOrThrow({
-      where: { slug: "jannausch-dialogmarketing" },
-    });
-    expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
+const cases = [
+  {
+    slug: "jannausch-dialogmarketing",
+    type: "ACCESS",
+    label: "access",
+    matching: "Example Company Fixture",
+    matchingType: "EMPLOYER",
+    matchingLabel: "Employer name",
+    matchingField: "Employer for matching",
+    reply: "selected-reply@example.org",
+    wrongReply: "other-contact@example.net",
+    replyType: "EMAIL",
+    replyLabel: "Email address",
+    replyOption: (value: string) => `Please use ${value} to arrange a secure response.`,
+    article: /Under Article 15 GDPR/,
+    subject: /^Subject: Business contact data access request/,
+    destination: /32602 Vlotho/,
+  },
+  {
+    slug: "media-information-systems-deutschland",
+    type: "DELETION",
+    label: "Deletion / erasure",
+    matching: "1 Match Road, 00000 Example Town, Germany",
+    matchingType: "POSTAL_ADDRESS",
+    matchingLabel: "Postal address",
+    matchingField: "Postal address for matching",
+    reply: "2 Reply Road, 00010 Example Town, Germany",
+    wrongReply: "3 Alternate Road, 00020 Example Town, Germany",
+    replyType: "POSTAL_ADDRESS",
+    replyLabel: "Postal address",
+    replyOption: (value: string) =>
+      `Please reply by post to ${value} and confirm what action you took.`,
+    article: /consumer marketing database where Article 17 GDPR applies/,
+    subject: /^Subject: Marketing database erasure request/,
+    destination: /82031 Grünwald/,
+  },
+] as const;
 
-    const email = `germany-access-${randomUUID()}@example.org`;
-    await signIn(page, email);
-    await page.goto("/onboarding");
-    await fillProfile(page, email, "Alex Sample");
-    await page.getByLabel("Country of residence").selectOption("DE");
-    await page.getByRole("button", { name: "Finish setup" }).click();
-    await expect(page).toHaveURL(/\/dashboard/);
+async function saveIdentifier(
+  page: Page,
+  type: "EMPLOYER" | "POSTAL_ADDRESS" | "EMAIL",
+  value: string,
+  label: string
+) {
+  await page.goto("/vault");
+  if (type === "POSTAL_ADDRESS")
+    await page.getByRole("tab", { name: "Addresses" }).click();
+  await page.getByLabel("Type", { exact: true }).selectOption(type);
+  await page
+    .getByLabel(type === "EMAIL" ? "Email address (required)" : "Value (required)")
+    .fill(value);
+  await page.getByLabel("Label (optional)").fill(label);
+  await page.getByRole("button", { name: "Add identifier", exact: true }).click();
+  await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+}
 
-    await page.goto(`/brokers/${broker.id}`);
-    await expect(page.getByRole("link", { name: "Check request options" })).toHaveCount(
-      0
+for (const scenario of cases) {
+  test(`reviews and records the explicit reply contact for ${scenario.slug}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
     );
-    const user = await db.user.update({
-      where: { emailBi: accountEmailIndex(email) },
-      data: { role: "INSTANCE_ADMIN" },
-    });
-    await page.goto(`/admin/brokers/${broker.id}`);
-    await page
-      .getByLabel("Active in the directory", { exact: true })
-      .selectOption("true");
-    activatedId = broker.id;
-    await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
-
-    await page.goto(`/brokers/${broker.id}`);
-    await expect(page.getByText(/German address catalogue/)).toBeVisible();
-    await page.getByRole("link", { name: "Check request options" }).click();
-    await expect(page.getByRole("radio", { name: "access", exact: true })).toBeChecked();
-    await expect(page.getByRole("checkbox", { name: broker.legalName })).toBeChecked();
-    const workflow = page.url();
-    const reply = page.getByRole("checkbox", { name: /^Email address/ });
-    const generate = page.getByRole("button", { name: "Generate drafts" });
-    await expect(reply).not.toBeChecked();
-    await reply.check();
-    await generate.click();
-    const companyRequired = "Select a company name to prepare this request.";
-    await expect(page.getByRole("alert").filter({ hasText: companyRequired })).toHaveText(
-      companyRequired
-    );
-    expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
-
-    await page
-      .getByRole("group", { name: "Identifiers to include" })
-      .getByRole("link", {
-        name: "Vault",
-        exact: true,
-      })
-      .click();
-    const company = "Example Company Fixture";
-    await page.getByLabel("Type", { exact: true }).selectOption("OTHER");
-    await page.getByLabel("Value (required)").fill(company);
-    await page.getByLabel("Label (optional)").fill("Company name");
-    await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-    await expect(page).toHaveURL(/\/vault\?saved=identifier/);
-
-    await page.goto(workflow);
-    const companyChoice = page.getByRole("checkbox", { name: /^Company name/ });
-    await expect(companyChoice).not.toBeChecked();
-    await companyChoice.check();
-    await reply.check();
-    await generate.click();
-    await expect(page).toHaveURL(/\/requests\?created=1/);
-    await page.getByRole("link", { name: broker.legalName, exact: true }).click();
-    await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
-    const id = new URL(page.url()).pathname.split("/").at(-1)!;
-    await page.getByRole("link", { name: "Review", exact: true }).click();
-    const preview = page.getByRole("region", { name: "Exact message" });
-    await preview.getByText("Reveal the exact message (contains personal data)").click();
-    const message = preview.getByText(/Under Article 15 GDPR/);
-    await expect(message).toContainText("business address catalogue");
-    await expect(message).toContainText(`Company name: ${company}`);
-    await expect(message).toContainText(email);
-    const body = await message.textContent();
-    const subject = await preview
-      .getByText(/^Subject: Business contact data access request/)
-      .textContent();
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "Approve for manual submission" }).click();
-    await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
-    await page.getByRole("link", { name: "Submit manually", exact: true }).click();
-    await expect(page.getByText(/32602 Vlotho/)).toBeVisible();
-    const download = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Download approved text" }).click();
-    expect(await readFile(await (await download).path(), "utf8")).toBe(
-      `${subject}\n\n${body}\n`
-    );
-    const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
-    await page.getByLabel("Confirmed receipt date (optional)").fill(date);
-    await page
-      .getByLabel(
-        "I submitted this exact approved message myself, and these dates are accurate."
-      )
-      .check();
-    await page.getByRole("button", { name: "Record submission", exact: true }).click();
-    await expect(page).toHaveURL(/saved=submission/);
-    const request = await db.removalRequest.findUniqueOrThrow({
-      where: { id },
-      include: { jurisdiction: true, manualSubmissions: true },
-    });
-    expect(request).toMatchObject({
-      status: "WAITING_FOR_BROKER",
-      channel: "POSTAL",
-      requestType: "ACCESS",
-      jurisdiction: { code: "DE" },
-      deadlineBasis: "RECORDED_RECEIPT",
-      manualSubmissions: [{ snapshotId: request.approvedSnapshotId }],
-    });
-    expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
-  } finally {
+    const db = new PrismaClient();
+    const url = process.env.DATABASE_URL!;
+    let activatedId: string | undefined;
+    let ordinaryId: string | undefined;
     try {
-      if (activatedId)
-        await db.broker.update({
-          where: { id: activatedId },
+      const plan = await importGermanyPostalRightsCatalogue(db, url);
+      if (plan.status === "eligible")
+        expect(await importGermanyPostalRightsCatalogue(db, url, plan)).toMatchObject({
+          status: "applied",
+        });
+      const broker = await db.broker.findUniqueOrThrow({
+        where: { slug: scenario.slug },
+      });
+      expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
+
+      const email = `germany-postal-${randomUUID()}@example.org`;
+      await signIn(page, email);
+      await page.goto("/onboarding");
+      await fillProfile(page, email, "Alex Sample");
+      await page.getByLabel("Country of residence").selectOption("DE");
+      await page.getByRole("button", { name: "Finish setup" }).click();
+      await expect(page).toHaveURL(/\/dashboard/);
+
+      await page.goto(`/brokers/${broker.id}`);
+      await expect(page.getByRole("link", { name: "Check request options" })).toHaveCount(
+        0
+      );
+      const user = await db.user.update({
+        where: { emailBi: accountEmailIndex(email) },
+        data: { role: "INSTANCE_ADMIN" },
+      });
+      const jurisdiction = await db.jurisdiction.findUniqueOrThrow({
+        where: { code: "DE" },
+      });
+      const syntheticSource = "https://example.org/verified-postal-fixture";
+      const ordinary = await db.broker.create({
+        data: {
+          slug: `postal-fixture-${randomUUID()}`,
+          legalName: "Synthetic ordinary reviewed broker",
+          category: "MARKETING_LIST_PROVIDER",
+          isActive: true,
+          isDemoData: false,
+          sourceUrl: syntheticSource,
+          verificationStatus: "REQUEST_METHOD_VERIFIED",
+          lastVerifiedAt: new Date(),
+          jurisdictionCoverage: {
+            create: {
+              jurisdictionId: jurisdiction.id,
+              coverageType: "STATUTORY",
+              supportedRequestTypes: [scenario.type],
+            },
+          },
+          contactMethods: {
+            create: {
+              type: "POSTAL",
+              value: "Only a synthetic destination",
+              sourceUrl: syntheticSource,
+              isVerified: true,
+              verifiedAt: new Date(),
+              verificationNote: "Synthetic directory fixture",
+            },
+          },
+        },
+      });
+      ordinaryId = ordinary.id;
+      await page.goto(`/admin/brokers/${broker.id}`);
+      await page
+        .getByLabel("Active in the directory", { exact: true })
+        .selectOption("true");
+      activatedId = broker.id;
+      await page
+        .locator("#details")
+        .getByRole("button", { name: "Save changes" })
+        .click();
+      await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
+
+      await page.goto(
+        `/requests/new?brokers=${broker.id},${ordinary.id}&type=${scenario.type}`
+      );
+      await expect(page.getByText("Select this postal broker by itself.")).toBeVisible();
+      const scopedBroker = page.getByRole("checkbox", { name: broker.legalName });
+      const ordinaryBroker = page.getByRole("checkbox", { name: ordinary.legalName });
+      await expect(scopedBroker).not.toBeChecked();
+      await expect(ordinaryBroker).not.toBeChecked();
+      await page.goto(`/brokers/${broker.id}`);
+      await page.getByRole("link", { name: "Check request options" }).click();
+      await expect(
+        page.getByRole("radio", { name: scenario.label, exact: true })
+      ).toBeChecked();
+      await expect(scopedBroker).toBeChecked();
+      await expect(ordinaryBroker).toBeDisabled();
+      const workflowUrl = page.url();
+      const matching = page.getByLabel(scenario.matchingField);
+      const reply = page.getByLabel("Letter reply contact", { exact: true });
+      await expect(matching).toHaveValue("");
+      await expect(reply).toHaveValue("");
+
+      await saveIdentifier(
+        page,
+        scenario.matchingType,
+        scenario.matching,
+        "Matching fixture"
+      );
+      await saveIdentifier(
+        page,
+        scenario.replyType,
+        scenario.wrongReply,
+        "Alternate fixture"
+      );
+      await saveIdentifier(
+        page,
+        scenario.replyType,
+        scenario.reply,
+        "Selected reply fixture"
+      );
+      await page.goto(workflowUrl);
+      await matching.selectOption({
+        label: `Matching fixture · ${scenario.matchingLabel} — ${maskIdentifier(scenario.matchingType, scenario.matching)}`,
+      });
+      await expect(reply).toHaveValue("");
+      const aliasCase =
+        scenario.type === "ACCESS" && Boolean(process.env.RESEND_RECEIVING_DOMAIN);
+      await reply.selectOption({
+        label: aliasCase
+          ? "Private receiving address"
+          : `Selected reply fixture · ${scenario.replyLabel} — ${maskIdentifier(scenario.replyType, scenario.reply)}`,
+      });
+      await page.getByRole("button", { name: "Generate drafts" }).click();
+      await expect(page).toHaveURL(/\/requests\?created=1/);
+      await page.getByRole("link", { name: broker.legalName, exact: true }).click();
+      await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      await page.getByRole("link", { name: "Review", exact: true }).click();
+      await page.getByRole("button", { name: "Back to draft", exact: true }).click();
+      await page.getByRole("button", { name: "Regenerate from profile" }).click();
+      await expect(page).toHaveURL(/\/review\?saved=1/);
+
+      const summary = page.getByRole("region", { name: "Message summary" });
+      const replyToggle = summary.getByRole("button", {
+        name: "Show letter reply contact",
+        exact: true,
+      });
+      await expect(replyToggle).toBeVisible();
+      await expect(summary.locator('[data-slot="masked-value"]')).toHaveAttribute(
+        "data-revealed",
+        "false"
+      );
+      await expect(summary.getByText(scenario.reply, { exact: true })).toHaveCount(0);
+      await replyToggle.click();
+      const revealed = aliasCase
+        ? summary.getByText(/^bm-[a-f0-9]+@replies\.example\.org$/)
+        : summary.getByText(scenario.reply, { exact: true });
+      await expect(revealed).toBeVisible();
+      const replyValue = (await revealed.textContent())!;
+      await expect(summary.getByText(scenario.wrongReply, { exact: true })).toHaveCount(
+        0
+      );
+      const preview = page.getByRole("region", { name: "Exact message" });
+      await preview
+        .getByText("Reveal the exact message (contains personal data)")
+        .click();
+      const message = preview.getByText(scenario.article);
+      await expect(message).toContainText(
+        `${scenario.matchingLabel}: ${scenario.matching}`
+      );
+      await expect(message).toContainText(scenario.replyOption(replyValue));
+      await expect(message).not.toContainText(scenario.wrongReply);
+      await expect(message).not.toContainText(email);
+      const body = await message.textContent();
+      const subject = await preview.getByText(scenario.subject).textContent();
+
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "Approve for manual submission" }).click();
+      await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
+      await page.getByRole("link", { name: "Submit manually", exact: true }).click();
+      await expect(page.getByText(scenario.destination)).toBeVisible();
+      const download = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Download approved text" }).click();
+      expect(await readFile(await (await download).path(), "utf8")).toBe(
+        `${subject}\n\n${body}\n`
+      );
+      const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
+      await page.getByLabel("Confirmed receipt date (optional)").fill(date);
+      await page
+        .getByLabel(
+          "I submitted this exact approved message myself, and these dates are accurate."
+        )
+        .check();
+      await page.getByRole("button", { name: "Record submission", exact: true }).click();
+      await expect(page).toHaveURL(/saved=submission/);
+      expect(
+        await db.removalRequest.findUniqueOrThrow({
+          where: { id },
+          include: { manualSubmissions: true },
+        })
+      ).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        channel: "POSTAL",
+        requestType: scenario.type,
+        deadlineBasis: "RECORDED_RECEIPT",
+        manualSubmissions: [{ snapshotId: expect.any(String) }],
+      });
+      expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
+      expect(
+        await db.backgroundJob.count({
+          where: { relatedRequestId: id, type: "SEND_REQUEST" },
+        })
+      ).toBe(0);
+      expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(1);
+    } finally {
+      try {
+        await db.broker.updateMany({
+          where: {
+            id: { in: [activatedId, ordinaryId].filter((id) => id !== undefined) },
+          },
           data: { isActive: false },
         });
-    } finally {
-      await db.$disconnect();
+      } finally {
+        await db.$disconnect();
+      }
     }
-  }
-});
+  });
+}

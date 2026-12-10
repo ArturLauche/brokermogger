@@ -1,3 +1,6 @@
+import { germanyPostalRight } from "@/lib/brokers/requirements";
+import { readApprovalEnvelope } from "./envelope";
+import { missingPostalReply, postalReplyChoice } from "./postalReply";
 import { z } from "zod";
 import { recordAudit } from "@/lib/audit/service";
 import { AppError } from "@/lib/core/errors";
@@ -71,6 +74,11 @@ export async function regenerateRequestDraft(
     });
     return result;
   }
+  const previous = request.snapshots[0];
+  const postalReply = previous?.envelopeHash
+    ? readApprovalEnvelope(previous).postalReply
+    : undefined;
+  if (germanyPostalRight(request.broker) && !postalReply) missingPostalReply();
   const {
     drafts: [draft],
   } = await prepareRequestDrafts(
@@ -79,9 +87,12 @@ export async function regenerateRequestDraft(
       profileId: request.profileId,
       brokerIds: [request.brokerId],
       requestType: request.requestType,
-      identifierIds: request.includedIdentifierIds,
+      identifierIds: postalReply
+        ? [postalReply.matchingIdentifierId]
+        : request.includedIdentifierIds,
+      ...(postalReply ? { replyContactId: postalReplyChoice(postalReply) } : {}),
     },
-    { id: request.id, reference: request.externalReference }
+    { id: request.id, reference: request.externalReference, postalReply }
   );
   if (!draft)
     throw new AppError({

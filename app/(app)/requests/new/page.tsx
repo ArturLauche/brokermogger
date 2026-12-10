@@ -13,10 +13,8 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
-import {
-  COMPANY_NAME_IDENTIFIER_LABEL,
-  isCompanyNameIdentifier,
-} from "@/lib/brokers/requirements";
+import { isCompanyNameIdentifier } from "@/lib/brokers/requirements";
+import { env } from "@/lib/config/env";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { requestTypeSchema } from "@/lib/validation/enums";
@@ -261,6 +259,7 @@ export default async function NewRequestPage({
         initial={{
           profileId: profile.id,
           requestType: context?.requestType ?? "",
+          replyContactId: "",
           brokerIds: directory.selected.map((broker) => broker.id).join(","),
           identifierIds: profile.identifiers
             .filter((row) => row.isPrimary)
@@ -268,10 +267,14 @@ export default async function NewRequestPage({
             .join(","),
         }}
         types={types}
+        privateReceivingAvailable={Boolean(env.RESEND_RECEIVING_DOMAIN)}
         identifiers={profile.identifiers.map((row) => ({
           id: row.id,
           type: row.type,
-          label: `${isCompanyNameIdentifier(row) ? COMPANY_NAME_IDENTIFIER_LABEL : IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
+          isEmployer: isCompanyNameIdentifier(row),
+          workspaceLabel: row.label,
+          maskedPreview: row.maskedPreview,
+          label: `${isCompanyNameIdentifier(row) ? "Employer name" : IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
         }))}
         brokers={brokers.map((broker) => ({
           id: broker.id,

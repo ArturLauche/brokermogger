@@ -36,7 +36,7 @@ export const GERMANY_POSTAL_RIGHTS_BROKERS = [
     ],
     supportedRequestTypes: [GERMANY_POSTAL_RIGHTS.access.requestType],
     instructions:
-      "Use Access if your business contact details may be in Jannausch’s German address catalogue of people in advertising-relevant roles. Jannausch accepts a free-form postal request. Include your name and the company where you work so it can locate the record. Select a reply address or email so it can arrange a secure reply. Review and approve the letter, then print and post it yourself.",
+      "Use Access if your business contact details may be in Jannausch’s German address catalogue of people in advertising-relevant roles. Jannausch accepts a free-form postal request. Select the employer of the person named in the request so Jannausch can match their name and business record. Separately choose a contact for a secure reply, including the private receiving address where available. Review and approve the letter, then print and post it yourself.",
     verifiedManualRoute: {
       ...review,
       verificationNote:
@@ -68,7 +68,7 @@ export const GERMANY_POSTAL_RIGHTS_BROKERS = [
     ],
     supportedRequestTypes: [GERMANY_POSTAL_RIGHTS.erasure.requestType],
     instructions:
-      "Use Deletion / erasure for the German controller’s consumer marketing database, for example if it was named as the address source on mail you received. Select a current postal address for matching and a postal reply. The company describes erasure as a separate choice from its advertising suppression list. Your details could be collected again after erasure, and the company says it retains correspondence for three years. Review and approve the letter, then print and post it yourself.",
+      "Use Deletion / erasure for the German controller’s consumer marketing database, for example if it was named as the address source on mail you received. Select a current postal address for matching, then explicitly select a postal reply address. The company describes erasure as a separate choice from its advertising suppression list. Your details could be collected again after erasure, and the company says it retains correspondence for three years. Review and approve the letter, then print and post it yourself.",
     verifiedManualRoute: {
       ...review,
       verificationNote:

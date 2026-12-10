@@ -25,6 +25,7 @@ import {
   GERMANY_POSTAL_RIGHTS,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
 } from "@/lib/brokers/requirements";
+import { POSTAL_REPLY_PURPOSE } from "@/lib/requests/postalReply";
 
 export interface RequestTemplateVersionSeed {
   version: number;
@@ -145,7 +146,9 @@ ${footer()}`
   },
 } satisfies RequestTemplateSeed;
 
-const POSTAL_RIGHTS_IDENTIFIER_BLOCK = `The request concerns {{profile.fullName}}, resident in {{profile.country}}. Please use these details to locate the record and respond to this request.
+const POSTAL_RIGHTS_IDENTIFIER_BLOCK = `The request concerns {{profile.fullName}}, resident in {{profile.country}}.
+
+${POSTAL_REPLY_PURPOSE}
 
 {{identifiers.list}}
 
@@ -162,7 +165,7 @@ export const GERMANY_POSTAL_RIGHTS_TEMPLATES = {
     channel: "POSTAL",
     jurisdictionCode: "DE",
     isActive: true,
-    clauses: [...CLAUSES_BASE, "third-party-disclosure-list", "scope-limitation"],
+    clauses: [...CLAUSES_BASE, "third-party-disclosure-list"],
     version: {
       ...version(
         "Business contact data access request - reference {{request.reference}}",
@@ -192,7 +195,7 @@ ${footer()}`
     channel: "POSTAL",
     jurisdictionCode: "DE",
     isActive: true,
-    clauses: [...CLAUSES_BASE, "retention-exception-disclosure", "scope-limitation"],
+    clauses: [...CLAUSES_BASE, "retention-exception-disclosure"],
     version: {
       ...version(
         "Marketing database erasure request - reference {{request.reference}}",

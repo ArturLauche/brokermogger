@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
-import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GERMANY_POSTAL_RIGHTS, PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
 import {
   findPublishedTemplate,
   getInitialBrokerContext,
@@ -8,12 +8,25 @@ import {
   listEligibleContextsForBroker,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
-import { addIdentifier } from "@/lib/db/repositories/profiles";
+import { addIdentifier, updateOwnedIdentifier } from "@/lib/db/repositories/profiles";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { uploadEvidence } from "@/lib/evidence/service";
 import { dateInTimeZone } from "@/lib/format/datetime";
-import { approveRequest, generateRequests } from "@/lib/requests/lifecycle";
+import {
+  approveRequest,
+  generateRequests,
+  prepareFollowUp,
+  prepareFollowUpDraft,
+} from "@/lib/requests/lifecycle";
+import { regenerateRequestDraft, editRequestDraft } from "@/lib/requests/editing";
+import { readApprovalEnvelope } from "@/lib/requests/envelope";
+import { claimDueJobs } from "@/lib/db/repositories/jobs";
+import { receivingOwner } from "@/lib/db/repositories/inboundMailboxes";
+import { systemActor } from "@/lib/permissions/actor";
+import { resetEnvCacheForTests } from "@/lib/config/env";
+import { publishTemplate, saveDraft, startDraft } from "@/lib/admin/templates";
+import { testActor } from "../../helpers/actor";
 import { recordManualSubmission } from "@/lib/requests/manual";
 import {
   importGermanyCatalogue,
@@ -27,6 +40,13 @@ const accessSlug = "jannausch-dialogmarketing";
 const erasureSlug = "media-information-systems-deutschland";
 const companyName = "Example Company Fixture";
 const postalAddress = "1 Fixture Street, 00000 Example Town, Germany";
+const alternateAddress = "2 Reply Lane, 00000 Sample City, Germany";
+const alternateEmail = "selected@example.org";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetEnvCacheForTests();
+});
 const expansion = (apply?: { preview: string }) =>
   importGermanyPostalRightsCatalogue(testPrisma, TEST_DATABASE_URL, apply);
 const pilot = (apply?: { preview: string }) =>
@@ -137,7 +157,7 @@ describe("Germany postal access and erasure catalogue", () => {
     expect(await testPrisma.auditLog.count()).toBe(auditCount);
   });
 
-  it("preserves occupied broker slugs, modified fallbacks and retired template keys", async () => {
+  it("preserves occupied broker slugs and reports a retired letter as blocked", async () => {
     const { user, profile } = await workflowFixture({ brokerCount: 0 });
     const plan = await expansion();
     if (plan.status !== "eligible") throw new Error("Expected an expansion preview");
@@ -170,7 +190,10 @@ describe("Germany postal access and erasure catalogue", () => {
       status: "applied",
       created: [erasureSlug],
       preserve: [accessSlug],
-      templates: [{ preserved: custom.key }, { preserved: retired.key }],
+      templates: [
+        { created: GERMANY_POSTAL_RIGHTS.access.templateKey },
+        { blocked: { key: retired.key, reason: expect.stringContaining("occupied") } },
+      ],
     });
     expect(await testPrisma.broker.findUnique({ where: { slug: accessSlug } })).toEqual(
       customBroker
@@ -193,6 +216,151 @@ describe("Germany postal access and erasure catalogue", () => {
     expect(await expansion()).toMatchObject({ status: "no-changes" });
   });
 
+  it("uses the scoped letter until an operator publishes a fallback override", async () => {
+    const { user, profile } = await workflowFixture({ brokerCount: 0 });
+    await testPrisma.user.update({
+      where: { id: user.id },
+      data: { role: "INSTANCE_ADMIN" },
+    });
+    const actor = testActor(user.id, "INSTANCE_ADMIN");
+    const plan = await expansion();
+    if (plan.status !== "eligible") throw new Error("Expected an expansion preview");
+    await expansion(plan);
+    const right = GERMANY_POSTAL_RIGHTS.erasure;
+    const shipped = await testPrisma.requestTemplate.findUniqueOrThrow({
+      where: { key: "de.deletion" },
+      include: { versions: true },
+    });
+    const scoped = {
+      jurisdictionId: shipped.jurisdictionId,
+      requestType: "DELETION",
+      channel: "POSTAL",
+      germanyPostalRight: right,
+    } as const;
+    expect((await findPublishedTemplate(scoped))?.template.key).toBe(right.templateKey);
+    const draft = await startDraft(actor, {
+      templateId: shipped.id,
+      versionId: shipped.versions[0]!.id,
+      expectedUpdatedAt: shipped.updatedAt.toISOString(),
+    });
+    const revision = async () =>
+      (
+        await testPrisma.requestTemplate.findUniqueOrThrow({
+          where: { id: shipped.id },
+        })
+      ).updatedAt.toISOString();
+    await saveDraft(actor, {
+      ...draft,
+      expectedUpdatedAt: await revision(),
+      ...shipped.versions[0],
+      bodyTemplate:
+        shipped.versions[0]!.bodyTemplate + "\n\nSynthetic operator scope review.",
+      changeNotes: "Review the synthetic postal route.",
+    });
+    const broker = await testPrisma.broker.update({
+      where: { slug: erasureSlug },
+      data: { isActive: true },
+    });
+    expect((await findPublishedTemplate(scoped))?.template.key).toBe(right.templateKey);
+    expect(await expansion()).toMatchObject({
+      status: "no-changes",
+      templates: [
+        { preserved: GERMANY_POSTAL_RIGHTS.access.templateKey },
+        { preserved: right.templateKey },
+      ],
+    });
+    const edited = await testPrisma.requestTemplateVersion.findUniqueOrThrow({
+      where: { id: draft.versionId },
+    });
+    await publishTemplate(actor, {
+      ...draft,
+      expectedUpdatedAt: await revision(),
+      checksum: edited.checksum,
+      reviewed: "yes",
+    });
+    expect((await findPublishedTemplate(scoped))?.version.id).toBe(edited.id);
+    expect(await expansion()).toMatchObject({
+      status: "no-changes",
+      templates: [
+        { preserved: GERMANY_POSTAL_RIGHTS.access.templateKey },
+        {
+          preserved: shipped.key,
+          published: { version: edited.version, checksum: edited.checksum },
+        },
+      ],
+    });
+    expect(
+      await listEligibleContextsForBroker(
+        await getInitialBrokerContext(profile),
+        broker.id,
+        "recommended"
+      )
+    ).toMatchObject([{ requestType: "DELETION" }]);
+  });
+
+  it("offers a configured private receiving alias without disclosing Vault contacts", async () => {
+    const { actor, profile, input } = await workflowFixture({ brokerCount: 0 });
+    const plan = await expansion();
+    if (plan.status !== "eligible") throw new Error("Expected an expansion preview");
+    await expansion(plan);
+    const broker = await testPrisma.broker.update({
+      where: { slug: accessSlug },
+      data: { isActive: true },
+    });
+    const employer = await addIdentifier(actor, profile.id, {
+      type: "EMPLOYER",
+      value: companyName,
+    });
+    await addIdentifier(actor, profile.id, {
+      type: "POSTAL_ADDRESS",
+      value: postalAddress,
+    });
+    const access = {
+      ...input,
+      requestType: "ACCESS",
+      brokerIds: [broker.id],
+      identifierIds: [employer.id],
+      replyContactId: PRIVATE_POSTAL_REPLY,
+    };
+    await expect(generateRequests(actor, access)).rejects.toMatchObject({
+      details: { fieldErrors: { replyContactId: expect.any(String) } },
+    });
+    vi.stubEnv("RESEND_RECEIVING_DOMAIN", "replies.example.org");
+    vi.stubEnv("RESEND_API_KEY", "test-receiving-key");
+    vi.stubEnv("RESEND_WEBHOOK_SECRET", "test-webhook-key");
+    resetEnvCacheForTests();
+    const {
+      requestIds: [id],
+    } = await generateRequests(actor, access);
+    const request = await getOwnedRequest(actor, id!);
+    const draft = request.snapshots[0]!;
+    const envelope = readApprovalEnvelope(draft);
+    const alias = envelope.postalReply!.value;
+    expect(alias).toMatch(/^bm-[a-f0-9]+@replies\.example\.org$/);
+    expect(envelope.replyTo).not.toBe(alias);
+    expect(envelope.identifierIds).toEqual([employer.id]);
+    expect(envelope.postalReply).toMatchObject({
+      type: "EMAIL",
+      replyIdentifierId: null,
+    });
+    expect(draft.body).toContain(`Please use ${alias} to arrange a secure response.`);
+    expect(draft.body).toContain(`Employer name: ${companyName}`);
+    expect(draft.body).not.toContain("alex@example.org");
+    expect(draft.body).not.toContain(postalAddress);
+    expect(await receivingOwner([alias])).toBe(actor.userId);
+    await approveRequest(actor, {
+      requestId: id,
+      envelopeHash: draft.envelopeHash,
+      confirmationAccepted: true,
+    });
+    vi.stubEnv("RESEND_RECEIVING_DOMAIN", "");
+    resetEnvCacheForTests();
+    await expect(getApprovedManualMessage(actor, id!)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await testPrisma.outboundEmail.count()).toBe(0);
+  });
+
   it.each([
     [
       accessSlug,
@@ -207,8 +375,13 @@ describe("Germany postal access and erasure catalogue", () => {
   ] as const)(
     "prepares and records only the reviewed postal request for %s",
     async (slug, right, wording) => {
-      const { actor, profile, input } = await workflowFixture({
-        brokerCount: 0,
+      const {
+        actor,
+        profile,
+        input,
+        brokers: [otherBroker],
+      } = await workflowFixture({
+        brokerCount: 1,
         catalogue: ["DE", "FR"],
       });
       const plan = await expansion();
@@ -289,49 +462,120 @@ describe("Germany postal access and erasure catalogue", () => {
           testPrisma.rateLimitBucket.count(),
           testPrisma.auditLog.count(),
         ]);
+      const replyValue = isAccess ? alternateEmail : alternateAddress;
+      const chosenReply = await addIdentifier(actor, profile.id, {
+        type: isAccess ? "EMAIL" : "POSTAL_ADDRESS",
+        value: replyValue,
+      });
+      const matchingRequest = { ...scoped, identifierIds: [matching.id] };
+      const addressed = { ...matchingRequest, replyContactId: chosenReply.id };
       const before = await writes();
+      await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { verificationStatus: "CONTACT_VERIFIED" },
+      });
+      expect(
+        await listEligibleContextsForBroker(initial, broker.id, "recommended")
+      ).toEqual([]);
+      await expect(generateRequests(actor, addressed)).rejects.toMatchObject({
+        code: "BROKER_NOT_SENDABLE",
+      });
+      await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { verificationStatus: "REQUEST_METHOD_VERIFIED" },
+      });
+      await expect(
+        generateRequests(actor, { ...addressed, brokerIds: [otherBroker!.id, broker.id] })
+      ).rejects.toMatchObject({
+        details: { fieldErrors: { brokerIds: expect.any(String) } },
+      });
+      await expect(
+        generateRequests(actor, { ...addressed, identifierIds: [wrongIdentifier.id] })
+      ).rejects.toMatchObject({
+        details: { fieldErrors: { identifierIds: expect.any(String) } },
+      });
+      await expect(generateRequests(actor, matchingRequest)).rejects.toMatchObject({
+        details: { fieldErrors: { replyContactId: expect.any(String) } },
+      });
       await expect(
         generateRequests(actor, {
-          ...scoped,
-          identifierIds: [...input.identifierIds, wrongIdentifier.id],
+          ...addressed,
+          replyContactId: [chosenReply.id, input.identifierIds[0]],
         })
-      ).rejects.toMatchObject({
-        code: "VALIDATION_FAILED",
-        message: isAccess
-          ? "Select a company name to prepare this request."
-          : "Select a current postal address to prepare this request.",
-      });
-      if (isAccess)
-        await expect(
-          generateRequests(actor, { ...scoped, identifierIds: [matching.id] })
-        ).rejects.toMatchObject({
-          message: "Select an email or current postal address for the reply.",
-        });
+      ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
       expect(await writes()).toEqual(before);
       const {
         requestIds: [id],
-      } = await generateRequests(actor, {
-        ...scoped,
-        identifierIds: isAccess ? [matching.id, ...input.identifierIds] : [matching.id],
-      });
+      } = await generateRequests(actor, addressed);
+      const currentDraft = async () => (await getOwnedRequest(actor, id!)).snapshots[0]!;
+      const approve = async () =>
+        approveRequest(actor, {
+          requestId: id,
+          envelopeHash: (await currentDraft()).envelopeHash,
+          confirmationAccepted: true,
+        });
+      const employerLabel = (label: string) =>
+        updateOwnedIdentifier(actor, matching.id, {
+          type: "OTHER",
+          label,
+          value: companyName,
+        });
+      if (isAccess) {
+        await employerLabel("Unrelated note");
+        await expect(approve()).rejects.toMatchObject({ code: "CONFLICT" });
+        await employerLabel("company NAME");
+      }
+      await regenerateRequestDraft(actor, id!, (await currentDraft()).id);
+      let draft = await currentDraft();
       const request = await getOwnedRequest(actor, id!);
-      const draft = request.snapshots[0]!;
       expect(request).toMatchObject({
         channel: "POSTAL",
         legalRuleVersion: { requiresLegalReview: true },
+        includedIdentifierIds: expect.arrayContaining([matching.id, chosenReply.id]),
+        includedIdentifiers: [{ masked: matching.maskedPreview }],
+      });
+      const envelope = readApprovalEnvelope(draft);
+      expect(envelope.replyTo).not.toBe(replyValue);
+      expect(envelope.postalReply).toEqual({
+        matchingIdentifierId: matching.id,
+        replyIdentifierId: chosenReply.id,
+        type: isAccess ? "EMAIL" : "POSTAL_ADDRESS",
+        value: replyValue,
       });
       expect(draft.body).toMatch(wording);
       expect(draft.body).toContain(
-        isAccess ? `Company name: ${companyName}` : `Postal address: ${postalAddress}`
+        isAccess ? `Employer name: ${companyName}` : `Postal address: ${postalAddress}`
       );
-      await approveRequest(actor, {
-        requestId: id,
-        envelopeHash: draft.envelopeHash,
-        confirmationAccepted: true,
-      });
+      expect(draft.body).toContain(
+        isAccess
+          ? `Please use ${replyValue} to arrange a secure response.`
+          : `Please reply by post to ${replyValue} and confirm what action you took.`
+      );
+      expect(draft.body).not.toContain(`: ${replyValue}`);
+      expect(draft.body).not.toContain("alex@example.org");
+      await expect(
+        editRequestDraft(actor, {
+          requestId: id,
+          previousSnapshotId: draft.id,
+          subject: draft.subject,
+          body: draft.body.replace(replyValue, "wrong@example.org"),
+        })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await approve();
+      if (isAccess) {
+        await employerLabel("Company Name");
+        expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBe(draft.id);
+        await employerLabel("Unrelated note");
+        expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBeNull();
+        await employerLabel("Company name");
+        await regenerateRequestDraft(actor, id!, draft.id);
+        draft = await currentDraft();
+        await approve();
+      }
       expect(await getApprovedManualMessage(actor, id!)).toMatchObject({
         subject: draft.subject,
         body: draft.body,
+        envelope: { postalReply: envelope.postalReply },
       });
       expect(await testPrisma.manualSubmission.count()).toBe(0);
       const receipt = await uploadEvidence(actor, {
@@ -358,6 +602,26 @@ describe("Germany postal access and erasure catalogue", () => {
         status: "WAITING_FOR_BROKER",
         deadlineBasis: "RECORDED_RECEIPT",
       });
+      await prepareFollowUp(actor, id!);
+      const [job] = await claimDueJobs("synthetic-postal-follow-up", 1);
+      await prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
+      const reminder = await currentDraft();
+      expect(reminder.id).not.toBe(draft.id);
+      expect(reminder.body).toContain(
+        `Please reply in writing to ${replyValue} and confirm`
+      );
+      expect(reminder.body).toContain(
+        isAccess ? `Employer name: ${companyName}` : `Postal address: ${postalAddress}`
+      );
+      await regenerateRequestDraft(actor, id!, reminder.id);
+      const regeneratedReminder = await currentDraft();
+      expect(readApprovalEnvelope(regeneratedReminder).postalReply).toEqual(
+        envelope.postalReply
+      );
+      expect(regeneratedReminder.body).toContain(
+        `Please reply in writing to ${replyValue} and confirm`
+      );
+      await approve();
       expect(await testPrisma.outboundEmail.count()).toBe(0);
       expect(
         await testPrisma.backgroundJob.count({ where: { type: "SEND_REQUEST" } })

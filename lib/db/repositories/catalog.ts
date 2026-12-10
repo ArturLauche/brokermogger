@@ -33,7 +33,7 @@ import {
 import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
 import {
   GERMANY_POSTAL_RIGHTS,
-  GERMANY_POSTAL_SUPPRESSION_SOURCES,
+  POSTAL_MATCHING_PROVENANCE,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
   type GermanyPostalRight,
 } from "@/lib/brokers/requirements";
@@ -43,7 +43,7 @@ import { getSetting } from "@/lib/config/runtimeSettings";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
 import {
   germanyPostalRightTemplateScope,
-  unmodifiedPostalFallback,
+  planGermanyPostalLetter,
 } from "@/lib/templates/germanyPostal";
 
 const CATALOG_TTL_MS = 60_000;
@@ -151,6 +151,10 @@ export async function findPublishedTemplate(input: {
     channel === "POSTAL" && input.germanyPostalRight?.requestType === input.requestType
       ? input.germanyPostalRight
       : undefined;
+  if (postalRight && input.jurisdictionId) {
+    const plan = await planGermanyPostalLetter(prisma, input.jurisdictionId, postalRight);
+    return plan.kind === "effective" ? plan : null;
+  }
   const scopedRight = Object.values(GERMANY_POSTAL_RIGHTS).find(
     ({ requestType }) => requestType === input.requestType
   );
@@ -164,7 +168,6 @@ export async function findPublishedTemplate(input: {
         if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
         if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
       }
-      if (postalRight) excluded.push(unmodifiedPostalFallback(postalRight.fallbackKeys));
       const selected = await readPublishedTemplate({
         requestType: input.requestType,
         jurisdictionId,
@@ -186,11 +189,6 @@ export async function findPublishedTemplate(input: {
       genericSuppression = selected;
     }
   }
-  if (postalRight)
-    return readPublishedTemplate({
-      ...germanyPostalRightTemplateScope(postalRight),
-      jurisdictionId: input.jurisdictionId,
-    });
   if (!allowPilotTemplate) return null;
   return (
     (await readPublishedTemplate({
@@ -245,12 +243,6 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
       channel: true,
       jurisdictionId: true,
       createdById: true,
-      updatedById: true,
-      versions: {
-        where: { status: "PUBLISHED", createdById: { not: null } },
-        select: { id: true },
-        take: 1,
-      },
     },
   });
   const pilotPostalTemplate =
@@ -278,19 +270,14 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
   const templates = published.filter(
     (row) => row !== pilotPostalTemplate && !scopedRightsTemplates.includes(row)
   );
-  const postalRightsAvailable = postalRights.filter(
-    (right) =>
-      scopedRightsTemplates.some(({ key }) => key === right.templateKey) ||
-      templates.some(
-        (row) =>
-          row.requestType === right.requestType &&
-          templateChannels("POSTAL").includes(row.channel) &&
-          (!right.fallbackKeys.some((key) => key === row.key) ||
-            row.createdById !== null ||
-            row.updatedById !== null ||
-            row.versions.length > 0)
-      )
-  );
+  const postalRightsAvailable = (
+    await Promise.all(
+      postalRights.map(async (right) => {
+        const plan = await planGermanyPostalLetter(prisma, jurisdictionId, right);
+        return plan.kind === "effective" ? right : null;
+      })
+    )
+  ).filter((right) => right !== null);
   const pilotPostalTemplateAvailable = Boolean(pilotPostalTemplate);
   const templatedTypes = [
     ...templates.map((row) => row.requestType),
@@ -369,19 +356,6 @@ const directoryListSchema = pageInputSchema.extend({
   category: z.union([z.literal("all"), brokerCategorySchema]).default("all"),
   search: z.string().trim().max(100).default(""),
 });
-const POSTAL_MATCHING_PROVENANCE = {
-  where: {
-    sourceType: "OFFICIAL_PRIVACY_PAGE",
-    isDemo: false,
-    sourceUrl: {
-      in: [
-        ...Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES),
-        ...Object.values(GERMANY_POSTAL_RIGHTS).map(({ sourceUrl }) => sourceUrl),
-      ],
-    },
-  },
-  select: { sourceUrl: true },
-} satisfies Prisma.Broker$seedSourcesArgs;
 
 const DIRECTORY_SELECT = {
   ...BROKER_READINESS_SELECT,

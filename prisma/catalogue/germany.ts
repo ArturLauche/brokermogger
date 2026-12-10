@@ -1,10 +1,17 @@
 import type { PrismaClient } from "@prisma/client";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
-import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
+import {
+  GERMANY_POSTAL_RIGHTS,
+  type GermanyPostalRight,
+} from "@/lib/brokers/requirements";
 import { systemActor } from "@/lib/permissions/actor";
 import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
-import { unmodifiedPostalFallback } from "@/lib/templates/germanyPostal";
+import {
+  germanyPostalTemplateScopes,
+  planGermanyPostalLetter,
+  unmodifiedPostalFallback,
+} from "@/lib/templates/germanyPostal";
 import { GERMANY_BROKER_PILOT } from "../seeds/data/germany-brokers";
 import { GERMANY_POSTAL_RIGHTS_BROKERS } from "../seeds/data/germany-postal-rights";
 import {
@@ -29,15 +36,9 @@ async function planPostalTemplate(
   tx: Parameters<typeof lockTemplateSeedScope>[0],
   jurisdictionId: string,
   lock: boolean,
-  { template, fallbackKeys }: PostalTemplate
+  { template, right }: PostalTemplate
 ) {
-  // These are the existing template lookup scopes for a Germany postal letter.
-  const scopes = [
-    { jurisdictionId, channel: "POSTAL" },
-    { jurisdictionId, channel: "EMAIL" },
-    { jurisdictionId: null, channel: "POSTAL" },
-    { jurisdictionId: null, channel: "EMAIL" },
-  ] as const;
+  const scopes = germanyPostalTemplateScopes(jurisdictionId);
   if (lock) {
     for (const { jurisdictionId, channel } of scopes)
       await lockTemplateSeedScope(
@@ -47,29 +48,37 @@ async function planPostalTemplate(
       );
     await lockTemplateSeedKey(tx, template.key);
   }
-  const existing = await tx.requestTemplate.findFirst({
-    where: {
-      OR: [
-        // A retired or edited pilot key still belongs to the operator.
-        { key: template.key },
-        {
-          requestType: template.requestType,
-          isActive: true,
-          deletedAt: null,
-          versions: { some: { status: "PUBLISHED" } },
-          AND: [
-            { OR: [...scopes] },
-            {
-              NOT: unmodifiedPostalFallback(fallbackKeys),
-            },
-          ],
-        },
-      ],
-    },
-    select: { id: true, key: true },
-    orderBy: { key: "asc" },
-  });
-  if (existing) return { preserve: existing } as const;
+  if (right) {
+    const plan = await planGermanyPostalLetter(tx, jurisdictionId, right);
+    if (plan.kind === "effective")
+      return {
+        preserve: { id: plan.template.id, key: plan.template.key },
+        published: { version: plan.version.version, checksum: plan.version.checksum },
+      } as const;
+    if (plan.kind === "blocked")
+      return { blocked: { key: plan.key, reason: plan.reason } } as const;
+  } else {
+    const existing = await tx.requestTemplate.findFirst({
+      where: {
+        OR: [
+          { key: template.key },
+          {
+            requestType: template.requestType,
+            isActive: true,
+            deletedAt: null,
+            versions: { some: { status: "PUBLISHED" } },
+            AND: [
+              { OR: [...scopes] },
+              { NOT: unmodifiedPostalFallback(["generic.suppression"]) },
+            ],
+          },
+        ],
+      },
+      select: { id: true, key: true },
+      orderBy: { key: "asc" },
+    });
+    if (existing) return { preserve: existing } as const;
+  }
 
   const { parent, version } = templateSeedData(template, jurisdictionId);
   return {
@@ -82,9 +91,21 @@ async function planPostalTemplate(
   } as const;
 }
 
-type PostalTemplate = { template: RequestTemplateSeed; fallbackKeys: readonly string[] };
+type PostalTemplate = { template: RequestTemplateSeed; right?: GermanyPostalRight };
 type TemplatePlan = Awaited<ReturnType<typeof planPostalTemplate>>;
-type TemplateResult = { created: string } | { preserved: string };
+type TemplateResult =
+  | { created: string }
+  | { preserved: string; published?: { version: number; checksum: string } }
+  | { blocked: { key: string; reason: string } };
+type ExistingTemplatePlan = Exclude<TemplatePlan, { create: object }>;
+
+function reportExistingTemplate(plan: ExistingTemplatePlan): TemplateResult {
+  if (plan.blocked) return { blocked: plan.blocked };
+  return {
+    preserved: plan.preserve.key,
+    ...(plan.published ? { published: plan.published } : {}),
+  };
+}
 type Apply = { preview: string };
 
 /** Keep the pilot command and its preview payload compatible with existing installs. */
@@ -99,7 +120,6 @@ export function importGermanyCatalogue(
     templates: [
       {
         template: GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
-        fallbackKeys: ["generic.suppression"],
       },
     ],
     previewTemplates: ([template]) => ({ template: template! }),
@@ -113,11 +133,11 @@ export function importGermanyPostalRightsCatalogue(
   apply?: Apply
 ) {
   return importPostalPack(prisma, connectionString, apply, {
-    transition: "germany-postal-rights-v1",
+    transition: "germany-postal-rights-v2",
     brokers: GERMANY_POSTAL_RIGHTS_BROKERS,
     templates: (["access", "erasure"] as const).map((right) => ({
       template: GERMANY_POSTAL_RIGHTS_TEMPLATES[right],
-      fallbackKeys: GERMANY_POSTAL_RIGHTS[right].fallbackKeys,
+      right: GERMANY_POSTAL_RIGHTS[right],
     })),
     previewTemplates: (templates) => ({ templates }),
     reportTemplates: (templates) => ({ templates }),
@@ -182,12 +202,12 @@ async function importPostalPack<Preview, Report>(
         plans.push(
           await planPostalTemplate(tx, jurisdiction.id, Boolean(apply), template)
         );
-      if (!create.length && plans.every((plan) => plan.preserve !== undefined))
+      if (!create.length && plans.every((plan) => plan.create === undefined))
         return {
           ...scope,
           status: "no-changes",
           preserve,
-          ...reportTemplates(plans.map((plan) => ({ preserved: plan.preserve.key }))),
+          ...reportTemplates(plans.map(reportExistingTemplate)),
         } as const;
 
       const changes = { create, preserve, ...previewTemplates(plans) };
@@ -206,8 +226,8 @@ async function importPostalPack<Preview, Report>(
       const jurisdictions = new Map([["DE", jurisdiction.id]]);
       const templateResults: TemplateResult[] = [];
       for (const plan of plans) {
-        if ("preserve" in plan) {
-          templateResults.push({ preserved: plan.preserve.key });
+        if (!plan.create) {
+          templateResults.push(reportExistingTemplate(plan));
           continue;
         }
         const installed = await tx.requestTemplate.create({

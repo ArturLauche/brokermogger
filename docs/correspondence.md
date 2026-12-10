@@ -28,6 +28,13 @@ sender or reply configuration between rendering and persistence rejects the draf
 without consuming quota. Text-only editing cannot silently adopt another reply
 identity: regenerate and review a new snapshot. Historical messages remain intact.
 
+The scoped Germany postal letters seal an explicit letter reply contact
+separately from email transport. Jannausch offers the private receiving
+address when configured. Media Information Systems uses a selected postal
+reply address. Regeneration and reminders reuse the sealed choice. Start a
+new request when the old choice is unavailable or an earlier draft has no
+recorded choice.
+
 Manual recording works without a receiving provider. To enable receiving:
 
 1. Configure a receiving domain in Resend according to its

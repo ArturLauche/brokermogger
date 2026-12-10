@@ -5,14 +5,25 @@ import type { RequestType } from "@prisma/client";
 import { recordAudit } from "@/lib/audit/service";
 import { evaluateBrokerSendable, selectRequestDelivery } from "@/lib/brokers/sendable";
 import {
-  COMPANY_NAME_IDENTIFIER_LABEL,
+  allowsGermanyPostalRight,
   germanyPostalRight,
   isCompanyNameIdentifier,
   isGermanyPostalSuppressionPilot,
 } from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
-import { profileIdentityDigest } from "./envelope";
+import {
+  currentSendingIdentity,
+  identifierDigest,
+  profileIdentityDigest,
+} from "./envelope";
+import {
+  assertSamePostalReply,
+  withPostalReplyPurpose,
+  identifierValue,
+  selectPostalDetails,
+  type PostalReply,
+} from "./postalReply";
 import { AppError } from "@/lib/core/errors";
 import { findAccountCreatedAt } from "@/lib/db/repositories/account";
 import {
@@ -50,7 +61,7 @@ import {
   assertBrokerRequestCompatible,
   confirmedRequestCoverage,
 } from "@/lib/brokers/coverage";
-import { decryptField, sha256Hex } from "@/lib/security/crypto";
+import { decryptField } from "@/lib/security/crypto";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
 import { workflowSchema } from "./initial";
@@ -67,12 +78,17 @@ export interface GenerateInput {
   brokerIds: string[];
   requestType: RequestType;
   identifierIds: string[];
+  replyContactId?: string;
 }
 
 export async function prepareRequestDrafts(
   actor: ActorContext,
   raw: unknown,
-  existing?: { id: string; reference: string | null }
+  existing?: {
+    id: string;
+    reference: string | null;
+    postalReply?: PostalReply | undefined;
+  }
 ) {
   requirePermission(actor, "request:create", { ownerUserId: actor.userId });
   const input = parseWithSchema(workflowSchema, raw);
@@ -127,19 +143,6 @@ export async function prepareRequestDrafts(
     });
   }
 
-  const decryptedIdentifiers = selectedIdentifiers.map((identifier) => ({
-    id: identifier.id,
-    type: identifier.type,
-    companyName: isCompanyNameIdentifier(identifier),
-    value: decryptField(identifier.valueEnc, {
-      table: "ProfileIdentifier",
-      column: "valueEnc",
-      recordId: identifier.id,
-    }),
-    masked: identifier.maskedPreview,
-    sensitivity: identifier.sensitivity,
-  }));
-
   const legalName = profile.legalNameEnc
     ? decryptField(profile.legalNameEnc, {
         table: "UserProfile",
@@ -188,24 +191,63 @@ export async function prepareRequestDrafts(
       requestType: input.requestType,
       channel: delivery.channel,
     };
+    const postalRight = germanyPostalRight(broker);
+    if (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+      throw new AppError({
+        code: "BROKER_NOT_SENDABLE",
+        message:
+          "This broker needs a verified Germany postal method for the selected request.",
+      });
     return {
       broker,
       coverage,
       delivery,
       germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, route),
-      postalRight: germanyPostalRight(broker, route),
+      postalRight,
     };
   });
-  const postalAddress = decryptedIdentifiers.find(
-    ({ type }) => type === "POSTAL_ADDRESS"
-  );
-  const replyEmail = decryptedIdentifiers.find(({ type }) => type === "EMAIL");
+  const postalRight = routes.find((route) => route.postalRight)?.postalRight;
+  if (postalRight && routes.length !== 1)
+    throw new AppError({
+      code: "VALIDATION_FAILED",
+      message: "Prepare this postal request for one broker at a time.",
+      details: { fieldErrors: { brokerIds: "Select the postal broker by itself." } },
+    });
+
+  const postalSelection = postalRight
+    ? selectPostalDetails(
+        postalRight,
+        profile.identifiers,
+        input.identifierIds,
+        input.replyContactId
+      )
+    : null;
+  let postalReply: PostalReply | undefined;
+  if (postalSelection) {
+    const { matching, reply } = postalSelection;
+    postalReply = {
+      matchingIdentifierId: matching.id,
+      replyIdentifierId: reply?.id ?? null,
+      type: reply?.type === "POSTAL_ADDRESS" ? "POSTAL_ADDRESS" : "EMAIL",
+      value: reply
+        ? identifierValue(reply)
+        : (await prepareOwnedSendingIdentity(actor, profile.ownerUserId)).replyTo,
+    };
+    if (existing?.postalReply) assertSamePostalReply(existing.postalReply, postalReply);
+  }
+  const disclosedIdentifiers =
+    postalSelection?.reply && postalSelection.reply.id !== postalSelection.matching.id
+      ? [...selectedIdentifiers, postalSelection.reply]
+      : selectedIdentifiers;
+  const matchingDetails = selectedIdentifiers.map((identifier) => ({
+    type: identifier.type,
+    value: identifierValue(identifier),
+    label:
+      postalRight && isCompanyNameIdentifier(identifier) ? "Employer name" : undefined,
+  }));
   if (
-    !postalAddress &&
-    routes.some(
-      ({ germanyPostalSuppressionPilot, postalRight }) =>
-        germanyPostalSuppressionPilot || postalRight?.matchingDetail === "postalAddress"
-    )
+    !selectedIdentifiers.some(({ type }) => type === "POSTAL_ADDRESS") &&
+    routes.some(({ germanyPostalSuppressionPilot }) => germanyPostalSuppressionPilot)
   ) {
     throw new AppError({
       code: "VALIDATION_FAILED",
@@ -218,28 +260,6 @@ export async function prepareRequestDrafts(
       },
     });
   }
-  if (routes.some(({ postalRight }) => postalRight?.matchingDetail === "companyName")) {
-    if (!selectedIdentifiers.some(isCompanyNameIdentifier))
-      throw new AppError({
-        code: "VALIDATION_FAILED",
-        message: "Select a company name to prepare this request.",
-        details: {
-          fieldErrors: {
-            identifierIds: `Save the company where you work in the Vault as an Other identifier with the label "${COMPANY_NAME_IDENTIFIER_LABEL}", then select it here.`,
-          },
-        },
-      });
-    if (!postalAddress && !replyEmail)
-      throw new AppError({
-        code: "VALIDATION_FAILED",
-        message: "Select an email or current postal address for the reply.",
-        details: {
-          fieldErrors: {
-            identifierIds: "The broker needs a way to arrange a secure reply.",
-          },
-        },
-      });
-  }
   const volumeByBroker = await countRequestsForBrokers(actor.userId, brokerIds, monthAgo);
   const rejectedBrokerIds = await listRejectedBrokerIds(
     actor.userId,
@@ -247,7 +267,9 @@ export async function prepareRequestDrafts(
     input.requestType
   );
   const templates = new Map<string, ReturnType<typeof findPublishedTemplate>>();
-  const sendingIdentity = await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
+  const sendingIdentity = postalReply
+    ? currentSendingIdentity()
+    : await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
 
   for (const {
     broker,
@@ -327,7 +349,7 @@ export async function prepareRequestDrafts(
       brokerRequiresId,
       profileIsOtherPerson: profile.kind !== "SELF",
       consentStatus: profile.consentStatus,
-      includesSensitiveIdentifiers: decryptedIdentifiers.some(
+      includesSensitiveIdentifiers: disclosedIdentifiers.some(
         (item) => item.sensitivity === "SENSITIVE"
       ),
       hasVerifiedContactMethod: selectedContactVerified,
@@ -345,17 +367,14 @@ export async function prepareRequestDrafts(
       profile.kind === "SELF"
         ? ""
         : `This request is submitted on behalf of the named individual with their documented consent (reference ${reference}).`;
-    const postalReply =
-      postalRight?.matchingDetail === "companyName"
-        ? (replyEmail ?? postalAddress)
-        : postalRight && postalAddress;
-
     const rendered = renderTemplate(
       template.version.subjectTemplate,
-      template.version.bodyTemplate,
+      postalReply
+        ? withPostalReplyPurpose(template.version.bodyTemplate)
+        : template.version.bodyTemplate,
       {
         "profile.fullName": legalName,
-        "profile.email": contactEmail,
+        "profile.email": postalReply?.value ?? contactEmail,
         "profile.region": profile.region ?? "",
         "profile.country": countryDisplayName(profile.countryCode),
         "request.type": input.requestType.toLowerCase().replaceAll("_", " "),
@@ -364,16 +383,7 @@ export async function prepareRequestDrafts(
         "request.reference": reference,
         "broker.name": broker.tradingNames[0] ?? broker.legalName,
         "broker.legalName": broker.legalName,
-        "identifiers.list": formatIdentifierList(
-          decryptedIdentifiers.map(({ type, value, companyName }) => ({
-            type,
-            value,
-            label:
-              companyName && postalRight?.matchingDetail === "companyName"
-                ? COMPANY_NAME_IDENTIFIER_LABEL
-                : undefined,
-          }))
-        ),
+        "identifiers.list": formatIdentifierList(matchingDetails),
         "consent.statement": consentStatement,
         "reply.address": postalReply?.value ?? sendingIdentity.replyTo,
         today: new Date().toISOString().slice(0, 10),
@@ -393,10 +403,10 @@ export async function prepareRequestDrafts(
       deadlineDays: rule.deadlineDays,
       manualReviewRequired: review.required,
       manualReviewReasons: review.reasons,
-      includedIdentifierIds: decryptedIdentifiers.map((item) => item.id),
-      includedIdentifiers: decryptedIdentifiers.map((item) => ({
+      includedIdentifierIds: disclosedIdentifiers.map((item) => item.id),
+      includedIdentifiers: selectedIdentifiers.map((item) => ({
         type: item.type,
-        masked: item.masked,
+        masked: item.maskedPreview,
       })),
       externalReference: reference,
       sendableReasons: sendable.reasons,
@@ -412,12 +422,8 @@ export async function prepareRequestDrafts(
           "broker.name": broker.tradingNames[0] ?? broker.legalName,
         },
         profileDigest: profileIdentityDigest(profile),
-        identifierDigest: sha256Hex(
-          selectedIdentifiers
-            .map((item) => `${item.id}:${item.valueBi}`)
-            .sort()
-            .join("|")
-        ),
+        identifierDigest: identifierDigest(disclosedIdentifiers, postalReply),
+        postalReply,
       },
     });
   }

@@ -14,6 +14,8 @@ import {
   sealApprovalEnvelope,
   profileIdentityDigest,
   identifierDigest,
+  currentSendingIdentity,
+  snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
 import { randomUUID } from "node:crypto";
 
@@ -31,6 +33,9 @@ import { requestListSchema } from "@/lib/requests/queries";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { createdBeforeCursor, cursorPage } from "@/lib/pagination";
+import { POSTAL_MATCHING_PROVENANCE } from "@/lib/brokers/requirements";
+import type { PostalReply } from "@/lib/requests/postalReply";
+import { assertPostalReplyInTx } from "./requestPostalReply";
 
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 200;
@@ -50,7 +55,13 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
         : {}),
     },
     include: {
-      broker: { include: { contactMethods: true, jurisdictionCoverage: true } },
+      broker: {
+        include: {
+          contactMethods: true,
+          jurisdictionCoverage: true,
+          seedSources: POSTAL_MATCHING_PROVENANCE,
+        },
+      },
       profile: { select: { displayName: true, consentStatus: true } },
       jurisdiction: true,
       snapshots: { orderBy: { version: "desc" }, take: 1 },
@@ -299,6 +310,7 @@ export interface SnapshotInput {
   legalRuleVersionId: string | null;
   variables: Record<string, string>;
   identifierDigest: string;
+  postalReply?: PostalReply | undefined;
   profileDigest: string;
   createdByUserId: string | null;
 }
@@ -312,6 +324,14 @@ export async function insertSnapshot(
   const request = await tx.removalRequest.findUniqueOrThrow({
     where: { id: input.removalRequestId },
     include: {
+      broker: {
+        select: {
+          isDemoData: true,
+          verificationStatus: true,
+          seedSources: POSTAL_MATCHING_PROVENANCE,
+        },
+      },
+      jurisdiction: { select: { code: true } },
       profile: {
         select: {
           legalNameBi: true,
@@ -329,11 +349,11 @@ export async function insertSnapshot(
       id: { in: request.includedIdentifierIds },
       deletedAt: null,
     },
-    select: { id: true, valueBi: true },
+    select: snapshotIdentifierSelect,
   });
   if (
     input.profileDigest !== profileIdentityDigest(request.profile) ||
-    input.identifierDigest !== identifierDigest(identifiers) ||
+    input.identifierDigest !== identifierDigest(identifiers, input.postalReply) ||
     identifiers.length !== request.includedIdentifierIds.length
   )
     throw new AppError({
@@ -341,7 +361,10 @@ export async function insertSnapshot(
       message:
         "Profile details or selected identifiers changed while preparing this draft. Regenerate it and try again.",
     });
-  const sendingIdentity = await sendingIdentityInTx(tx, request.userId);
+  await assertPostalReplyInTx(tx, request, input.postalReply);
+  const sendingIdentity = input.postalReply
+    ? currentSendingIdentity()
+    : await sendingIdentityInTx(tx, request.userId);
   assertRenderedSendingIdentity(input.variables, sendingIdentity);
   const envelope = sealApprovalEnvelope({
     version: 1,
@@ -356,6 +379,7 @@ export async function insertSnapshot(
     destinationType: request.destinationType,
     destination: request.destinationValue,
     ...sendingIdentity,
+    postalReply: input.postalReply,
     identifierIds: [...request.includedIdentifierIds].sort(),
     identifierDigest: input.identifierDigest,
     profileDigest: profileIdentityDigest(request.profile),

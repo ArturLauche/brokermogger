@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { appendConsentRecordInTx } from "./consent";
 import { applyRequestStatusInTx } from "./requests";
@@ -17,13 +18,15 @@ export async function invalidateProfileApprovalsInTx(
   tx: PrismaTransaction,
   profileId: string,
   message: string,
-  identifierId?: string
+  identifierId?: string,
+  scope?: Prisma.RemovalRequestWhereInput
 ) {
   const requests = await tx.removalRequest.findMany({
     where: {
       profileId,
       deletedAt: null,
       ...(identifierId ? { includedIdentifierIds: { has: identifierId } } : {}),
+      ...(scope ? { AND: [scope] } : {}),
     },
     orderBy: { id: "asc" },
     select: { id: true, status: true },

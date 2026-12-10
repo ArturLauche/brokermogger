@@ -9,6 +9,8 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
+  currentSendingIdentity,
+  snapshotIdentifierSelect,
   type ApprovalCommand,
 } from "@/lib/requests/envelope";
 import { readSnapshotText } from "@/lib/requests/snapshot";
@@ -21,6 +23,7 @@ import { sendingIdentityInTx } from "./inboundMailboxes";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
+import { assertPostalReplyInTx } from "./requestPostalReply";
 
 const STATEMENT =
   "I have reviewed the profile, consent status, destination, channel, reply address, legal basis, selected identifiers and final request text. I approve this exact message.";
@@ -52,14 +55,16 @@ export async function commitRequestApproval(actor: ActorContext, input: Approval
           id: { in: request.includedIdentifierIds },
           deletedAt: null,
         },
-        select: { id: true, valueBi: true },
+        select: snapshotIdentifierSelect,
       });
       assertEnvelopeMatchesRequest(
         envelope,
         request,
         identifiers,
         request.profile,
-        await sendingIdentityInTx(tx, request.userId)
+        envelope.postalReply
+          ? currentSendingIdentity()
+          : await sendingIdentityInTx(tx, request.userId)
       );
       const consent = assertCurrentProfileConsent(request.profile);
       await assertCurrentLegalBasisInTx(tx, request);
@@ -74,6 +79,7 @@ export async function commitRequestApproval(actor: ActorContext, input: Approval
         request.approvalConsentRecordId
       )
         return { requestId: request.id, alreadyApproved: true };
+      await assertPostalReplyInTx(tx, request, envelope.postalReply);
       if (!["AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"].includes(request.status))
         throw new AppError({
           code: "CONFLICT",

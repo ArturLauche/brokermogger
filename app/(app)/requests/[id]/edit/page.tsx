@@ -1,3 +1,5 @@
+import { germanyPostalRight } from "@/lib/brokers/requirements";
+import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { returnToDraftAction } from "../../actions";
@@ -19,6 +21,10 @@ export default async function EditDraftPage({
   const request = await loadPrivateRequest(actor, (await params).id);
   requirePermission(actor, "request:update", { ownerUserId: request.userId });
   const snapshot = request.snapshots[0];
+  const scopedPostal = Boolean(
+    germanyPostalRight(request.broker) ||
+    (snapshot?.envelopeHash && readApprovalEnvelope(snapshot).postalReply)
+  );
   const editable =
     (request.status === "DRAFT" || canTransition(request.status, "DRAFT", "USER")) &&
     !request.outboundEmails.length &&
@@ -60,10 +66,11 @@ export default async function EditDraftPage({
             initial={{
               requestId: request.id,
               previousSnapshotId: snapshot.id,
-              subject: snapshot.subject,
-              body: snapshot.body,
+              subject: scopedPostal ? "" : snapshot.subject,
+              body: scopedPostal ? "" : snapshot.body,
             }}
             canRegenerate
+            regenerateOnly={scopedPostal}
           />
         </div>
       ) : (

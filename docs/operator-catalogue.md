@@ -167,7 +167,8 @@ available. An approved letter can already have been downloaded or posted.
 ### Import Germany postal access and erasure
 
 Use the matching source checkout and an instance with the active `DE`
-jurisdiction and published GDPR access and erasure rule. Follow the
+jurisdiction. Before offering a route, confirm there is a currently applicable
+published GDPR rule that allows `POSTAL` for its request type. Follow the
 [database and backup checks above](#apply-a-reviewed-catalogue-update).
 
 ```bash
@@ -186,9 +187,12 @@ snapshots retain their text. Reapplying after installation returns
 `no-changes`.
 
 In **Admin → Brokers**, review each route’s source, destination, supported
-request type and matching instructions. Check any preserved letter for the
-reviewed processing scope and reply instructions. If a retired template key
-is preserved, publish a suitable letter before offering that route. Set
+request type and matching instructions. A dry run identifies the effective
+published letter by key, version and checksum or reports why the letter is
+blocked. Operator overrides take precedence once published. Use **Admin →
+Templates** to check the reported version for the reviewed processing scope
+and reply instructions. If a key is occupied and no compatible letter is
+published, publish a suitable letter before offering that route. Set
 **Active in the directory** to **Yes** for each route you want to offer and
 leave **Allow sending to this broker** at **No**. Each user reviews and approves
 their exact letter, posts it themselves and can record submission, receipt

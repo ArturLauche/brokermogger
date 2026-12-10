@@ -1,3 +1,7 @@
+import {
+  GERMANY_POSTAL_RIGHTS,
+  isCompanyNameIdentifier,
+} from "@/lib/brokers/requirements";
 import { randomUUID } from "node:crypto";
 import {
   profileInputSchema,
@@ -231,12 +235,33 @@ export async function updateOwnedIdentifier(
           updatedById: actor.userId,
         },
       });
-      if (updated.valueBi !== row.valueBi || updated.type !== row.type)
+      const identifierChanged =
+        updated.valueBi !== row.valueBi || updated.type !== row.type;
+      if (
+        identifierChanged ||
+        isCompanyNameIdentifier(updated) !== isCompanyNameIdentifier(row)
+      )
         await invalidateProfileApprovalsInTx(
           tx,
           row.profileId,
           "A selected identifier changed. Regenerate the draft and approve it again.",
-          identifierId
+          identifierId,
+          identifierChanged
+            ? undefined
+            : {
+                channel: "POSTAL",
+                requestType: "ACCESS",
+                jurisdiction: { code: "DE" },
+                broker: {
+                  seedSources: {
+                    some: {
+                      sourceUrl: GERMANY_POSTAL_RIGHTS.access.sourceUrl,
+                      sourceType: "OFFICIAL_PRIVACY_PAGE",
+                      isDemo: false,
+                    },
+                  },
+                },
+              }
         );
       return updated;
     });

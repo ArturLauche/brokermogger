@@ -1,6 +1,7 @@
 import type {
   BrokerVerificationStatus,
   IdentifierType,
+  Prisma,
   RequestChannel,
   RequestType,
 } from "@prisma/client";
@@ -33,7 +34,7 @@ export const GERMANY_POSTAL_RIGHTS = {
 } as const;
 export type GermanyPostalRight =
   (typeof GERMANY_POSTAL_RIGHTS)[keyof typeof GERMANY_POSTAL_RIGHTS];
-export const COMPANY_NAME_IDENTIFIER_LABEL = "Company name";
+export const PRIVATE_POSTAL_REPLY = "private-alias";
 
 export function isCompanyNameIdentifier({
   type,
@@ -43,8 +44,8 @@ export function isCompanyNameIdentifier({
   label: string | null;
 }) {
   return (
-    type === "OTHER" &&
-    label?.trim().toLowerCase() === COMPANY_NAME_IDENTIFIER_LABEL.toLowerCase()
+    type === "EMPLOYER" ||
+    (type === "OTHER" && label?.trim().toLowerCase() === "company name")
   );
 }
 
@@ -61,19 +62,24 @@ type RequestRoute = {
 };
 
 export function germanyPostalRight(
-  broker: ReviewedBroker,
-  { jurisdictionCode, requestType, channel }: RequestRoute
+  broker: ReviewedBroker
 ): GermanyPostalRight | undefined {
-  if (
-    jurisdictionCode !== "DE" ||
-    channel !== "POSTAL" ||
-    !requiresReviewedCoverage(broker)
-  )
-    return undefined;
-  return Object.values(GERMANY_POSTAL_RIGHTS).find(
-    (route) =>
-      route.requestType === requestType &&
-      broker.seedSources.some(({ sourceUrl }) => sourceUrl === route.sourceUrl)
+  if (broker.isDemoData) return undefined;
+  return Object.values(GERMANY_POSTAL_RIGHTS).find((route) =>
+    broker.seedSources.some(({ sourceUrl }) => sourceUrl === route.sourceUrl)
+  );
+}
+
+export function allowsGermanyPostalRight(
+  broker: ReviewedBroker,
+  right: GermanyPostalRight,
+  { jurisdictionCode, requestType, channel }: RequestRoute
+) {
+  return (
+    jurisdictionCode === "DE" &&
+    requestType === right.requestType &&
+    channel === "POSTAL" &&
+    requiresReviewedCoverage(broker)
   );
 }
 
@@ -106,3 +112,17 @@ export function brokerRequirements(raw: unknown) {
     notes: typeof value.notes === "string" ? value.notes.slice(0, 4000) : "",
   };
 }
+
+export const POSTAL_MATCHING_PROVENANCE = {
+  where: {
+    sourceType: "OFFICIAL_PRIVACY_PAGE",
+    isDemo: false,
+    sourceUrl: {
+      in: [
+        ...Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES),
+        ...Object.values(GERMANY_POSTAL_RIGHTS).map(({ sourceUrl }) => sourceUrl),
+      ],
+    },
+  },
+  select: { sourceUrl: true },
+} satisfies Prisma.Broker$seedSourcesArgs;

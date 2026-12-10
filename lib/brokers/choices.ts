@@ -5,6 +5,7 @@ import { publicUrlSchema } from "@/lib/validation/publicUrl";
 import { confirmedRequestCoverage, requestCoverage } from "./coverage";
 import { contactVerificationComplete, type BrokerReadinessInput } from "./readiness";
 import {
+  allowsGermanyPostalRight,
   germanyPostalRight,
   isGermanyPostalSuppressionPilot,
   type GermanyPostalRight,
@@ -65,9 +66,10 @@ export function brokerChoice(
     channel,
   };
   const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, route);
-  const postalRight = germanyPostalRight(broker, route);
+  const postalRight = germanyPostalRight(broker);
   const templateAvailable = postalRight
-    ? context.postalRightTemplateAvailable
+    ? context.postalRightTemplateAvailable &&
+      allowsGermanyPostalRight(broker, postalRight, route)
     : context.channels.includes(channel) ||
       (context.pilotPostalTemplateAvailable && germanyPostalSuppressionPilot);
   if (!templateAvailable) return null;

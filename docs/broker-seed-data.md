@@ -139,13 +139,18 @@ reviewed on **2026-12-10**.
 | Jannausch Dialogmarketing GmbH. People in advertising-relevant roles at German companies whose business contact data may be in its address catalogue.                                           | **Access**, free-form letter to Jannausch Dialogmarketing GmbH, Valdorfer Straße 91, 32602 Vlotho, Germany.                  | Sections 1–3 identify the controller and records. Section 9 asks for name and company, expressly accepts a letter, and describes the Article 15 request and possible further checks. Select a reply email or current address separately so the broker can arrange a secure response. [Address catalogue notice](https://www.jannausch.de/datenschutz-adressenverlag/), [imprint](https://www.jannausch.de/impressum/)                                                                                                                                                      |
 | Media Information Systems Deutschland GmbH. People whose address data may be in the German consumer marketing database, for example when it is named as the address source on an advertisement. | **Deletion / erasure**, letter to Media Information Systems Deutschland GmbH, Fritz-Kneidl-Str. 5a, 82031 Grünwald, Germany. | FAQ section 8 expressly describes erasure and refers to the published controller contacts. Sections 6–7 explain why it matches records for objections by name and postal address. The app uses that minimum for this letter. Section 8 gives no fixed erasure fields. The controller notice and imprint confirm the postal address. [Recipient FAQ](https://www.mediainformationsystems.de/datenschutz-faq-fuer-beworbene/), [privacy notice](https://www.mediainformationsystems.de/datenschutzerklaerung/), [imprint](https://www.mediainformationsystems.de/impressum/) |
 
-Select the details yourself when preparing the letter. For Jannausch, save
-the employer name as an **Other** Vault identifier with the label
-**Company name** and select it alongside a reply email or current postal
-address. The letter uses the selected email if provided. For Media Information
-Systems, select the current postal address for matching and for the reply. The
-published initial instructions do not prescribe an account, date of birth or
-identity document for these letters. A controller may ask for further
+Prepare each route separately. For Jannausch, save the employer of the person
+named in the request as an **Employer name** in the Vault and select it for
+matching. Choose one contact for the reply. The private receiving address is
+available on instances with [receiving configured](correspondence.md#optional-resend-receiving).
+A selected Vault email or current postal address is disclosed to the broker
+for replying. For Media Information Systems, choose one current address for
+matching and explicitly choose the postal reply address. The two choices can
+use the same address. The approval and any regenerated letter or reminder
+carry the selected reply contact.
+
+The published initial instructions do not prescribe an account, date of birth
+or identity document for these letters. A controller may ask for further
 verification in a particular case. Mail delivery, matching, language acceptance,
 responses and results remain unobserved.
 
