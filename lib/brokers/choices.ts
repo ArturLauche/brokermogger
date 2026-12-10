@@ -4,7 +4,11 @@ import { isValidEmailAddress } from "@/lib/security/sanitize";
 import { publicUrlSchema } from "@/lib/validation/publicUrl";
 import { confirmedRequestCoverage, requestCoverage } from "./coverage";
 import { contactVerificationComplete, type BrokerReadinessInput } from "./readiness";
-import { isGermanyPostalSuppressionPilot } from "./requirements";
+import {
+  germanyPostalRight,
+  isGermanyPostalSuppressionPilot,
+  type GermanyPostalRight,
+} from "./requirements";
 import {
   evaluateBrokerSendable,
   preferredContact,
@@ -18,12 +22,14 @@ export type BrokerChoiceContext = {
   requestType: RequestType;
   channels: readonly RequestChannel[];
   pilotPostalTemplateAvailable: boolean;
+  postalRightTemplateAvailable: boolean;
   emailEnabled: boolean;
 };
 export type BrokerChoice = {
   route: "manual" | "email" | "practice";
   sourceReviewDue: boolean;
   postalMatchingAddressRequired?: boolean;
+  postalRightMatchingDetail?: GermanyPostalRight["matchingDetail"] | undefined;
 };
 
 type ChoiceBroker = BrokerReadinessInput & {
@@ -53,16 +59,18 @@ export function brokerChoice(
   // the same broker cannot make the destination of a new draft eligible.
   const contact = preferredContact(broker);
   const channel = contact ? requestChannelForContact(contact.type) : "EMAIL";
-  const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, {
+  const route = {
     jurisdictionCode: context.jurisdictionCode,
     requestType: context.requestType,
     channel,
-  });
-  if (
-    !context.channels.includes(channel) &&
-    !(context.pilotPostalTemplateAvailable && germanyPostalSuppressionPilot)
-  )
-    return null;
+  };
+  const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, route);
+  const postalRight = germanyPostalRight(broker, route);
+  const templateAvailable = postalRight
+    ? context.postalRightTemplateAvailable
+    : context.channels.includes(channel) ||
+      (context.pilotPostalTemplateAvailable && germanyPostalSuppressionPilot);
+  if (!templateAvailable) return null;
 
   if (mode === "practice") {
     if (
@@ -102,7 +110,9 @@ export function brokerChoice(
 
   return {
     route: channel === "EMAIL" ? "email" : "manual",
-    postalMatchingAddressRequired: germanyPostalSuppressionPilot,
+    postalMatchingAddressRequired:
+      germanyPostalSuppressionPilot || postalRight?.matchingDetail === "postalAddress",
+    postalRightMatchingDetail: postalRight?.matchingDetail,
     sourceReviewDue: [broker.lastVerifiedAt, contact.verifiedAt].some(
       (reviewedAt) =>
         reviewAge(reviewedAt, BROKER_REVIEW_INTERVAL_DAYS, now).state === "stale"

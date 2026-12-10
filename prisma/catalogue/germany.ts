@@ -1,10 +1,18 @@
 import type { PrismaClient } from "@prisma/client";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
+import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
 import { systemActor } from "@/lib/permissions/actor";
 import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
+import { unmodifiedPostalFallback } from "@/lib/templates/germanyPostal";
 import { GERMANY_BROKER_PILOT } from "../seeds/data/germany-brokers";
-import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE as template } from "../seeds/data/templates";
+import { GERMANY_POSTAL_RIGHTS_BROKERS } from "../seeds/data/germany-postal-rights";
+import {
+  GERMANY_POSTAL_RIGHTS_TEMPLATES,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+  type RequestTemplateSeed,
+} from "../seeds/data/templates";
+import type { ReviewedPostalBrokerSeed } from "../seeds/data/real-brokers";
 import {
   lockBrokerSeedSlot,
   resolveSourcedBrokerCoverage,
@@ -17,12 +25,11 @@ import {
 } from "../seeds/templates";
 import { catalogueEndpoint, catalogueTargetIdentity } from "./databaseTarget";
 
-const transition = "germany-postal-suppression-v2";
-
 async function planPostalTemplate(
   tx: Parameters<typeof lockTemplateSeedScope>[0],
   jurisdictionId: string,
-  lock: boolean
+  lock: boolean,
+  { template, fallbackKeys }: PostalTemplate
 ) {
   // These are the existing template lookup scopes for a Germany postal letter.
   const scopes = [
@@ -53,16 +60,7 @@ async function planPostalTemplate(
           AND: [
             { OR: [...scopes] },
             {
-              // The shipped generic EMAIL fallback can yield to the postal letter.
-              // Preserve any operator-published choice in the compatible scopes.
-              OR: [
-                { key: { not: "generic.suppression" } },
-                { createdById: { not: null } },
-                { updatedById: { not: null } },
-                {
-                  versions: { some: { status: "PUBLISHED", createdById: { not: null } } },
-                },
-              ],
+              NOT: unmodifiedPostalFallback(fallbackKeys),
             },
           ],
         },
@@ -84,14 +82,68 @@ async function planPostalTemplate(
   } as const;
 }
 
-/** Install the postal letter and create missing pilot brokers inactive. */
-export async function importGermanyCatalogue(
+type PostalTemplate = { template: RequestTemplateSeed; fallbackKeys: readonly string[] };
+type TemplatePlan = Awaited<ReturnType<typeof planPostalTemplate>>;
+type TemplateResult = { created: string } | { preserved: string };
+type Apply = { preview: string };
+
+/** Keep the pilot command and its preview payload compatible with existing installs. */
+export function importGermanyCatalogue(
   prisma: PrismaClient,
   connectionString: string,
-  apply?: { preview: string }
+  apply?: Apply
+) {
+  return importPostalPack(prisma, connectionString, apply, {
+    transition: "germany-postal-suppression-v2",
+    brokers: GERMANY_BROKER_PILOT,
+    templates: [
+      {
+        template: GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+        fallbackKeys: ["generic.suppression"],
+      },
+    ],
+    previewTemplates: ([template]) => ({ template: template! }),
+    reportTemplates: ([template]) => ({ template: template! }),
+  });
+}
+
+export function importGermanyPostalRightsCatalogue(
+  prisma: PrismaClient,
+  connectionString: string,
+  apply?: Apply
+) {
+  return importPostalPack(prisma, connectionString, apply, {
+    transition: "germany-postal-rights-v1",
+    brokers: GERMANY_POSTAL_RIGHTS_BROKERS,
+    templates: (["access", "erasure"] as const).map((right) => ({
+      template: GERMANY_POSTAL_RIGHTS_TEMPLATES[right],
+      fallbackKeys: GERMANY_POSTAL_RIGHTS[right].fallbackKeys,
+    })),
+    previewTemplates: (templates) => ({ templates }),
+    reportTemplates: (templates) => ({ templates }),
+  });
+}
+
+async function importPostalPack<Preview, Report>(
+  prisma: PrismaClient,
+  connectionString: string,
+  apply: Apply | undefined,
+  {
+    transition,
+    brokers,
+    templates,
+    previewTemplates,
+    reportTemplates,
+  }: {
+    transition: string;
+    brokers: readonly ReviewedPostalBrokerSeed[];
+    templates: readonly PostalTemplate[];
+    previewTemplates: (templates: TemplatePlan[]) => Preview;
+    reportTemplates: (templates: TemplateResult[]) => Report;
+  }
 ) {
   const endpoint = catalogueEndpoint(connectionString);
-  const entries = GERMANY_BROKER_PILOT.map(sourcedBrokerSeedData);
+  const entries = brokers.map(sourcedBrokerSeedData);
   return prisma.$transaction(
     async (tx) => {
       if (!apply) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
@@ -123,19 +175,22 @@ export async function importGermanyCatalogue(
         orderBy: { slug: "asc" },
       });
       const occupied = new Set(existing.map(({ slug }) => slug));
-      const changes = {
-        create: entries.filter(({ slug }) => !occupied.has(slug)),
-        preserve: existing.map(({ slug }) => slug),
-        template: await planPostalTemplate(tx, jurisdiction.id, Boolean(apply)),
-      };
-      if (!changes.create.length && "preserve" in changes.template)
+      const create = entries.filter(({ slug }) => !occupied.has(slug));
+      const preserve = existing.map(({ slug }) => slug);
+      const plans: TemplatePlan[] = [];
+      for (const template of templates)
+        plans.push(
+          await planPostalTemplate(tx, jurisdiction.id, Boolean(apply), template)
+        );
+      if (!create.length && plans.every((plan) => plan.preserve !== undefined))
         return {
           ...scope,
           status: "no-changes",
-          preserve: changes.preserve,
-          template: { preserved: changes.template.preserve.key },
+          preserve,
+          ...reportTemplates(plans.map((plan) => ({ preserved: plan.preserve.key }))),
         } as const;
 
+      const changes = { create, preserve, ...previewTemplates(plans) };
       const preview = sha256Hex(
         canonicalJson({ targetIdentity, transition, jurisdiction, existing, changes })
       );
@@ -149,23 +204,30 @@ export async function importGermanyCatalogue(
         } as const;
 
       const jurisdictions = new Map([["DE", jurisdiction.id]]);
-      if ("create" in changes.template) {
+      const templateResults: TemplateResult[] = [];
+      for (const plan of plans) {
+        if ("preserve" in plan) {
+          templateResults.push({ preserved: plan.preserve.key });
+          continue;
+        }
         const installed = await tx.requestTemplate.create({
-          data: changes.template.create,
+          data: plan.create,
           select: { id: true },
         });
+        const { key } = plan.create;
         await recordAuditOrThrow(
           {
             actor: systemActor("catalogue-upgrade"),
             action: "admin.template_created",
             resourceType: "request_template",
             resourceId: installed.id,
-            metadata: { transition, key: template.key, publishedVersion: 1 },
+            metadata: { transition, key, publishedVersion: 1 },
           },
           (auditEntry, hash) => appendAuditLogInTransaction(tx, auditEntry, hash)
         );
+        templateResults.push({ created: key });
       }
-      for (const entry of changes.create) {
+      for (const entry of create) {
         const broker = await tx.broker.create({
           data: resolveSourcedBrokerCoverage(entry, jurisdictions),
           select: { id: true },
@@ -184,12 +246,9 @@ export async function importGermanyCatalogue(
       return {
         ...scope,
         status: "applied",
-        created: changes.create.map(({ slug }) => slug),
-        preserve: changes.preserve,
-        template:
-          "create" in changes.template
-            ? { created: template.key }
-            : { preserved: changes.template.preserve.key },
+        created: create.map(({ slug }) => slug),
+        preserve,
+        ...reportTemplates(templateResults),
       } as const;
     },
     { isolationLevel: apply ? "ReadCommitted" : "RepeatableRead" }

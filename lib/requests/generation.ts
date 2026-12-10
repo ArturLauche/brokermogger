@@ -4,7 +4,12 @@ import type { RequestType } from "@prisma/client";
 
 import { recordAudit } from "@/lib/audit/service";
 import { evaluateBrokerSendable, selectRequestDelivery } from "@/lib/brokers/sendable";
-import { isGermanyPostalSuppressionPilot } from "@/lib/brokers/requirements";
+import {
+  COMPANY_NAME_IDENTIFIER_LABEL,
+  germanyPostalRight,
+  isCompanyNameIdentifier,
+  isGermanyPostalSuppressionPilot,
+} from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { profileIdentityDigest } from "./envelope";
@@ -115,10 +120,7 @@ export async function prepareRequestDrafts(
   const selectedIdentifiers = profile.identifiers.filter((identifier) =>
     input.identifierIds.includes(identifier.id)
   );
-  if (
-    selectedIdentifiers.length === 0 ||
-    selectedIdentifiers.length !== new Set(input.identifierIds).size
-  ) {
+  if (selectedIdentifiers.length !== new Set(input.identifierIds).size) {
     throw new AppError({
       code: "VALIDATION_FAILED",
       message: "Select identifiers belonging to this profile. At least one is required.",
@@ -128,6 +130,7 @@ export async function prepareRequestDrafts(
   const decryptedIdentifiers = selectedIdentifiers.map((identifier) => ({
     id: identifier.id,
     type: identifier.type,
+    companyName: isCompanyNameIdentifier(identifier),
     value: decryptField(identifier.valueEnc, {
       table: "ProfileIdentifier",
       column: "valueEnc",
@@ -180,16 +183,29 @@ export async function prepareRequestDrafts(
       input.requestType
     );
     const delivery = selectRequestDelivery(broker);
-    const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, {
+    const route = {
       jurisdictionCode: resolved.jurisdiction.code,
       requestType: input.requestType,
       channel: delivery.channel,
-    });
-    return { broker, coverage, delivery, germanyPostalSuppressionPilot };
+    };
+    return {
+      broker,
+      coverage,
+      delivery,
+      germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, route),
+      postalRight: germanyPostalRight(broker, route),
+    };
   });
+  const postalAddress = decryptedIdentifiers.find(
+    ({ type }) => type === "POSTAL_ADDRESS"
+  );
+  const replyEmail = decryptedIdentifiers.find(({ type }) => type === "EMAIL");
   if (
-    !selectedIdentifiers.some(({ type }) => type === "POSTAL_ADDRESS") &&
-    routes.some(({ germanyPostalSuppressionPilot }) => germanyPostalSuppressionPilot)
+    !postalAddress &&
+    routes.some(
+      ({ germanyPostalSuppressionPilot, postalRight }) =>
+        germanyPostalSuppressionPilot || postalRight?.matchingDetail === "postalAddress"
+    )
   ) {
     throw new AppError({
       code: "VALIDATION_FAILED",
@@ -202,7 +218,28 @@ export async function prepareRequestDrafts(
       },
     });
   }
-
+  if (routes.some(({ postalRight }) => postalRight?.matchingDetail === "companyName")) {
+    if (!selectedIdentifiers.some(isCompanyNameIdentifier))
+      throw new AppError({
+        code: "VALIDATION_FAILED",
+        message: "Select a company name to prepare this request.",
+        details: {
+          fieldErrors: {
+            identifierIds: `Save the company where you work in the Vault as an Other identifier with the label "${COMPANY_NAME_IDENTIFIER_LABEL}", then select it here.`,
+          },
+        },
+      });
+    if (!postalAddress && !replyEmail)
+      throw new AppError({
+        code: "VALIDATION_FAILED",
+        message: "Select an email or current postal address for the reply.",
+        details: {
+          fieldErrors: {
+            identifierIds: "The broker needs a way to arrange a secure reply.",
+          },
+        },
+      });
+  }
   const volumeByBroker = await countRequestsForBrokers(actor.userId, brokerIds, monthAgo);
   const rejectedBrokerIds = await listRejectedBrokerIds(
     actor.userId,
@@ -212,7 +249,13 @@ export async function prepareRequestDrafts(
   const templates = new Map<string, ReturnType<typeof findPublishedTemplate>>();
   const sendingIdentity = await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
 
-  for (const { broker, coverage, delivery, germanyPostalSuppressionPilot } of routes) {
+  for (const {
+    broker,
+    coverage,
+    delivery,
+    germanyPostalSuppressionPilot,
+    postalRight,
+  } of routes) {
     const sendable = evaluateBrokerSendable({
       id: broker.id,
       slug: broker.slug,
@@ -243,7 +286,8 @@ export async function prepareRequestDrafts(
         message:
           "No published legal rule covers this request type through the selected broker's channel. Choose a compatible method or ask the operator to review its instructions.",
       });
-    const templateKey = `${delivery.channel}:${germanyPostalSuppressionPilot}`;
+    const templateKey =
+      postalRight?.templateKey ?? `${delivery.channel}:${germanyPostalSuppressionPilot}`;
     let selection = templates.get(templateKey);
     if (!selection) {
       selection = findPublishedTemplate({
@@ -251,6 +295,7 @@ export async function prepareRequestDrafts(
         jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
         germanyPostalSuppressionPilot,
+        germanyPostalRight: postalRight,
       });
       templates.set(templateKey, selection);
     }
@@ -300,6 +345,10 @@ export async function prepareRequestDrafts(
       profile.kind === "SELF"
         ? ""
         : `This request is submitted on behalf of the named individual with their documented consent (reference ${reference}).`;
+    const postalReply =
+      postalRight?.matchingDetail === "companyName"
+        ? (replyEmail ?? postalAddress)
+        : postalRight && postalAddress;
 
     const rendered = renderTemplate(
       template.version.subjectTemplate,
@@ -316,10 +365,17 @@ export async function prepareRequestDrafts(
         "broker.name": broker.tradingNames[0] ?? broker.legalName,
         "broker.legalName": broker.legalName,
         "identifiers.list": formatIdentifierList(
-          decryptedIdentifiers.map((item) => ({ type: item.type, value: item.value }))
+          decryptedIdentifiers.map(({ type, value, companyName }) => ({
+            type,
+            value,
+            label:
+              companyName && postalRight?.matchingDetail === "companyName"
+                ? COMPANY_NAME_IDENTIFIER_LABEL
+                : undefined,
+          }))
         ),
         "consent.statement": consentStatement,
-        "reply.address": sendingIdentity.replyTo,
+        "reply.address": postalReply?.value ?? sendingIdentity.replyTo,
         today: new Date().toISOString().slice(0, 10),
       }
     );

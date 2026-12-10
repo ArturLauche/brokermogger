@@ -16,6 +16,7 @@ import {
 } from "@/lib/requests/labels";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
+import { COMPANY_NAME_IDENTIFIER_LABEL } from "@/lib/brokers/requirements";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { createWorkflow, type WorkflowFields, type WorkflowState } from "./actions";
 import { ListNavigation } from "@/components/common/list-navigation";
@@ -64,9 +65,15 @@ export function WorkflowForm({
   const selectedBrokers = localIds.filter((id) =>
     brokers.some((broker) => broker.id === id)
   );
-  const postalAddressRequired = brokers.some(
-    (broker) =>
-      broker.postalMatchingAddressRequired && selectedBrokers.includes(broker.id)
+  const selectedRoutes = brokers.filter((broker) => selectedBrokers.includes(broker.id));
+  const postalAddressRequired = selectedRoutes.some(
+    (broker) => broker.postalMatchingAddressRequired
+  );
+  const companyNameRequired = selectedRoutes.some(
+    (broker) => broker.postalRightMatchingDetail === "companyName"
+  );
+  const selectMatchingDetails = selectedRoutes.some(
+    (broker) => broker.postalRightMatchingDetail
   );
   const selectionNotice =
     directory.selectionNotice ??
@@ -170,6 +177,19 @@ export function WorkflowForm({
               .
             </>
           )}
+          {companyNameRequired && (
+            <>
+              {" "}
+              Select the company where you work so the broker can match your business
+              record. In the{" "}
+              <Link className="underline" href="/vault">
+                Vault
+              </Link>
+              , save it as an Other identifier and set the label to{" "}
+              <strong>{COMPANY_NAME_IDENTIFIER_LABEL}</strong>. Select an email or current
+              postal address for the broker to arrange a secure reply.
+            </>
+          )}
         </p>
         {identifiers.map((identifier) => (
           <label key={identifier.id} className="flex min-h-11 items-center gap-3 text-sm">
@@ -179,7 +199,8 @@ export function WorkflowForm({
               value={identifier.id}
               checked={
                 identifierChoices[identifier.id] ??
-                (initialIdentifierIds.includes(identifier.id) &&
+                (!selectMatchingDetails &&
+                  initialIdentifierIds.includes(identifier.id) &&
                   !(
                     postalAddressRequired &&
                     (identifier.type === "POSTAL_ADDRESS" ||

@@ -13,6 +13,10 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
+import {
+  COMPANY_NAME_IDENTIFIER_LABEL,
+  isCompanyNameIdentifier,
+} from "@/lib/brokers/requirements";
 import { isAppError } from "@/lib/core/errors";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { requestTypeSchema } from "@/lib/validation/enums";
@@ -267,7 +271,7 @@ export default async function NewRequestPage({
         identifiers={profile.identifiers.map((row) => ({
           id: row.id,
           type: row.type,
-          label: `${IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
+          label: `${isCompanyNameIdentifier(row) ? COMPANY_NAME_IDENTIFIER_LABEL : IDENTIFIER_TYPE_LABELS[row.type]} — ${row.maskedPreview}`,
         }))}
         brokers={brokers.map((broker) => ({
           id: broker.id,

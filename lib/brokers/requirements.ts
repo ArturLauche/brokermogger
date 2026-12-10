@@ -1,5 +1,6 @@
 import type {
   BrokerVerificationStatus,
+  IdentifierType,
   RequestChannel,
   RequestType,
 } from "@prisma/client";
@@ -14,22 +15,72 @@ export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
 };
 export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY = "de.postal-suppression";
 
+export const GERMANY_POSTAL_RIGHTS = {
+  access: {
+    sourceUrl: "https://www.jannausch.de/datenschutz-adressenverlag/",
+    requestType: "ACCESS",
+    templateKey: "de.postal-address-publisher-access",
+    fallbackKeys: ["de.access", "generic.access"],
+    matchingDetail: "companyName",
+  },
+  erasure: {
+    sourceUrl: "https://www.mediainformationsystems.de/datenschutz-faq-fuer-beworbene/",
+    requestType: "DELETION",
+    templateKey: "de.postal-marketing-erasure",
+    fallbackKeys: ["de.deletion", "generic.deletion"],
+    matchingDetail: "postalAddress",
+  },
+} as const;
+export type GermanyPostalRight =
+  (typeof GERMANY_POSTAL_RIGHTS)[keyof typeof GERMANY_POSTAL_RIGHTS];
+export const COMPANY_NAME_IDENTIFIER_LABEL = "Company name";
+
+export function isCompanyNameIdentifier({
+  type,
+  label,
+}: {
+  type: IdentifierType;
+  label: string | null;
+}) {
+  return (
+    type === "OTHER" &&
+    label?.trim().toLowerCase() === COMPANY_NAME_IDENTIFIER_LABEL.toLowerCase()
+  );
+}
+
+type ReviewedBroker = {
+  isDemoData: boolean;
+  verificationStatus: BrokerVerificationStatus;
+  seedSources: readonly { sourceUrl: string | null }[];
+};
+
+type RequestRoute = {
+  jurisdictionCode: string;
+  requestType: RequestType;
+  channel: RequestChannel;
+};
+
+export function germanyPostalRight(
+  broker: ReviewedBroker,
+  { jurisdictionCode, requestType, channel }: RequestRoute
+): GermanyPostalRight | undefined {
+  if (
+    jurisdictionCode !== "DE" ||
+    channel !== "POSTAL" ||
+    !requiresReviewedCoverage(broker)
+  )
+    return undefined;
+  return Object.values(GERMANY_POSTAL_RIGHTS).find(
+    (route) =>
+      route.requestType === requestType &&
+      broker.seedSources.some(({ sourceUrl }) => sourceUrl === route.sourceUrl)
+  );
+}
+
 /** The source provenance survives directory activation and template changes. */
 export function isGermanyPostalSuppressionPilot(
-  broker: {
-    isDemoData: boolean;
-    verificationStatus: BrokerVerificationStatus;
-    seedSources: readonly { sourceUrl: string | null }[];
-  },
-  {
-    jurisdictionCode,
-    requestType,
-    channel,
-  }: {
-    jurisdictionCode: string;
-    requestType: RequestType;
-    channel: RequestChannel;
-  }
+  broker: ReviewedBroker,
+  { jurisdictionCode, requestType, channel }: RequestRoute
 ) {
   return (
     jurisdictionCode === "DE" &&

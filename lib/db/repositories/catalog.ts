@@ -32,13 +32,19 @@ import {
 } from "@/lib/brokers/choices";
 import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
 import {
+  GERMANY_POSTAL_RIGHTS,
   GERMANY_POSTAL_SUPPRESSION_SOURCES,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+  type GermanyPostalRight,
 } from "@/lib/brokers/requirements";
 import { applicableInitialTypes } from "@/lib/requests/initial";
 import { env } from "@/lib/config/env";
 import { getSetting } from "@/lib/config/runtimeSettings";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
+import {
+  germanyPostalRightTemplateScope,
+  unmodifiedPostalFallback,
+} from "@/lib/templates/germanyPostal";
 
 const CATALOG_TTL_MS = 60_000;
 const jurisdictionsCache = createTtlCache<JurisdictionRecord[]>(CATALOG_TTL_MS);
@@ -126,12 +132,12 @@ const PILOT_TEMPLATE_SCOPE = {
   ...SHIPPED_PILOT_TEMPLATE,
   jurisdiction: { code: "DE" },
 } satisfies Prisma.RequestTemplateWhereInput;
-
 export async function findPublishedTemplate(input: {
   requestType: RequestType;
   jurisdictionId: string | null;
   channel?: RequestChannel;
   germanyPostalSuppressionPilot?: boolean;
+  germanyPostalRight?: GermanyPostalRight | undefined;
 }) {
   const channel = input.channel ?? "EMAIL";
   const jurisdictions = input.jurisdictionId ? [input.jurisdictionId, null] : [null];
@@ -141,18 +147,29 @@ export async function findPublishedTemplate(input: {
     input.requestType === "SUPPRESSION" &&
     channel === "POSTAL";
   let genericSuppression = null;
+  const postalRight =
+    channel === "POSTAL" && input.germanyPostalRight?.requestType === input.requestType
+      ? input.germanyPostalRight
+      : undefined;
+  const scopedRight = Object.values(GERMANY_POSTAL_RIGHTS).find(
+    ({ requestType }) => requestType === input.requestType
+  );
   // Jurisdiction language takes precedence. EMAIL is the shared plain-letter
   // fallback for manual channels; a portal template never serves an email.
   const channels = templateChannels(channel);
   for (const jurisdictionId of jurisdictions) {
     for (const deliveryChannel of channels) {
+      const excluded: Prisma.RequestTemplateWhereInput[] = [];
+      if (deliveryChannel === "POSTAL") {
+        if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
+        if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
+      }
+      if (postalRight) excluded.push(unmodifiedPostalFallback(postalRight.fallbackKeys));
       const selected = await readPublishedTemplate({
         requestType: input.requestType,
         jurisdictionId,
         channel: deliveryChannel,
-        ...(input.requestType === "SUPPRESSION" && deliveryChannel === "POSTAL"
-          ? { NOT: PILOT_TEMPLATE_SCOPE }
-          : {}),
+        ...(excluded.length ? { NOT: excluded } : {}),
       });
       if (!selected) continue;
       // The pilot letter takes precedence only over the shipped generic fallback.
@@ -169,6 +186,11 @@ export async function findPublishedTemplate(input: {
       genericSuppression = selected;
     }
   }
+  if (postalRight)
+    return readPublishedTemplate({
+      ...germanyPostalRightTemplateScope(postalRight),
+      jurisdictionId: input.jurisdictionId,
+    });
   if (!allowPilotTemplate) return null;
   return (
     (await readPublishedTemplate({
@@ -223,6 +245,12 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
       channel: true,
       jurisdictionId: true,
       createdById: true,
+      updatedById: true,
+      versions: {
+        where: { status: "PUBLISHED", createdById: { not: null } },
+        select: { id: true },
+        take: 1,
+      },
     },
   });
   const pilotPostalTemplate =
@@ -235,18 +263,59 @@ export async function getInitialBrokerContext(location: ProfileLocation) {
         row.channel === SHIPPED_PILOT_TEMPLATE.channel &&
         row.createdById === SHIPPED_PILOT_TEMPLATE.createdById
     );
-  const templates = published.filter((row) => row !== pilotPostalTemplate);
+  const postalRights =
+    resolved.jurisdiction.code === "DE" ? Object.values(GERMANY_POSTAL_RIGHTS) : [];
+  const scopedRightsTemplates = published.filter((row) =>
+    postalRights.some(
+      (right) =>
+        row.key === right.templateKey &&
+        row.requestType === right.requestType &&
+        row.jurisdictionId === jurisdictionId &&
+        row.channel === "POSTAL" &&
+        row.createdById === null
+    )
+  );
+  const templates = published.filter(
+    (row) => row !== pilotPostalTemplate && !scopedRightsTemplates.includes(row)
+  );
+  const postalRightsAvailable = postalRights.filter(
+    (right) =>
+      scopedRightsTemplates.some(({ key }) => key === right.templateKey) ||
+      templates.some(
+        (row) =>
+          row.requestType === right.requestType &&
+          templateChannels("POSTAL").includes(row.channel) &&
+          (!right.fallbackKeys.some((key) => key === row.key) ||
+            row.createdById !== null ||
+            row.updatedById !== null ||
+            row.versions.length > 0)
+      )
+  );
   const pilotPostalTemplateAvailable = Boolean(pilotPostalTemplate);
-  const templatedTypes = templates.map((row) => row.requestType);
+  const templatedTypes = [
+    ...templates.map((row) => row.requestType),
+    ...postalRightsAvailable.map(({ requestType }) => requestType),
+  ];
   if (pilotPostalTemplateAvailable) templatedTypes.push("SUPPRESSION");
   const types = applicableInitialTypes(resolved.availableRequestTypes, templatedTypes);
-  return { resolved, types, templates, pilotPostalTemplateAvailable };
+  return {
+    resolved,
+    types,
+    templates,
+    pilotPostalTemplateAvailable,
+    postalRightsAvailable,
+  };
 }
 
 type InitialBrokerContext = Awaited<ReturnType<typeof getInitialBrokerContext>>;
 
 function brokerChoiceContext(
-  { resolved, templates, pilotPostalTemplateAvailable }: InitialBrokerContext,
+  {
+    resolved,
+    templates,
+    pilotPostalTemplateAvailable,
+    postalRightsAvailable,
+  }: InitialBrokerContext,
   requestType: RequestType,
   emailEnabled: boolean
 ): BrokerChoiceContext {
@@ -267,6 +336,9 @@ function brokerChoiceContext(
     pilotPostalTemplateAvailable:
       pilotPostalTemplateAvailable &&
       requestType === "SUPPRESSION" &&
+      Boolean(primaryRuleForType(resolved, requestType, "POSTAL")),
+    postalRightTemplateAvailable:
+      postalRightsAvailable.some((right) => right.requestType === requestType) &&
       Boolean(primaryRuleForType(resolved, requestType, "POSTAL")),
     emailEnabled,
   };
@@ -301,9 +373,13 @@ const POSTAL_MATCHING_PROVENANCE = {
   where: {
     sourceType: "OFFICIAL_PRIVACY_PAGE",
     isDemo: false,
-    sourceUrl: { in: Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES) },
+    sourceUrl: {
+      in: [
+        ...Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES),
+        ...Object.values(GERMANY_POSTAL_RIGHTS).map(({ sourceUrl }) => sourceUrl),
+      ],
+    },
   },
-  take: 1,
   select: { sourceUrl: true },
 } satisfies Prisma.Broker$seedSourcesArgs;
 
@@ -396,7 +472,12 @@ export async function listBrokersForChoice(
     selectedIds
   );
   let cursor = createdBeforeCursor(input.cursor);
-  if (!context || (!context.channels.length && !context.pilotPostalTemplateAvailable))
+  if (
+    !context ||
+    (!context.channels.length &&
+      !context.pilotPostalTemplateAvailable &&
+      !context.postalRightTemplateAvailable)
+  )
     return { items: [], selected: [], nextCursor: null };
 
   const now = new Date();
