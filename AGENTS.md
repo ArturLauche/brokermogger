@@ -86,7 +86,7 @@ model in the PR description, as set out in the
 ```bash
 npm run dev              # Next.js dev server
 npm run worker:dev       # background job worker
-npm run typecheck        # tsc --noEmit
+npm run typecheck        # both compilers, noEmit, incremental disabled
 npm run lint             # eslint
 npm run format           # prettier --write
 npm run test             # unit + component tests
@@ -100,6 +100,16 @@ Before finishing any change: `npm run typecheck`, `npm run lint`,
 `npm run format`, and the tests for the area you touched. The setup steps, the
 CI jobs and the patch rules in [`CONTRIBUTING.md`](CONTRIBUTING.md) apply
 unchanged to agent-authored work.
+
+Type checking runs two compilers: the TypeScript 6 compatibility package
+behind the `typescript` alias (JS compiler API for Next and
+typescript-eslint) and native TypeScript 7 via `@typescript/native`. Both
+pins are intentional. Keep the compatibility shim until both Next and
+typescript-eslint no longer require the legacy JS compiler API and a full
+frozen CI run proves removal works. Always use `npm run typecheck`: a bare
+`tsc` is not canonical and may resolve to a different package's binary. Both
+typecheck scripts disable incremental mode so the compilers never share
+build state.
 
 ## Environment
 
