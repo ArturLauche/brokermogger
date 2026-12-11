@@ -4,10 +4,26 @@ import type { RequestType } from "@prisma/client";
 
 import { recordAudit } from "@/lib/audit/service";
 import { evaluateBrokerSendable, selectRequestDelivery } from "@/lib/brokers/sendable";
-import { isGermanyPostalSuppressionPilot } from "@/lib/brokers/requirements";
+import {
+  allowsGermanyPostalRight,
+  germanyPostalRight,
+  isCompanyNameIdentifier,
+  isGermanyPostalSuppressionPilot,
+} from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
-import { profileIdentityDigest } from "./envelope";
+import {
+  currentSendingIdentity,
+  identifierDigest,
+  profileIdentityDigest,
+} from "./envelope";
+import {
+  assertSamePostalReply,
+  withPostalReplyPurpose,
+  identifierValue,
+  selectPostalDetails,
+  type PostalReply,
+} from "./postalReply";
 import { AppError } from "@/lib/core/errors";
 import { findAccountCreatedAt } from "@/lib/db/repositories/account";
 import {
@@ -45,7 +61,7 @@ import {
   assertBrokerRequestCompatible,
   confirmedRequestCoverage,
 } from "@/lib/brokers/coverage";
-import { decryptField, sha256Hex } from "@/lib/security/crypto";
+import { decryptField } from "@/lib/security/crypto";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
 import { workflowSchema } from "./initial";
@@ -62,12 +78,17 @@ export interface GenerateInput {
   brokerIds: string[];
   requestType: RequestType;
   identifierIds: string[];
+  replyContactId?: string;
 }
 
 export async function prepareRequestDrafts(
   actor: ActorContext,
   raw: unknown,
-  existing?: { id: string; reference: string | null }
+  existing?: {
+    id: string;
+    reference: string | null;
+    postalReply?: PostalReply | undefined;
+  }
 ) {
   requirePermission(actor, "request:create", { ownerUserId: actor.userId });
   const input = parseWithSchema(workflowSchema, raw);
@@ -115,27 +136,12 @@ export async function prepareRequestDrafts(
   const selectedIdentifiers = profile.identifiers.filter((identifier) =>
     input.identifierIds.includes(identifier.id)
   );
-  if (
-    selectedIdentifiers.length === 0 ||
-    selectedIdentifiers.length !== new Set(input.identifierIds).size
-  ) {
+  if (selectedIdentifiers.length !== new Set(input.identifierIds).size) {
     throw new AppError({
       code: "VALIDATION_FAILED",
       message: "Select identifiers belonging to this profile. At least one is required.",
     });
   }
-
-  const decryptedIdentifiers = selectedIdentifiers.map((identifier) => ({
-    id: identifier.id,
-    type: identifier.type,
-    value: decryptField(identifier.valueEnc, {
-      table: "ProfileIdentifier",
-      column: "valueEnc",
-      recordId: identifier.id,
-    }),
-    masked: identifier.maskedPreview,
-    sensitivity: identifier.sensitivity,
-  }));
 
   const legalName = profile.legalNameEnc
     ? decryptField(profile.legalNameEnc, {
@@ -180,13 +186,65 @@ export async function prepareRequestDrafts(
       input.requestType
     );
     const delivery = selectRequestDelivery(broker);
-    const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, {
+    const route = {
       jurisdictionCode: resolved.jurisdiction.code,
       requestType: input.requestType,
       channel: delivery.channel,
-    });
-    return { broker, coverage, delivery, germanyPostalSuppressionPilot };
+    };
+    const postalRight = germanyPostalRight(broker);
+    if (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+      throw new AppError({
+        code: "BROKER_NOT_SENDABLE",
+        message:
+          "This broker needs a verified Germany postal method for the selected request.",
+      });
+    return {
+      broker,
+      coverage,
+      delivery,
+      germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, route),
+      postalRight,
+    };
   });
+  const postalRight = routes.find((route) => route.postalRight)?.postalRight;
+  if (postalRight && routes.length !== 1)
+    throw new AppError({
+      code: "VALIDATION_FAILED",
+      message: "Prepare this postal request for one broker at a time.",
+      details: { fieldErrors: { brokerIds: "Select the postal broker by itself." } },
+    });
+
+  const postalSelection = postalRight
+    ? selectPostalDetails(
+        postalRight,
+        profile.identifiers,
+        input.identifierIds,
+        input.replyContactId
+      )
+    : null;
+  let postalReply: PostalReply | undefined;
+  if (postalSelection) {
+    const { matching, reply } = postalSelection;
+    postalReply = {
+      matchingIdentifierId: matching.id,
+      replyIdentifierId: reply?.id ?? null,
+      type: reply?.type === "POSTAL_ADDRESS" ? "POSTAL_ADDRESS" : "EMAIL",
+      value: reply
+        ? identifierValue(reply)
+        : (await prepareOwnedSendingIdentity(actor, profile.ownerUserId)).replyTo,
+    };
+    if (existing?.postalReply) assertSamePostalReply(existing.postalReply, postalReply);
+  }
+  const disclosedIdentifiers =
+    postalSelection?.reply && postalSelection.reply.id !== postalSelection.matching.id
+      ? [...selectedIdentifiers, postalSelection.reply]
+      : selectedIdentifiers;
+  const matchingDetails = selectedIdentifiers.map((identifier) => ({
+    type: identifier.type,
+    value: identifierValue(identifier),
+    label:
+      postalRight && isCompanyNameIdentifier(identifier) ? "Employer name" : undefined,
+  }));
   if (
     !selectedIdentifiers.some(({ type }) => type === "POSTAL_ADDRESS") &&
     routes.some(({ germanyPostalSuppressionPilot }) => germanyPostalSuppressionPilot)
@@ -202,7 +260,6 @@ export async function prepareRequestDrafts(
       },
     });
   }
-
   const volumeByBroker = await countRequestsForBrokers(actor.userId, brokerIds, monthAgo);
   const rejectedBrokerIds = await listRejectedBrokerIds(
     actor.userId,
@@ -210,9 +267,17 @@ export async function prepareRequestDrafts(
     input.requestType
   );
   const templates = new Map<string, ReturnType<typeof findPublishedTemplate>>();
-  const sendingIdentity = await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
+  const sendingIdentity = postalReply
+    ? currentSendingIdentity()
+    : await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
 
-  for (const { broker, coverage, delivery, germanyPostalSuppressionPilot } of routes) {
+  for (const {
+    broker,
+    coverage,
+    delivery,
+    germanyPostalSuppressionPilot,
+    postalRight,
+  } of routes) {
     const sendable = evaluateBrokerSendable({
       id: broker.id,
       slug: broker.slug,
@@ -243,7 +308,8 @@ export async function prepareRequestDrafts(
         message:
           "No published legal rule covers this request type through the selected broker's channel. Choose a compatible method or ask the operator to review its instructions.",
       });
-    const templateKey = `${delivery.channel}:${germanyPostalSuppressionPilot}`;
+    const templateKey =
+      postalRight?.templateKey ?? `${delivery.channel}:${germanyPostalSuppressionPilot}`;
     let selection = templates.get(templateKey);
     if (!selection) {
       selection = findPublishedTemplate({
@@ -251,6 +317,7 @@ export async function prepareRequestDrafts(
         jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
         germanyPostalSuppressionPilot,
+        germanyPostalRight: postalRight,
       });
       templates.set(templateKey, selection);
     }
@@ -282,7 +349,7 @@ export async function prepareRequestDrafts(
       brokerRequiresId,
       profileIsOtherPerson: profile.kind !== "SELF",
       consentStatus: profile.consentStatus,
-      includesSensitiveIdentifiers: decryptedIdentifiers.some(
+      includesSensitiveIdentifiers: disclosedIdentifiers.some(
         (item) => item.sensitivity === "SENSITIVE"
       ),
       hasVerifiedContactMethod: selectedContactVerified,
@@ -300,13 +367,14 @@ export async function prepareRequestDrafts(
       profile.kind === "SELF"
         ? ""
         : `This request is submitted on behalf of the named individual with their documented consent (reference ${reference}).`;
-
     const rendered = renderTemplate(
       template.version.subjectTemplate,
-      template.version.bodyTemplate,
+      postalReply
+        ? withPostalReplyPurpose(template.version.bodyTemplate)
+        : template.version.bodyTemplate,
       {
         "profile.fullName": legalName,
-        "profile.email": contactEmail,
+        "profile.email": postalReply?.value ?? contactEmail,
         "profile.region": profile.region ?? "",
         "profile.country": countryDisplayName(profile.countryCode),
         "request.type": input.requestType.toLowerCase().replaceAll("_", " "),
@@ -315,11 +383,9 @@ export async function prepareRequestDrafts(
         "request.reference": reference,
         "broker.name": broker.tradingNames[0] ?? broker.legalName,
         "broker.legalName": broker.legalName,
-        "identifiers.list": formatIdentifierList(
-          decryptedIdentifiers.map((item) => ({ type: item.type, value: item.value }))
-        ),
+        "identifiers.list": formatIdentifierList(matchingDetails),
         "consent.statement": consentStatement,
-        "reply.address": sendingIdentity.replyTo,
+        "reply.address": postalReply?.value ?? sendingIdentity.replyTo,
         today: new Date().toISOString().slice(0, 10),
       }
     );
@@ -337,10 +403,10 @@ export async function prepareRequestDrafts(
       deadlineDays: rule.deadlineDays,
       manualReviewRequired: review.required,
       manualReviewReasons: review.reasons,
-      includedIdentifierIds: decryptedIdentifiers.map((item) => item.id),
-      includedIdentifiers: decryptedIdentifiers.map((item) => ({
+      includedIdentifierIds: disclosedIdentifiers.map((item) => item.id),
+      includedIdentifiers: selectedIdentifiers.map((item) => ({
         type: item.type,
-        masked: item.masked,
+        masked: item.maskedPreview,
       })),
       externalReference: reference,
       sendableReasons: sendable.reasons,
@@ -356,12 +422,8 @@ export async function prepareRequestDrafts(
           "broker.name": broker.tradingNames[0] ?? broker.legalName,
         },
         profileDigest: profileIdentityDigest(profile),
-        identifierDigest: sha256Hex(
-          selectedIdentifiers
-            .map((item) => `${item.id}:${item.valueBi}`)
-            .sort()
-            .join("|")
-        ),
+        identifierDigest: identifierDigest(disclosedIdentifiers, postalReply),
+        postalReply,
       },
     });
   }

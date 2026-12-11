@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { IdentifierType, RequestType } from "@prisma/client";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { MaskedValue } from "@/components/common/masked-value";
+import { revealIdentifierAction } from "../../vault/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +18,7 @@ import {
 } from "@/lib/requests/labels";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
+import { PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { createWorkflow, type WorkflowFields, type WorkflowState } from "./actions";
 import { ListNavigation } from "@/components/common/list-navigation";
@@ -23,6 +26,7 @@ import { ListNavigation } from "@/components/common/list-navigation";
 export function WorkflowForm({
   initial,
   types,
+  privateReceivingAvailable,
   identifiers,
   brokers,
   directory,
@@ -30,7 +34,15 @@ export function WorkflowForm({
 }: {
   initial: WorkflowFields;
   types: RequestType[];
-  identifiers: { id: string; type: IdentifierType; label: string }[];
+  privateReceivingAvailable: boolean;
+  identifiers: {
+    id: string;
+    type: IdentifierType;
+    label: string;
+    isEmployer: boolean;
+    workspaceLabel: string | null;
+    maskedPreview: string;
+  }[];
   brokers: (BrokerChoice & { id: string; label: string })[];
   mode: BrokerChoiceMode;
   directory: {
@@ -53,6 +65,11 @@ export function WorkflowForm({
     initial.identifierIds.split(",").filter(Boolean)
   );
   const [identifierChoices, setIdentifierChoices] = useState<Record<string, boolean>>({});
+  const [postalSelection, setPostalSelection] = useState<{
+    brokerId: string;
+    matching: string;
+    reply: string;
+  }>();
   const [selection, setSelection] = useState<{ revision: string; ids: string[] }>();
   const [searchEdit, setSearchEdit] = useState<{ revision: string; value: string }>();
   const search =
@@ -61,18 +78,54 @@ export function WorkflowForm({
     selection?.revision === directory.revision
       ? selection.ids
       : initial.brokerIds.split(",").filter(Boolean);
-  const selectedBrokers = localIds.filter((id) =>
-    brokers.some((broker) => broker.id === id)
+  const availableSelection = brokers.filter((broker) => localIds.includes(broker.id));
+  const hasMixedPostalSelection =
+    availableSelection.length > 1 &&
+    availableSelection.some((broker) => broker.postalRightMatchingDetail);
+  const selectedRoutes = hasMixedPostalSelection ? [] : availableSelection;
+  const selectedBrokers = selectedRoutes.map(({ id }) => id);
+  const scopedRoute = selectedRoutes[0]?.postalRightMatchingDetail;
+  const scopedBrokerId = selectedBrokers[0] ?? "";
+  const postalChoices =
+    postalSelection?.brokerId === scopedBrokerId
+      ? postalSelection
+      : { brokerId: scopedBrokerId, matching: "", reply: "" };
+  const postalAddressRequired = selectedRoutes.some(
+    (broker) => broker.postalMatchingAddressRequired
   );
-  const postalAddressRequired = brokers.some(
-    (broker) =>
-      broker.postalMatchingAddressRequired && selectedBrokers.includes(broker.id)
+  const matchingOptions = identifiers.filter((identifier) =>
+    scopedRoute === "companyName"
+      ? identifier.isEmployer
+      : identifier.type === "POSTAL_ADDRESS"
   );
-  const selectionNotice =
-    directory.selectionNotice ??
-    (localIds.length > selectedBrokers.length
-      ? "Some selected brokers were removed because their contact method is no longer available. Check your selection below."
-      : null);
+  const replyOptions = identifiers.filter(
+    ({ type }) =>
+      type === "POSTAL_ADDRESS" || (scopedRoute === "companyName" && type === "EMAIL")
+  );
+  const chosenReply = replyOptions.find(({ id }) => id === postalChoices.reply);
+  const optionLabel = (
+    item: (typeof identifiers)[number],
+    index: number,
+    options: typeof identifiers
+  ) => {
+    const label = item.workspaceLabel
+      ? `${item.workspaceLabel} · ${item.label}`
+      : item.label;
+    return options.some(
+      (other) =>
+        other.id !== item.id &&
+        other.workspaceLabel === item.workspaceLabel &&
+        other.label === item.label
+    )
+      ? `${label} (${index + 1})`
+      : label;
+  };
+  const selectionNotice = hasMixedPostalSelection
+    ? "Select this postal broker by itself."
+    : (directory.selectionNotice ??
+      (localIds.length > selectedBrokers.length
+        ? "Some selected brokers were removed because their contact method is no longer available. Check your selection below."
+        : null));
   const toggle = (values: string[], value: string) =>
     values.includes(value) ? values.filter((id) => id !== value) : [...values, value];
   const filters = {
@@ -149,63 +202,162 @@ export function WorkflowForm({
         )}
         <FieldError id="requestType-error" message={state.fieldErrors.requestType} />
       </fieldset>
-      <fieldset
-        className="space-y-2 border-t pt-6"
-        aria-describedby="identifierIds-hint identifierIds-error"
-        aria-invalid={Boolean(state.fieldErrors.identifierIds)}
-      >
-        <legend className="text-lg font-semibold">Identifiers to include</legend>
-        <p id="identifierIds-hint" className="text-sm text-muted-foreground">
-          Select the details the broker needs to match the person. Only selected details
-          will be included in the draft — this also applies when you are acting for
-          another adult with their consent.
-          {postalAddressRequired && (
-            <>
-              {" "}
-              Select a current postal address for this route. You can add one under
-              Addresses in the{" "}
+      {scopedRoute ? (
+        <fieldset key={selectedBrokers[0]} className="space-y-4 border-t pt-6">
+          <legend className="text-lg font-semibold">Identifiers to include</legend>
+          <div className="space-y-2">
+            <Label htmlFor="postal-matching">
+              {scopedRoute === "companyName"
+                ? "Employer for matching"
+                : "Postal address for matching"}
+            </Label>
+            <select
+              id="postal-matching"
+              name="identifierId"
+              required
+              value={postalChoices.matching}
+              onChange={(event) =>
+                setPostalSelection({ ...postalChoices, matching: event.target.value })
+              }
+              aria-invalid={Boolean(state.fieldErrors.identifierIds)}
+              aria-describedby="postal-matching-hint identifierIds-error"
+              className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+            >
+              <option value="">Choose one</option>
+              {matchingOptions.map((item, index) => (
+                <option key={item.id} value={item.id}>
+                  {optionLabel(item, index, matchingOptions)}
+                </option>
+              ))}
+            </select>
+            <p id="postal-matching-hint" className="text-sm text-muted-foreground">
+              {scopedRoute === "companyName"
+                ? "The broker uses the employer of the person named in this request to find their record. Save it as an Employer name in the "
+                : "The broker uses the address to locate the record. Save a current postal address under Addresses in the "}
               <Link className="underline" href="/vault">
                 Vault
               </Link>
               .
-            </>
-          )}
-        </p>
-        {identifiers.map((identifier) => (
-          <label key={identifier.id} className="flex min-h-11 items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              name="identifierId"
-              value={identifier.id}
-              checked={
-                identifierChoices[identifier.id] ??
-                (initialIdentifierIds.includes(identifier.id) &&
-                  !(
-                    postalAddressRequired &&
-                    (identifier.type === "POSTAL_ADDRESS" ||
-                      identifier.type === "PREVIOUS_ADDRESS")
-                  ))
-              }
-              onChange={(event) => {
-                const checked = event.target.checked;
-                setIdentifierChoices((choices) => ({
-                  ...choices,
-                  [identifier.id]: checked,
-                }));
-              }}
-              disabled={pending}
-              className="size-4 shrink-0"
+            </p>
+            <FieldError
+              id="identifierIds-error"
+              message={state.fieldErrors.identifierIds}
             />
-            <span className="min-w-0 break-words">{identifier.label}</span>
-          </label>
-        ))}
-        {!identifiers.length ? (
-          <Link className="text-sm underline" href="/vault">
-            Add matching details in the data vault
-          </Link>
-        ) : null}
-        <FieldError id="identifierIds-error" message={state.fieldErrors.identifierIds} />
-      </fieldset>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="postal-reply">Letter reply contact</Label>
+            <select
+              id="postal-reply"
+              name="replyContactId"
+              required
+              value={postalChoices.reply}
+              onChange={(event) =>
+                setPostalSelection({ ...postalChoices, reply: event.target.value })
+              }
+              aria-invalid={Boolean(state.fieldErrors.replyContactId)}
+              aria-describedby="postal-reply-hint replyContactId-error"
+              className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
+            >
+              <option value="">Choose one</option>
+              {scopedRoute === "companyName" && privateReceivingAvailable && (
+                <option value={PRIVATE_POSTAL_REPLY}>Private receiving address</option>
+              )}
+              {replyOptions.map((item, index) => (
+                <option key={item.id} value={item.id}>
+                  {optionLabel(item, index, replyOptions)}
+                </option>
+              ))}
+            </select>
+            {chosenReply && (
+              <MaskedValue
+                key={chosenReply.id}
+                label="selected reply contact"
+                maskedValue={chosenReply.maskedPreview}
+                loadValue={() => revealIdentifierAction(chosenReply.id)}
+              />
+            )}
+            <p id="postal-reply-hint" className="text-sm text-muted-foreground">
+              The letter shares this contact with the broker so it can reply. Choose a
+              safe address from the{" "}
+              <Link className="underline" href="/vault">
+                Vault
+              </Link>
+              {scopedRoute === "companyName" && privateReceivingAvailable
+                ? " or use the private receiving address for this account"
+                : ""}
+              .
+            </p>
+            <FieldError
+              id="replyContactId-error"
+              message={state.fieldErrors.replyContactId}
+            />
+          </div>
+        </fieldset>
+      ) : (
+        <fieldset
+          className="space-y-2 border-t pt-6"
+          aria-describedby="identifierIds-hint identifierIds-error"
+          aria-invalid={Boolean(state.fieldErrors.identifierIds)}
+        >
+          <legend className="text-lg font-semibold">Identifiers to include</legend>
+          <p id="identifierIds-hint" className="text-sm text-muted-foreground">
+            Select the details the broker needs to match the person. Only selected details
+            will be included in the draft — this also applies when you are acting for
+            another adult with their consent.
+            {postalAddressRequired && (
+              <>
+                {" "}
+                Select a current postal address for this route. You can add one under
+                Addresses in the{" "}
+                <Link className="underline" href="/vault">
+                  Vault
+                </Link>
+                .
+              </>
+            )}
+          </p>
+          {identifiers.map((identifier) => (
+            <label
+              key={identifier.id}
+              className="flex min-h-11 items-center gap-3 text-sm"
+            >
+              <input
+                type="checkbox"
+                name="identifierId"
+                value={identifier.id}
+                checked={
+                  identifierChoices[identifier.id] ??
+                  (initialIdentifierIds.includes(identifier.id) &&
+                    !(
+                      postalAddressRequired &&
+                      (identifier.type === "POSTAL_ADDRESS" ||
+                        identifier.type === "PREVIOUS_ADDRESS")
+                    ))
+                }
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setIdentifierChoices((choices) => ({
+                    ...choices,
+                    [identifier.id]: checked,
+                  }));
+                }}
+                disabled={pending}
+                className="size-4 shrink-0"
+              />
+              <span className="min-w-0 break-words">{identifier.label}</span>
+            </label>
+          ))}
+          {!identifiers.length ? (
+            <Link className="text-sm underline" href="/vault">
+              Add matching details in the data vault
+            </Link>
+          ) : null}
+          <FieldError
+            id="identifierIds-error"
+            message={state.fieldErrors.identifierIds}
+          />
+        </fieldset>
+      )}
       <fieldset
         className="space-y-3 border-t pt-6"
         aria-describedby="brokerIds-hint brokerIds-error"
@@ -291,7 +443,11 @@ export function WorkflowForm({
                     }
                     disabled={
                       pending ||
-                      (!checked && selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW)
+                      (!checked &&
+                        (selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW ||
+                          Boolean(scopedRoute) ||
+                          (Boolean(broker.postalRightMatchingDetail) &&
+                            selectedBrokers.length > 0)))
                     }
                     aria-labelledby={`broker-${broker.id}-name`}
                     aria-describedby={`broker-${broker.id}-route`}
@@ -304,6 +460,7 @@ export function WorkflowForm({
                       className="block text-muted-foreground"
                     >
                       {BROKER_CHOICE_LABELS[broker.route]}
+                      {broker.postalRightMatchingDetail ? " · Prepare separately" : ""}
                       {broker.sourceReviewDue ? " · Source needs a fresh check" : ""}
                     </span>
                   </span>

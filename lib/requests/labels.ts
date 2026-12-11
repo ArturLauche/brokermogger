@@ -40,6 +40,7 @@ export const IDENTIFIER_TYPE_LABELS: Record<IdentifierType, string> = {
   APPROXIMATE_LOCATION: "Approximate location",
   USERNAME: "Username",
   OTHER: "Other identifier",
+  EMPLOYER: "Employer name",
 };
 
 export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {

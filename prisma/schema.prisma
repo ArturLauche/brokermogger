@@ -103,6 +103,7 @@ enum IdentifierType {
   APPROXIMATE_LOCATION
   USERNAME
   OTHER
+  EMPLOYER
 }
 
 enum IdentifierSensitivity {

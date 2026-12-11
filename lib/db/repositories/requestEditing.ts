@@ -1,3 +1,4 @@
+import { germanyPostalRight } from "@/lib/brokers/requirements";
 import { AppError } from "@/lib/core/errors";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
@@ -5,6 +6,7 @@ import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import {
   identifierDigest,
+  snapshotIdentifierSelect,
   readApprovalEnvelope,
   profileIdentityDigest,
 } from "@/lib/requests/envelope";
@@ -130,6 +132,15 @@ export async function replaceRequestDraft(
           : "";
       const draft = input.regenerated;
       const freshSnapshot = draft?.snapshot ?? input.regeneratedSnapshot;
+      if (
+        !freshSnapshot &&
+        (germanyPostalRight(request.broker) || readApprovalEnvelope(previous).postalReply)
+      )
+        throw new AppError({
+          code: "CONFLICT",
+          message:
+            "Regenerate this postal letter to keep its selected reply contact with the approved text.",
+        });
       const legal = await assertCurrentLegalBasisInTx(tx, {
         ...request,
         ...(draft ??
@@ -155,7 +166,7 @@ export async function replaceRequestDraft(
       const selectedIds = draft?.includedIdentifierIds ?? request.includedIdentifierIds;
       const identifiers = await tx.profileIdentifier.findMany({
         where: { profileId: request.profileId, id: { in: selectedIds }, deletedAt: null },
-        select: { id: true, valueBi: true },
+        select: snapshotIdentifierSelect,
       });
       if (identifiers.length !== selectedIds.length || identifiers.length === 0)
         throw new AppError({
@@ -218,7 +229,8 @@ export async function replaceRequestDraft(
       }
       if (
         freshSnapshot &&
-        freshSnapshot.identifierDigest !== identifierDigest(identifiers)
+        freshSnapshot.identifierDigest !==
+          identifierDigest(identifiers, freshSnapshot.postalReply)
       )
         throw new AppError({
           code: "CONFLICT",
@@ -242,7 +254,8 @@ export async function replaceRequestDraft(
                 ? "FINAL_REMINDER"
                 : "FOLLOW_UP",
           },
-          identifierDigest: identifierDigest(identifiers),
+          identifierDigest: identifierDigest(identifiers, freshSnapshot?.postalReply),
+          postalReply: freshSnapshot?.postalReply,
           profileDigest:
             freshSnapshot?.profileDigest ?? profileIdentityDigest(request.profile),
           createdByUserId: actor.userId,

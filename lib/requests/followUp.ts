@@ -1,4 +1,19 @@
-import { profileIdentityDigest } from "./envelope";
+import {
+  currentSendingIdentity,
+  identifierDigest,
+  profileIdentityDigest,
+  readApprovalEnvelope,
+} from "./envelope";
+import {
+  assertSamePostalReply,
+  withPostalReplyPurpose,
+  identifierValue,
+  missingPostalReply,
+  postalReplyChoice,
+  selectPostalDetails,
+} from "./postalReply";
+import { allowsGermanyPostalRight, germanyPostalRight } from "@/lib/brokers/requirements";
+import { extractPlaceholders } from "@/lib/templates/variables";
 import { followUpKindSchema, type FollowUpKind } from "./followUpKind";
 import {
   scheduleRequestFollowUp,
@@ -23,7 +38,7 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import type { JobLease } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
-import { decryptField, sha256Hex } from "@/lib/security/crypto";
+import { decryptField } from "@/lib/security/crypto";
 import { renderTemplate } from "@/lib/templates/renderer";
 
 import {
@@ -134,17 +149,47 @@ export async function renderFollowUpSnapshot(
   const selectedIdentifiers = profile.identifiers.filter((identifier) =>
     request.includedIdentifierIds.includes(identifier.id)
   );
-  const decryptedIdentifiers = selectedIdentifiers.map((identifier) => ({
-    id: identifier.id,
-    type: identifier.type,
-    value: decryptField(identifier.valueEnc, {
-      table: "ProfileIdentifier",
-      column: "valueEnc",
-      recordId: identifier.id,
-    }),
-  }));
-
   const delivery = selectRequestDelivery(request.broker);
+  const right = germanyPostalRight(request.broker);
+  const previous = request.snapshots[0];
+  const postalReply = previous?.envelopeHash
+    ? readApprovalEnvelope(previous).postalReply
+    : undefined;
+  if (right || postalReply) {
+    if (
+      !right ||
+      !allowsGermanyPostalRight(request.broker, right, {
+        jurisdictionCode: request.jurisdiction.code,
+        requestType: request.requestType,
+        channel: delivery.channel,
+      })
+    )
+      throw new AppError({
+        code: "BROKER_NOT_SENDABLE",
+        message:
+          "This broker needs a verified Germany postal method for the selected request.",
+      });
+    if (!postalReply) missingPostalReply();
+    const { reply } = selectPostalDetails(
+      right,
+      selectedIdentifiers,
+      [postalReply.matchingIdentifierId],
+      postalReplyChoice(postalReply)
+    );
+    assertSamePostalReply(postalReply, {
+      ...postalReply,
+      value: reply
+        ? identifierValue(reply)
+        : (await prepareOwnedSendingIdentity(actor, request.userId)).replyTo,
+    });
+  }
+  const matchingDetails = selectedIdentifiers
+    .filter(({ id }) => !postalReply || postalReply.matchingIdentifierId === id)
+    .map((identifier) => ({
+      type: identifier.type,
+      value: identifierValue(identifier),
+      label: right?.matchingDetail === "companyName" ? "Employer name" : undefined,
+    }));
   const rule = primaryRuleForType(
     {
       rules: (await listPublishedLegalRules()).filter(
@@ -165,21 +210,29 @@ export async function renderFollowUpSnapshot(
     jurisdictionId: request.jurisdictionId,
     channel: delivery.channel,
   });
-  if (!template) {
+  if (
+    !template ||
+    (postalReply &&
+      !extractPlaceholders(template.version.bodyTemplate).includes("reply.address"))
+  ) {
     throw new AppError({
       code: "TEMPLATE_RENDER_FAILED",
-      message: "No published follow-up template exists.",
+      message: "No published follow-up template supports the selected reply contact.",
     });
   }
 
   const reference = request.externalReference ?? requestReference(request.id);
-  const sendingIdentity = await prepareOwnedSendingIdentity(actor, request.userId);
+  const sendingIdentity = postalReply
+    ? currentSendingIdentity()
+    : await prepareOwnedSendingIdentity(actor, request.userId);
   const rendered = renderTemplate(
     template.version.subjectTemplate,
-    template.version.bodyTemplate,
+    postalReply
+      ? withPostalReplyPurpose(template.version.bodyTemplate)
+      : template.version.bodyTemplate,
     {
       "profile.fullName": legalName,
-      "profile.email": contactEmail,
+      "profile.email": postalReply?.value ?? contactEmail,
       "profile.region": profile.region ?? "",
       "profile.country": countryDisplayName(profile.countryCode),
       "request.type": REQUEST_TYPE_LABELS[request.requestType],
@@ -190,14 +243,12 @@ export async function renderFollowUpSnapshot(
       "request.reference": reference,
       "broker.name": request.broker.tradingNames[0] ?? request.broker.legalName,
       "broker.legalName": request.broker.legalName,
-      "identifiers.list": formatIdentifierList(
-        decryptedIdentifiers.map((item) => ({ type: item.type, value: item.value }))
-      ),
+      "identifiers.list": formatIdentifierList(matchingDetails),
       "consent.statement":
         profile.kind === "SELF"
           ? ""
           : `This follow up is submitted on behalf of the named individual with their documented consent (reference ${reference}).`,
-      "reply.address": sendingIdentity.replyTo,
+      "reply.address": postalReply?.value ?? sendingIdentity.replyTo,
       today: new Date().toISOString().slice(0, 10),
     }
   );
@@ -216,11 +267,7 @@ export async function renderFollowUpSnapshot(
       followUpKind: kind,
     },
     profileDigest: profileIdentityDigest(profile),
-    identifierDigest: sha256Hex(
-      selectedIdentifiers
-        .map((item) => `${item.id}:${item.valueBi}`)
-        .sort()
-        .join("|")
-    ),
+    identifierDigest: identifierDigest(selectedIdentifiers, postalReply),
+    postalReply,
   };
 }

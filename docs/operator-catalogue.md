@@ -164,6 +164,40 @@ submission by the user after approval. To withdraw a route, set **Active in the
 directory** back to **No** and save. Historical requests and approvals remain
 available. An approved letter can already have been downloaded or posted.
 
+### Import Germany postal access and erasure
+
+Use the matching source checkout and an instance with the active `DE`
+jurisdiction. Before offering a route, confirm there is a currently applicable
+published GDPR rule that allows `POSTAL` for its request type. Follow the
+[database and backup checks above](#apply-a-reviewed-catalogue-update).
+
+```bash
+npm run db:upgrade-catalogue -- --pack germany-postal-rights
+npm run db:upgrade-catalogue -- --apply germany-postal-rights --preview <preview-from-dry-run>
+```
+
+The [two reviewed routes](broker-seed-data.md#germany-postal-access-and-erasure)
+have their own preview so an operator can install them independently of the
+three suppression routes. Review the inactive brokers, proposed letters and
+preserved rows, then apply with the token from this pack and database target.
+The command preserves occupied broker slugs, compatible published operator
+letters and existing template keys, including retired ones. The shipped
+letters apply only to the reviewed postal requests. Existing approved
+snapshots retain their text. Reapplying after installation returns
+`no-changes`.
+
+In **Admin → Brokers**, review each route’s source, destination, supported
+request type and matching instructions. A dry run identifies the effective
+published letter by key, version and checksum or reports why the letter is
+blocked. Operator overrides take precedence once published. Use **Admin →
+Templates** to check the reported version for the reviewed processing scope
+and reply instructions. If a key is occupied and no compatible letter is
+published, publish a suitable letter before offering that route. Set
+**Active in the directory** to **Yes** for each route you want to offer and
+leave **Allow sending to this broker** at **No**. Each user reviews and approves
+their exact letter, posts it themselves and can record submission, receipt
+and redacted evidence through **Submit manually**.
+
 ## Request templates
 
 Maintainers and administrators can create, search and filter templates at
