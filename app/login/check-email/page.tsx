@@ -19,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { formatMagicLinkExpiry } from "@/lib/auth/magicLinkExpiry";
 import { env } from "@/lib/config/env";
 import { magicLinkPerEmail, magicLinkPerIp } from "@/lib/rateLimit/policies";
 
@@ -31,8 +32,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default function CheckEmailPage() {
-  const linkMinutes = Math.max(1, Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60));
-  const linkDuration = `${linkMinutes} minute${linkMinutes === 1 ? "" : "s"}`;
+  const linkDuration = formatMagicLinkExpiry(env.AUTH_MAGIC_LINK_TTL_SECONDS);
   const isDevelopment = env.APP_ENV === "development";
 
   return (
