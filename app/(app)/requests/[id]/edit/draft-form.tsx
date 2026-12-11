@@ -12,9 +12,11 @@ import { saveDraftAction, type DraftFields } from "./actions";
 export function DraftForm({
   initial,
   canRegenerate,
+  regenerateOnly = false,
 }: {
   initial: DraftFields;
   canRegenerate: boolean;
+  regenerateOnly?: boolean;
 }) {
   const [state, action, pending] = useActionState(
     saveDraftAction,
@@ -25,43 +27,53 @@ export function DraftForm({
       <input type="hidden" name="requestId" value={initial.requestId} />
       <input type="hidden" name="previousSnapshotId" value={initial.previousSnapshotId} />
       <FormFeedback state={state} />
-      <div className="space-y-2">
-        <Label htmlFor="subject">Subject</Label>
-        <Input
-          id="subject"
-          name="subject"
-          required
-          maxLength={200}
-          defaultValue={state.values.subject}
-          aria-invalid={Boolean(state.fieldErrors.subject)}
-          aria-describedby="subject-error"
-        />
-        <FieldError id="subject-error" message={state.fieldErrors.subject} />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="body">Request letter</Label>
-        <Textarea
-          id="body"
-          name="body"
-          required
-          maxLength={100_000}
-          rows={20}
-          defaultValue={state.values.body}
-          className="text-base leading-7"
-          aria-invalid={Boolean(state.fieldErrors.body)}
-          aria-describedby="body-hint body-error"
-        />
-        <p id="body-hint" className="text-sm text-muted-foreground">
-          Use plain text. Include only the details this broker needs. Saving creates a new
-          version of the message, which you will need to review and approve before it can
-          be sent.
+      {regenerateOnly ? (
+        <p className="text-sm text-muted-foreground">
+          Regenerate the letter from the current template with its selected reply contact.
         </p>
-        <FieldError id="body-error" message={state.fieldErrors.body} />
-      </div>
+      ) : (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor="subject">Subject</Label>
+            <Input
+              id="subject"
+              name="subject"
+              required
+              maxLength={200}
+              defaultValue={state.values.subject}
+              aria-invalid={Boolean(state.fieldErrors.subject)}
+              aria-describedby="subject-error"
+            />
+            <FieldError id="subject-error" message={state.fieldErrors.subject} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="body">Request letter</Label>
+            <Textarea
+              id="body"
+              name="body"
+              required
+              maxLength={100_000}
+              rows={20}
+              defaultValue={state.values.body}
+              className="text-base leading-7"
+              aria-invalid={Boolean(state.fieldErrors.body)}
+              aria-describedby="body-hint body-error"
+            />
+            <p id="body-hint" className="text-sm text-muted-foreground">
+              Use plain text. Include only the details this broker needs. Saving creates a
+              new version of the message, which you will need to review and approve before
+              it can be sent.
+            </p>
+            <FieldError id="body-error" message={state.fieldErrors.body} />
+          </div>
+        </>
+      )}
       <div className="flex flex-wrap gap-3">
-        <Button name="intent" value="save" disabled={pending}>
-          {pending ? "Saving…" : "Save and review"}
-        </Button>
+        {!regenerateOnly && (
+          <Button name="intent" value="save" disabled={pending}>
+            {pending ? "Saving…" : "Save and review"}
+          </Button>
+        )}
         {canRegenerate ? (
           <Button
             name="intent"

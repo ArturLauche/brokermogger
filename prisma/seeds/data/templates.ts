@@ -21,7 +21,11 @@ import {
   type UsInitialRequestType,
 } from "@/lib/jurisdiction/us";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
-import { GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY } from "@/lib/brokers/requirements";
+import {
+  GERMANY_POSTAL_RIGHTS,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+} from "@/lib/brokers/requirements";
+import { POSTAL_REPLY_PURPOSE } from "@/lib/requests/postalReply";
 
 export interface RequestTemplateVersionSeed {
   version: number;
@@ -141,6 +145,78 @@ ${footer()}`
       "Initial Germany pilot letter for an objection to postal direct marketing.",
   },
 } satisfies RequestTemplateSeed;
+
+const POSTAL_RIGHTS_IDENTIFIER_BLOCK = `The request concerns {{profile.fullName}}, resident in {{profile.country}}.
+
+${POSTAL_REPLY_PURPOSE}
+
+{{identifiers.list}}
+
+{{consent.statement}}`;
+
+/** Installed only with the reviewed Germany postal access and erasure routes. */
+export const GERMANY_POSTAL_RIGHTS_TEMPLATES = {
+  access: {
+    key: GERMANY_POSTAL_RIGHTS.access.templateKey,
+    name: "Address publisher access request (Germany, GDPR)",
+    description:
+      "An Article 15 request about business contact data in an address catalogue.",
+    requestType: "ACCESS",
+    channel: "POSTAL",
+    jurisdictionCode: "DE",
+    isActive: true,
+    clauses: [...CLAUSES_BASE, "third-party-disclosure-list"],
+    version: {
+      ...version(
+        "Business contact data access request - reference {{request.reference}}",
+        `Dear {{broker.name}} privacy team,
+
+Under Article 15 GDPR, please confirm whether you process personal data about the person named below in your business address catalogue. If you do, please provide a copy of that data and the information required by Article 15(1), including its sources, purposes, recipients and retention period.
+
+The legal basis for this {{request.type}} request is {{request.legalBasis}}.
+
+${POSTAL_RIGHTS_IDENTIFIER_BLOCK}
+
+${VERIFICATION_BLOCK}
+
+Please use {{reply.address}} to arrange a secure response. Article 12(3) GDPR provides for a response within one month of receipt, subject to the extension it allows.
+
+${footer()}`
+      ),
+      changeNotes: "Initial postal access letter for business address publishing.",
+    },
+  },
+  erasure: {
+    key: GERMANY_POSTAL_RIGHTS.erasure.templateKey,
+    name: "Marketing database erasure request (Germany, GDPR)",
+    description:
+      "An Article 17 request limited to the broker’s consumer marketing database.",
+    requestType: "DELETION",
+    channel: "POSTAL",
+    jurisdictionCode: "DE",
+    isActive: true,
+    clauses: [...CLAUSES_BASE, "retention-exception-disclosure"],
+    version: {
+      ...version(
+        "Marketing database erasure request - reference {{request.reference}}",
+        `Dear {{broker.name}} privacy team,
+
+Please erase the personal data about the person named below from your consumer marketing database where Article 17 GDPR applies. If you retain any data, please explain what you retain, why and for how long.
+
+The legal basis for this {{request.type}} request is {{request.legalBasis}}.
+
+${POSTAL_RIGHTS_IDENTIFIER_BLOCK}
+
+${VERIFICATION_BLOCK}
+
+Please reply by post to {{reply.address}} and confirm what action you took. Article 12(3) GDPR provides for a response within one month of receipt, subject to the extension it allows.
+
+${footer()}`
+      ),
+      changeNotes: "Initial postal erasure letter for the consumer marketing database.",
+    },
+  },
+} satisfies Record<keyof typeof GERMANY_POSTAL_RIGHTS, RequestTemplateSeed>;
 
 export const REQUEST_TEMPLATES: RequestTemplateSeed[] = [
   ...(["DELETION", "FOLLOW_UP", "FINAL_REMINDER"] as const).map((requestType) => ({

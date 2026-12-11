@@ -1,0 +1,1 @@
+ALTER TYPE "IdentifierType" ADD VALUE 'EMPLOYER';

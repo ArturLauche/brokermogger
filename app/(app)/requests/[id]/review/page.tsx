@@ -1,3 +1,4 @@
+import { germanyPostalRight } from "@/lib/brokers/requirements";
 import Link from "next/link";
 
 import { DefinitionList } from "@/components/common/definition-list";
@@ -17,7 +18,7 @@ import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
 import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { canTransition } from "@/lib/requests/stateMachine";
-import { maskEmail } from "@/lib/security/masking";
+import { maskEmail, maskIdentifier } from "@/lib/security/masking";
 
 import { returnToDraftAction } from "../../actions";
 import { ReviewApprovalForm } from "./review-form";
@@ -47,6 +48,9 @@ export default async function ReviewRequestPage({
       ? verification.dataMinimisationNote
       : null;
   const envelope = snapshot?.envelopeHash ? readApprovalEnvelope(snapshot) : null;
+  const postalReply = envelope?.postalReply;
+  const legacyPostal = germanyPostalRight(request.broker) && !postalReply;
+  const replyTo = legacyPostal ? undefined : (postalReply?.value ?? envelope?.replyTo);
   const canApprove =
     can(actor, "request:approve", { ownerUserId: request.userId }).allowed &&
     isAwaitingDraftReview(request.status);
@@ -148,13 +152,20 @@ export default async function ReviewRequestPage({
               description: REQUEST_CHANNEL_LABELS[envelope?.channel ?? request.channel],
             },
             {
-              term: "Reply address",
-              description: envelope?.replyTo ? (
+              term:
+                postalReply || legacyPostal ? "Letter reply contact" : "Reply address",
+              description: replyTo ? (
                 <MaskedValue
-                  maskedValue={maskEmail(envelope.replyTo)}
-                  value={envelope.replyTo}
-                  label="reply address"
+                  maskedValue={
+                    postalReply
+                      ? maskIdentifier(postalReply.type, replyTo)
+                      : maskEmail(replyTo)
+                  }
+                  value={replyTo}
+                  label={postalReply ? "letter reply contact" : "reply address"}
                 />
+              ) : legacyPostal ? (
+                "Check the exact letter for reply instructions"
               ) : (
                 "Not recorded on this message"
               ),

@@ -5,6 +5,7 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
+import { POSTAL_MATCHING_PROVENANCE } from "@/lib/brokers/requirements";
 
 type RequestDecisionAction =
   "request:approve" | "request:send" | "request:update" | "request:recordOutcome";
@@ -87,7 +88,14 @@ export async function loadRequestForDecision(
       user: { select: { timezone: true } },
       templateVersion: { select: { template: { select: { requestType: true } } } },
       profile: { select: currentProfileConsentSelect },
-      broker: { include: { contactMethods: true, jurisdictionCoverage: true } },
+      jurisdiction: { select: { code: true } },
+      broker: {
+        include: {
+          contactMethods: true,
+          jurisdictionCoverage: true,
+          seedSources: POSTAL_MATCHING_PROVENANCE,
+        },
+      },
     },
   });
   if (!request) throw new NotFoundError();
