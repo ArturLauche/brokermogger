@@ -194,10 +194,12 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
     .getByLabel("Letter template", { exact: true })
     .fill(DEFAULT_TEMPLATE_SOURCE.bodyTemplate + "\nSynthetic revision.");
   await page.getByRole("button", { name: "Save draft and preview", exact: true }).click();
+  await expect(page).toHaveURL(/saved=draft/);
   await page
     .getByLabel("I reviewed this saved version and its previews", { exact: true })
     .check();
   await page.getByRole("button", { name: "Publish this version", exact: true }).click();
+  await expect(page).toHaveURL(/saved=published/);
   await page.getByRole("link", { name: "Back to template history", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Template version history" })
