@@ -1,7 +1,8 @@
 import { createNotificationInTx } from "./notifications";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { prisma } from "@/lib/db/client";
-import { evaluateBrokerSendable } from "@/lib/brokers/sendable";
+import { confirmedRequestCoverage, requestCoverage } from "@/lib/brokers/coverage";
+import { evaluateBrokerSendable, preferredContact } from "@/lib/brokers/sendable";
 import { env } from "@/lib/config/env";
 import { SETTINGS } from "@/lib/config/systemSettings";
 import { AppError, type AppErrorCode } from "@/lib/core/errors";
@@ -19,7 +20,6 @@ import { calculateResponseTargetInTx } from "./responseTargets";
 import { readApprovedMessageInTx } from "./requestApprovedMessage";
 import { loadRequestForDecision } from "./requestDecision";
 import { applyRequestStatusInTx } from "./requests";
-import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
 async function leaseInTx(tx: PrismaTransaction, job: JobLease, requestId: string) {
   const rows = await tx.$queryRaw<{ payloadJson: unknown }[]>`
@@ -159,9 +159,9 @@ export async function beginApprovedDispatch(
       const { snapshot, envelope, text, proof } = await readApprovedMessageInTx(
         tx,
         request,
-        input.snapshotId
+        input.snapshotId,
+        "dispatch"
       );
-      await assertCurrentLegalBasisInTx(tx, request);
       const purpose = envelope.followUpNumber > 0 ? "BROKER_FOLLOW_UP" : "BROKER_REQUEST";
       const ledger = await tx.outboundEmail.findUnique({
         where: {
@@ -224,28 +224,14 @@ export async function beginApprovedDispatch(
           code: "CONFLICT",
           message: "The email provider changed after approval. Prepare a fresh message.",
         });
-      const contact = request.broker.contactMethods.find(
-        (row) =>
-          row.isActive &&
-          !row.deletedAt &&
-          row.type === envelope.destinationType &&
-          row.value === envelope.destination
-      );
-      if (!contact || !request.broker.isActive || request.broker.deletedAt)
-        throw new AppError({
-          code: "BROKER_NOT_SENDABLE",
-          message: "The approved broker destination is no longer active.",
-        });
       if (env.EMAIL_PROVIDER !== "mock") {
+        const contact = preferredContact(request.broker);
         const decision = evaluateBrokerSendable({
           ...request.broker,
-          contactMethods: contact.isVerified ? [contact] : [],
-          hasJurisdictionCoverage: request.broker.jurisdictionCoverage.some(
-            (row) =>
-              row.jurisdictionId === request.jurisdictionId &&
-              row.isActive &&
-              row.coverageType !== "UNKNOWN" &&
-              row.supportedRequestTypes.includes(request.requestType)
+          contactMethods: contact?.isVerified ? [contact] : [],
+          hasJurisdictionCoverage: confirmedRequestCoverage(
+            requestCoverage(request.broker.jurisdictionCoverage, request.jurisdictionId),
+            request.requestType
           ),
         });
         if (!decision.sendable)

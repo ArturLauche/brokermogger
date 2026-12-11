@@ -1,4 +1,5 @@
 /** Seed updates append versions; published and operator-maintained history stays intact. */
+import { templateScopeKey } from "@/lib/templates/scopes";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { templateChecksum } from "./checksum";
 import { REQUEST_TEMPLATES, type RequestTemplateSeed } from "./data/templates";
@@ -11,7 +12,7 @@ export async function lockTemplateSeedScope(
   { requestType, channel }: Pick<RequestTemplateSeed, "requestType" | "channel">,
   jurisdictionId: string | null
 ) {
-  const scopeKey = `catalogue:template-scope:${requestType}:${channel}:${jurisdictionId ?? "generic"}`;
+  const scopeKey = templateScopeKey(requestType, channel, jurisdictionId);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scopeKey}, 0))`;
 }
 
