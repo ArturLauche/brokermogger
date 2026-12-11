@@ -36,6 +36,18 @@ export async function readMockEmail(email: string, path: string) {
   return { link, html };
 }
 
+/** Count mock magic link emails written for one synthetic address. */
+export async function countMockMagicLinkEmails(email: string): Promise<number> {
+  const files = await readdir(mailDirectory).catch(() => []);
+  let count = 0;
+  for (const filename of files) {
+    if (!filename.includes("magic_link")) continue;
+    const message = await readFile(resolve(mailDirectory, filename), "utf8");
+    if (message.includes(`To: ${email}\n`)) count += 1;
+  }
+  return count;
+}
+
 export async function readMailLink(email: string, path: string) {
   return (await readMockEmail(email, path)).link;
 }

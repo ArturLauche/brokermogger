@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { formatMagicLinkExpiry } from "@/lib/auth/magicLinkExpiry";
 import { env } from "@/lib/config/env";
 import { safeNextPath } from "@/lib/auth/redirect";
 
@@ -49,7 +50,7 @@ export default async function LoginPage({
       : error
         ? "Enter an email address in the format name@example.org."
         : null;
-  const linkMinutes = Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60);
+  const linkDuration = formatMagicLinkExpiry(env.AUTH_MAGIC_LINK_TTL_SECONDS);
 
   return (
     <main
@@ -81,7 +82,7 @@ export default async function LoginPage({
         <CardHeader>
           <CardTitle>Email address</CardTitle>
           <CardDescription>
-            The link works once and expires after about {linkMinutes} minutes.
+            The link works once and expires after about {linkDuration}.
           </CardDescription>
         </CardHeader>
         <CardContent>
