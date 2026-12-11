@@ -32,6 +32,15 @@ Use the Node version in `.nvmrc` and install the locked dependencies with
 `npm ci --include=dev`, then run `npx prisma generate`. Run `npm run verify` for the environment, type, lint,
 format, unit and component checks.
 
+Type checks intentionally run two compilers (see the `typecheck:js-api` and
+`typecheck:native` scripts): TypeScript 6 through the `typescript`
+compatibility alias for tools that need the JS compiler API, and native
+TypeScript 7 through `@typescript/native`, invoked by exact path. Keep both
+pins until Next and typescript-eslint no longer require the legacy JS
+compiler API and full frozen CI proves the shim can be removed. Use
+`npm run typecheck` rather than a bare `tsc`, whose resolution can vary
+between packages.
+
 Start PostgreSQL with `docker compose up -d --wait postgres-test`. Set
 `TEST_DATABASE_URL` using the port-5433 example in `.env.example` and run
 `npm run test:integration`. The integration project deploys migrations and
