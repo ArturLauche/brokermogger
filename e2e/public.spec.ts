@@ -2,6 +2,7 @@ import { resetBrowserAuthenticationLimit } from "./helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures";
 import { PUBLIC_FAQ_ITEMS } from "@/lib/content/faq";
+import { env } from "../lib/config/env";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
@@ -58,6 +59,19 @@ test.describe("public screens", () => {
     await page.getByRole("button", { name: /send me a sign in link/i }).click();
     await expect(page).toHaveURL(/\/login\/check-email/);
     await expect(page.getByRole("heading", { name: /check your email/i })).toBeVisible();
+    // The confirmation must never echo the entered address.
+    await expect(page.getByText("unknown@example.org")).toHaveCount(0);
+    // The expiry copy comes from the configured link lifetime.
+    const linkMinutes = Math.max(1, Math.round(env.AUTH_MAGIC_LINK_TTL_SECONDS / 60));
+    const linkDuration = `${linkMinutes} minute${linkMinutes === 1 ? "" : "s"}`;
+    await expect(
+      page.getByText(new RegExp(`expires after about ${linkDuration}`))
+    ).toBeVisible();
+    // The recovery link returns to the sign in form.
+    const returnLink = page.getByRole("link", { name: "Try another address" });
+    await expect(returnLink).toHaveAttribute("href", "/login");
+    await returnLink.click();
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   test("missing routes return a private 404 with runtime metadata and fresh script nonces", async ({
