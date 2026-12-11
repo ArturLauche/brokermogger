@@ -19,6 +19,7 @@ import { isKnownClause, TEMPLATE_CLAUSE_KEYS } from "@/prisma/seeds/data/clauses
 import { JURISDICTIONS } from "@/prisma/seeds/data/jurisdictions";
 import {
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+  GERMANY_POSTAL_RIGHTS_TEMPLATES,
   REQUEST_TEMPLATES as DEFAULT_REQUEST_TEMPLATES,
 } from "@/prisma/seeds/data/templates";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
@@ -26,6 +27,7 @@ import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
 const REQUEST_TEMPLATES = [
   ...DEFAULT_REQUEST_TEMPLATES,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE,
+  ...Object.values(GERMANY_POSTAL_RIGHTS_TEMPLATES),
 ];
 
 const ALL_REQUEST_TYPES = [

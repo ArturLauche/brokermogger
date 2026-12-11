@@ -27,6 +27,7 @@ export const workflowSchema = z.object({
     .min(1, "Select at least one matching identifier.")
     .max(100)
     .transform((ids) => [...new Set(ids)]),
+  replyContactId: entityIdSchema.optional(),
 });
 
 export function applicableInitialTypes(
