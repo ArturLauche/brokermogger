@@ -18,6 +18,10 @@ describe("formatMagicLinkExpiry", () => {
     expect(formatMagicLinkExpiry(900)).toBe("15 minutes");
   });
 
+  it("renders eleven minutes in the plural", () => {
+    expect(formatMagicLinkExpiry(660)).toBe("11 minutes");
+  });
+
   it("renders the maximum TTL as sixty minutes", () => {
     expect(formatMagicLinkExpiry(3600)).toBe("60 minutes");
   });

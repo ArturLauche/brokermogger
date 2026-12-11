@@ -27,8 +27,9 @@ async function expectSemanticExpiryCopy(page: Page): Promise<string> {
   expect(match, "expiry copy should state a minute duration").not.toBeNull();
   const minutes = Number(match![1]);
   expect(minutes).toBeGreaterThanOrEqual(1);
+  // Agreement is checked on the parsed number, so valid durations such as
+  // "11 minutes" pass while a buggy "1 minutes" still fails here.
   expect(match![2]).toBe(minutes === 1 ? "minute" : "minutes");
-  expect(text).not.toContain("1 minutes");
   return text;
 }
 
@@ -44,6 +45,7 @@ async function toggleDisclosureWithKeyboard(page: Page) {
     .locator("summary")
     .filter({ hasText: "Privacy and sign in limits" });
   await expect(summary).toBeVisible();
+  await expect(page.locator("details")).not.toHaveAttribute("open", "");
   await summary.focus();
   await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
