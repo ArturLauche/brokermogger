@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { resetBrowserAuthenticationLimit } from "./helpers";
+import { countMockMagicLinkEmails, resetBrowserAuthenticationLimit } from "./helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { PrismaClient } from "./db";
 import { expect, test } from "./fixtures";
 import { PUBLIC_FAQ_ITEMS } from "@/lib/content/faq";
+import { magicLinkPerEmail } from "@/lib/rateLimit/policies";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
@@ -115,6 +114,8 @@ test.describe("public screens", () => {
     await expect(
       page.getByRole("heading", { name: /sign in to brokermogger/i })
     ).toBeVisible();
+    // The form states the same semantic expiry as the confirmation screen.
+    await expectSemanticExpiryCopy(page);
     await page.getByLabel(/your email address/i).fill("unknown@example.org");
     await page.getByRole("button", { name: /send me a sign in link/i }).click();
     await expect(page).toHaveURL(/\/login\/check-email/);
@@ -175,7 +176,7 @@ test.describe("public screens", () => {
         const links = await page.locator("main a").evaluateAll((anchors) =>
           anchors.map((anchor) => ({
             text: (anchor.textContent ?? "").replace(/\s+/g, " ").trim(),
-            href: new URL((anchor as HTMLAnchorElement).href).pathname,
+            href: (anchor as HTMLAnchorElement).href,
           }))
         );
         await toggleDisclosureWithKeyboard(page);
@@ -188,9 +189,9 @@ test.describe("public screens", () => {
       const unknown = await captureVisibleUi(unknownEmail);
       expect(unknown).toEqual(known);
 
-      // Three links per address are admitted; the fourth request is
+      // The per-address policy limit is admitted; the next request is
       // throttled server side but must look exactly the same in public.
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      for (let attempt = 0; attempt < magicLinkPerEmail.limit; attempt += 1) {
         await submit(throttledEmail);
       }
       const throttled = await captureVisibleUi(throttledEmail);
@@ -198,23 +199,16 @@ test.describe("public screens", () => {
       // Issuance itself stays invisible in the UI, so prove the outcomes
       // server side through the mock mailbox the fixture actually writes:
       // one link for the known address, one for the unknown address, and
-      // exactly three for the throttled address after four requests.
-      const mailDirectory = resolve(process.env.MOCK_EMAIL_DIR ?? ".tmp/e2e-mail");
-      async function countMockEmails(email: string): Promise<number> {
-        const files = await readdir(mailDirectory).catch(() => []);
-        let count = 0;
-        for (const filename of files) {
-          if (!filename.includes("magic_link")) continue;
-          const message = await readFile(resolve(mailDirectory, filename), "utf8");
-          if (message.includes(`To: ${email}\n`)) count += 1;
-        }
-        return count;
-      }
-      await expect.poll(() => countMockEmails(knownEmail), { timeout: 20_000 }).toBe(1);
-      await expect.poll(() => countMockEmails(unknownEmail), { timeout: 20_000 }).toBe(1);
+      // exactly the policy limit for the throttled address.
       await expect
-        .poll(() => countMockEmails(throttledEmail), { timeout: 20_000 })
-        .toBe(3);
+        .poll(() => countMockMagicLinkEmails(knownEmail), { timeout: 20_000 })
+        .toBe(1);
+      await expect
+        .poll(() => countMockMagicLinkEmails(unknownEmail), { timeout: 20_000 })
+        .toBe(1);
+      await expect
+        .poll(() => countMockMagicLinkEmails(throttledEmail), { timeout: 20_000 })
+        .toBe(magicLinkPerEmail.limit);
     } finally {
       await db.user.deleteMany({ where: { email: knownEmail } });
       await db.$disconnect();
