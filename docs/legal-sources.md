@@ -215,6 +215,23 @@ directory](https://www.edpb.europa.eu/contact/file-a-complaint_en), [BfDI direct
 of state authorities](https://www.bfdi.bund.de/EN/Service/Anschriften/Laender/Laender-node.html),
 [BfDI postal-service guidance](https://www.bfdi.bund.de/SharedDocs/Downloads/EN/Flyer/Datenschutz_Postdienstleister.pdf?__blob=publicationFile&v=9)
 
+#### Germany postal access and erasure
+
+Reviewed on **2026-12-10**. The access and erasure letters use the existing
+`DE` GDPR rule and its legal review flag. Article 15 provides for confirmation,
+access and a copy where a controller processes the person's data. Article 17
+applies where a ground for erasure exists, subject to exceptions. Article
+12(6) allows proportionate identity checks where there are reasonable doubts.
+The controllers’ published postal instructions inform this catalogue's
+channel and matching choices. The same receipt-based response target and
+competent-authority directory apply. German statutory exceptions, authority
+competence and case-specific verification remain for review. [GDPR, Articles
+12, 15, 17 and 77](https://eur-lex.europa.eu/eli/reg/2016/679/oj),
+[BDSG section 34](https://www.gesetze-im-internet.de/bdsg_2018/__34.html),
+[BDSG section 35](https://www.gesetze-im-internet.de/bdsg_2018/__35.html),
+[BDSG section 40](https://www.gesetze-im-internet.de/bdsg_2018/__40.html),
+[broker evidence](broker-seed-data.md#germany-postal-access-and-erasure)
+
 ### United Kingdom (`GB`)
 
 | Rule                                   | Rights claimed                                                              | Deadline                                     | Confidence |

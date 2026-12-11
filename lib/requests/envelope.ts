@@ -1,5 +1,10 @@
 /** Versioned approval identity. Text is bound by its immutable snapshot hash. */
-import { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
+import {
+  ContactMethodType,
+  RequestChannel,
+  RequestType,
+  type IdentifierType,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { env } from "@/lib/config/env";
@@ -16,6 +21,8 @@ import {
   sanitiseHeaderValue,
 } from "@/lib/security/sanitize";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { isCompanyNameIdentifier } from "@/lib/brokers/requirements";
+import { postalReplySchema, type PostalReply } from "./postalReply";
 
 export const approvalCommandSchema = z.object({
   requestId: entityIdSchema,
@@ -37,6 +44,7 @@ const envelopeSchema = z.object({
   destination: z.string().max(4000).nullable(),
   fromAddress: z.string().max(320),
   replyTo: z.string().email().max(320),
+  postalReply: postalReplySchema.optional(),
   identifierIds: z.array(entityIdSchema).max(100),
   identifierDigest: z.string().regex(/^[a-f0-9]{64}$/),
   profileDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -107,12 +115,32 @@ export function readApprovalEnvelope(snapshot: {
   return envelope;
 }
 
+type DigestIdentifier = {
+  id: string;
+  valueBi: string;
+  type?: IdentifierType;
+  label?: string | null;
+};
+
+export const snapshotIdentifierSelect = {
+  id: true,
+  valueBi: true,
+  type: true,
+  label: true,
+} as const;
+
 export function identifierDigest(
-  identifiers: readonly { id: string; valueBi: string }[]
+  identifiers: readonly DigestIdentifier[],
+  postalReply?: PostalReply
 ): string {
   return sha256Hex(
     identifiers
-      .map((item) => `${item.id}:${item.valueBi}`)
+      .map((item) => {
+        const value = `${item.id}:${item.valueBi}`;
+        return postalReply && item.type
+          ? `${value}:${item.type}:${isCompanyNameIdentifier({ type: item.type, label: item.label ?? null })}`
+          : value;
+      })
       .sort()
       .join("|")
   );
@@ -154,13 +182,13 @@ export function assertEnvelopeMatchesRequest(
     templateVersionId: string | null;
     followUpCount: number;
   },
-  identifiers: readonly { id: string; valueBi: string }[],
+  identifiers: readonly DigestIdentifier[],
   profile: ProfileIdentity,
   sendingIdentity = currentSendingIdentity()
 ) {
   const current: ApprovalEnvelope = {
     ...envelope,
-    ...sendingIdentity,
+    ...(envelope.postalReply ? {} : sendingIdentity),
     requestId: request.id,
     profileId: request.profileId,
     brokerId: request.brokerId,
@@ -170,7 +198,7 @@ export function assertEnvelopeMatchesRequest(
     destinationType: request.destinationType,
     destination: request.destinationValue,
     identifierIds: [...request.includedIdentifierIds].sort(),
-    identifierDigest: identifierDigest(identifiers),
+    identifierDigest: identifierDigest(identifiers, envelope.postalReply),
     profileDigest: profileIdentityDigest(profile),
     legalRuleVersionId: request.legalRuleVersionId,
     templateVersionId: request.templateVersionId,

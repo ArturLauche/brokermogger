@@ -63,9 +63,16 @@ export function requestReference(requestId: string): string {
 }
 
 export function formatIdentifierList(
-  items: { type: keyof typeof IDENTIFIER_TYPE_LABELS; value: string }[]
+  items: {
+    type: keyof typeof IDENTIFIER_TYPE_LABELS;
+    value: string;
+    label?: string | undefined;
+  }[]
 ): string {
   return items
-    .map((item) => `- ${IDENTIFIER_TYPE_LABELS[item.type] ?? item.type}: ${item.value}`)
+    .map(
+      (item) =>
+        `- ${item.label ?? IDENTIFIER_TYPE_LABELS[item.type] ?? item.type}: ${item.value}`
+    )
     .join("\n");
 }

@@ -13,6 +13,7 @@ export type WorkflowFields = {
   requestType: string;
   brokerIds: string;
   identifierIds: string;
+  replyContactId: string;
 };
 export type WorkflowState = ActionState<WorkflowFields> & {
   existingRequestIds?: string[];
@@ -25,16 +26,23 @@ export async function createWorkflow(
   const actor = await requireActor();
   const brokerIds = formStrings(formData, "brokerId");
   const identifierIds = formStrings(formData, "identifierId");
+  const replyContacts = formStrings(formData, "replyContactId");
   const values = {
     profileId: formString(formData, "profileId"),
     requestType: formString(formData, "requestType"),
     brokerIds: brokerIds.join(","),
     identifierIds: identifierIds.join(","),
+    replyContactId: replyContacts[0] ?? "",
   };
   let result;
   try {
     // The domain boundary validates all callers, including forged contextual types.
-    result = await generateRequests(actor, { ...values, brokerIds, identifierIds });
+    result = await generateRequests(actor, {
+      ...values,
+      brokerIds,
+      identifierIds,
+      replyContactId: replyContacts.length > 1 ? replyContacts : replyContacts[0],
+    });
   } catch (error) {
     const failed: WorkflowState = failedAction(error, values);
     failed.fieldErrors = Object.fromEntries(

@@ -128,6 +128,53 @@ France is a separate candidate for testing a localized route under the
 shared GDPR workflow. Prioritization is provisional pending user demand
 and verified local broker instructions.
 
+## Germany postal access and erasure
+
+The [optional operator import](operator-catalogue.md#import-germany-postal-access-and-erasure)
+adds two inactive routes for confirmed Germany profiles. Public sources were
+reviewed on **2026-12-10**.
+
+| Controller and eligible records                                                                                                                                                                 | Reviewed request and destination                                                                                             | Initial matching details and evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jannausch Dialogmarketing GmbH. People in advertising-relevant roles at German companies whose business contact data may be in its address catalogue.                                           | **Access**, free-form letter to Jannausch Dialogmarketing GmbH, Valdorfer Straße 91, 32602 Vlotho, Germany.                  | Sections 1–3 identify the controller and records. Section 9 asks for name and company, expressly accepts a letter, and describes the Article 15 request and possible further checks. Select a reply email or current address separately so the broker can arrange a secure response. [Address catalogue notice](https://www.jannausch.de/datenschutz-adressenverlag/), [imprint](https://www.jannausch.de/impressum/)                                                                                                                                                      |
+| Media Information Systems Deutschland GmbH. People whose address data may be in the German consumer marketing database, for example when it is named as the address source on an advertisement. | **Deletion / erasure**, letter to Media Information Systems Deutschland GmbH, Fritz-Kneidl-Str. 5a, 82031 Grünwald, Germany. | FAQ section 8 expressly describes erasure and refers to the published controller contacts. Sections 6–7 explain why it matches records for objections by name and postal address. The app uses that minimum for this letter. Section 8 gives no fixed erasure fields. The controller notice and imprint confirm the postal address. [Recipient FAQ](https://www.mediainformationsystems.de/datenschutz-faq-fuer-beworbene/), [privacy notice](https://www.mediainformationsystems.de/datenschutzerklaerung/), [imprint](https://www.mediainformationsystems.de/impressum/) |
+
+Prepare each route separately. For Jannausch, save the employer of the person
+named in the request as an **Employer name** in the Vault and select it for
+matching. Choose one contact for the reply. The private receiving address is
+available on instances with [receiving configured](correspondence.md#optional-resend-receiving).
+A selected Vault email or current postal address is disclosed to the broker
+for replying. For Media Information Systems, choose one current address for
+matching and explicitly choose the postal reply address. The two choices can
+use the same address. The approval and any regenerated letter or reminder
+carry the selected reply contact.
+
+The published initial instructions do not prescribe an account, date of birth
+or identity document for these letters. A controller may ask for further
+verification in a particular case. Mail delivery, matching, language acceptance,
+responses and results remain unobserved.
+
+Media Information Systems describes erasure from the marketing database as a
+separate choice from an advertising objection and suppression. It says erased
+details may be collected again and states a three-year retention period for the
+request and reply. Its Swiss parent and any processing beyond the German
+marketing database fall outside this route. Review the statutory grounds and
+exceptions for the individual case. [Recipient FAQ, sections 5–8](https://www.mediainformationsystems.de/datenschutz-faq-fuer-beworbene/),
+[Germany legal review](legal-sources.md#germany-postal-access-and-erasure)
+
+Other reviewed candidates remain outside the import.
+
+- **Deutsche Post Adress** asks for its own signed access form by post. The
+  approved-letter workflow here records the exact letter and does not prepare
+  that separate form. [Privacy page, “Fragen zum Datenschutz?”](https://www.deutschepost.de/de/p/postadress/datenschutz.html)
+- **Experian / infoscore Consumer Data** publishes a postal self-disclosure
+  path that asks for date of birth among the matching details. The Vault
+  excludes that field. [Self-disclosure instructions](https://www.experian.de/selbstauskunft)
+- **Lusha** publishes a German business-contact opt-out notice, but its linked
+  hosted form did not expose a reviewable set of fields. Its removal flow
+  needs separate review. [German notice, “Opt-out-Recht”](https://www.lusha.com/legal/hinweis-zu-personenbezogenen-daten/),
+  [linked form](https://www.lushaprivacy.com/removal-form/)
+
 ## Why the demonstration data is invented
 
 1. **No scraping.** Brokermogger does not crawl broker sites, does not bypass

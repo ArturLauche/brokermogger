@@ -1,5 +1,7 @@
 import type {
   BrokerVerificationStatus,
+  IdentifierType,
+  Prisma,
   RequestChannel,
   RequestType,
 } from "@prisma/client";
@@ -14,22 +16,77 @@ export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
 };
 export const GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY = "de.postal-suppression";
 
+export const GERMANY_POSTAL_RIGHTS = {
+  access: {
+    sourceUrl: "https://www.jannausch.de/datenschutz-adressenverlag/",
+    requestType: "ACCESS",
+    templateKey: "de.postal-address-publisher-access",
+    fallbackKeys: ["de.access", "generic.access"],
+    matchingDetail: "companyName",
+  },
+  erasure: {
+    sourceUrl: "https://www.mediainformationsystems.de/datenschutz-faq-fuer-beworbene/",
+    requestType: "DELETION",
+    templateKey: "de.postal-marketing-erasure",
+    fallbackKeys: ["de.deletion", "generic.deletion"],
+    matchingDetail: "postalAddress",
+  },
+} as const;
+export type GermanyPostalRight =
+  (typeof GERMANY_POSTAL_RIGHTS)[keyof typeof GERMANY_POSTAL_RIGHTS];
+export const PRIVATE_POSTAL_REPLY = "private-alias";
+
+export function isCompanyNameIdentifier({
+  type,
+  label,
+}: {
+  type: IdentifierType;
+  label: string | null;
+}) {
+  return (
+    type === "EMPLOYER" ||
+    (type === "OTHER" && label?.trim().toLowerCase() === "company name")
+  );
+}
+
+type ReviewedBroker = {
+  isDemoData: boolean;
+  verificationStatus: BrokerVerificationStatus;
+  seedSources: readonly { sourceUrl: string | null }[];
+};
+
+type RequestRoute = {
+  jurisdictionCode: string;
+  requestType: RequestType;
+  channel: RequestChannel;
+};
+
+export function germanyPostalRight(
+  broker: ReviewedBroker
+): GermanyPostalRight | undefined {
+  if (broker.isDemoData) return undefined;
+  return Object.values(GERMANY_POSTAL_RIGHTS).find((route) =>
+    broker.seedSources.some(({ sourceUrl }) => sourceUrl === route.sourceUrl)
+  );
+}
+
+export function allowsGermanyPostalRight(
+  broker: ReviewedBroker,
+  right: GermanyPostalRight,
+  { jurisdictionCode, requestType, channel }: RequestRoute
+) {
+  return (
+    jurisdictionCode === "DE" &&
+    requestType === right.requestType &&
+    channel === "POSTAL" &&
+    requiresReviewedCoverage(broker)
+  );
+}
+
 /** The source provenance survives directory activation and template changes. */
 export function isGermanyPostalSuppressionPilot(
-  broker: {
-    isDemoData: boolean;
-    verificationStatus: BrokerVerificationStatus;
-    seedSources: readonly { sourceUrl: string | null }[];
-  },
-  {
-    jurisdictionCode,
-    requestType,
-    channel,
-  }: {
-    jurisdictionCode: string;
-    requestType: RequestType;
-    channel: RequestChannel;
-  }
+  broker: ReviewedBroker,
+  { jurisdictionCode, requestType, channel }: RequestRoute
 ) {
   return (
     jurisdictionCode === "DE" &&
@@ -55,3 +112,17 @@ export function brokerRequirements(raw: unknown) {
     notes: typeof value.notes === "string" ? value.notes.slice(0, 4000) : "",
   };
 }
+
+export const POSTAL_MATCHING_PROVENANCE = {
+  where: {
+    sourceType: "OFFICIAL_PRIVACY_PAGE",
+    isDemo: false,
+    sourceUrl: {
+      in: [
+        ...Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES),
+        ...Object.values(GERMANY_POSTAL_RIGHTS).map(({ sourceUrl }) => sourceUrl),
+      ],
+    },
+  },
+  select: { sourceUrl: true },
+} satisfies Prisma.Broker$seedSourcesArgs;

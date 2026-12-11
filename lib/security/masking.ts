@@ -89,6 +89,7 @@ export function maskIdentifier(type: IdentifierType, value: string): string {
     case "APPROXIMATE_LOCATION":
       return value.trim().slice(0, 24);
     case "USERNAME":
+    case "EMPLOYER":
     case "OTHER":
     default:
       return maskGeneric(value);

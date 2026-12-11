@@ -4,10 +4,13 @@ import type { PrismaTransaction } from "@/lib/db/client";
 import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
+  currentSendingIdentity,
+  snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
 import { matchesApprovedSnapshot } from "@/lib/requests/actionAvailability";
 import { readSnapshotText } from "@/lib/requests/snapshot";
 import { sendingIdentityInTx } from "./inboundMailboxes";
+import { assertPostalReplyInTx } from "./requestPostalReply";
 import {
   assertCurrentProfileConsent,
   type loadRequestForDecision,
@@ -35,15 +38,19 @@ export async function readApprovedMessageInTx(
       id: { in: request.includedIdentifierIds },
       deletedAt: null,
     },
-    select: { id: true, valueBi: true },
+    select: snapshotIdentifierSelect,
   });
   assertEnvelopeMatchesRequest(
     envelope,
     request,
     identifiers,
     request.profile,
-    await sendingIdentityInTx(tx, request.userId)
+    envelope.postalReply
+      ? currentSendingIdentity()
+      : await sendingIdentityInTx(tx, request.userId)
   );
+  if (envelope.postalReply)
+    await assertPostalReplyInTx(tx, request, envelope.postalReply);
   const household = assertCurrentProfileConsent(request.profile);
   const proof = await findCurrentApprovalProofInTx(tx, {
     request,

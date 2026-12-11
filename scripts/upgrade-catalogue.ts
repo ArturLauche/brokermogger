@@ -3,9 +3,10 @@ import { parseArgs } from "node:util";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 
+const packs = ["liveramp", "germany", "germany-postal-rights"];
 const usage = `Preview LiveRamp: npm run db:upgrade-catalogue
-Preview Germany:  npm run db:upgrade-catalogue -- --pack germany
-Apply:            npm run db:upgrade-catalogue -- --apply <liveramp|germany> --preview <preview>`;
+Preview a pack:   npm run db:upgrade-catalogue -- --pack <${packs.join("|")}>
+Apply a pack:     npm run db:upgrade-catalogue -- --apply <${packs.join("|")}> --preview <preview>`;
 
 async function main() {
   const { values } = parseArgs({
@@ -23,7 +24,7 @@ async function main() {
   const apply = values.apply !== undefined || values.preview !== undefined;
   const pack = (apply ? values.apply?.[0] : values.pack?.[0]) ?? "liveramp";
   if (
-    (pack !== "liveramp" && pack !== "germany") ||
+    !packs.includes(pack) ||
     (apply
       ? values.pack !== undefined ||
         values.apply?.length !== 1 ||
@@ -37,9 +38,11 @@ async function main() {
   }
 
   const upgrade =
-    pack === "germany"
-      ? (await import("@/prisma/catalogue/germany")).importGermanyCatalogue
-      : (await import("@/prisma/catalogue/upgrade")).upgradeLiveRampCatalogue;
+    pack === "liveramp"
+      ? (await import("@/prisma/catalogue/upgrade")).upgradeLiveRampCatalogue
+      : pack === "germany"
+        ? (await import("@/prisma/catalogue/germany")).importGermanyCatalogue
+        : (await import("@/prisma/catalogue/germany")).importGermanyPostalRightsCatalogue;
   const { prisma } = await import("@/lib/db/client");
   try {
     const result = await upgrade(
