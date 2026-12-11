@@ -1,0 +1,149 @@
+import type { Prisma, RequestChannel, RequestType } from "@prisma/client";
+import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
+import {
+  germanyPostalRight,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+  isGermanyPostalSuppressionPilot,
+  POSTAL_MATCHING_PROVENANCE,
+} from "@/lib/brokers/requirements";
+import { selectRequestDelivery, type RequestDelivery } from "@/lib/brokers/sendable";
+import { AppError } from "@/lib/core/errors";
+import type { PrismaTransaction } from "@/lib/db/client";
+import { recipientDigest } from "@/lib/requests/rendering";
+import { templateScopeKey, templateScopes } from "@/lib/templates/scopes";
+import { findPublishedTemplate } from "./catalog";
+import { BROKER_READINESS_SELECT } from "./brokerReadiness";
+
+export const messageBrokerInclude = {
+  contactMethods: true,
+  jurisdictionCoverage: true,
+  seedSources: POSTAL_MATCHING_PROVENANCE,
+} satisfies Prisma.BrokerInclude;
+
+export const messageBrokerSelect = {
+  ...BROKER_READINESS_SELECT,
+  legalName: true,
+  tradingNames: true,
+  jurisdictionCoverage: {
+    where: { isActive: true },
+    select: {
+      jurisdictionId: true,
+      isActive: true,
+      coverageType: true,
+      supportedRequestTypes: true,
+    },
+  },
+  seedSources: POSTAL_MATCHING_PROVENANCE,
+} satisfies Prisma.BrokerSelect;
+export type MessageBroker = Prisma.BrokerGetPayload<{
+  select: typeof messageBrokerSelect;
+}>;
+
+type Route = {
+  broker: MessageBroker;
+  jurisdiction: { code: string };
+  jurisdictionId: string;
+  requestType: RequestType;
+  channel: RequestChannel;
+};
+
+export function assertCurrentRecipient(
+  request: Route & RequestDelivery,
+  variables: Prisma.JsonValue,
+  preparing = false
+) {
+  const { broker } = request;
+  assertBrokerRequestCompatible(broker, request.jurisdictionId, request.requestType);
+  const selected = selectRequestDelivery(broker);
+  if (
+    (!preparing && !selected.destinationValue) ||
+    selected.channel !== request.channel ||
+    selected.destinationType !== request.destinationType ||
+    selected.destinationValue !== request.destinationValue
+  )
+    throw new AppError({
+      code: "BROKER_NOT_SENDABLE",
+      message:
+        "The broker destination is missing or has changed. Regenerate the draft using a current contact.",
+    });
+
+  // Old snapshots contain only the displayed name. Never rewrite a historical seal.
+  if (variables && typeof variables === "object" && !Array.isArray(variables)) {
+    const current = variables.recipientDigest;
+    const name = variables["broker.name"];
+    if (
+      typeof current === "string"
+        ? current !== recipientDigest(request)
+        : typeof name === "string" &&
+          name !== (broker.tradingNames[0] ?? broker.legalName)
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "The recipient or its verification changed. Regenerate and review the new draft.",
+      });
+  }
+}
+
+/** Re-evaluate the *effective* publication, including any more specific override.
+ * Hold the same scopes as import/publication, even those with no template yet. */
+export async function assertCurrentTemplateInTx(
+  tx: PrismaTransaction,
+  request: Route,
+  input: {
+    templateVersionId: string | null;
+    followUpNumber: number;
+    followUpKind: string | undefined;
+    approvedManual?: boolean;
+  }
+) {
+  const { channel, jurisdictionId, broker } = request;
+  const requestType =
+    input.followUpNumber === 0
+      ? request.requestType
+      : input.followUpKind === "FINAL_REMINDER"
+        ? "FINAL_REMINDER"
+        : "FOLLOW_UP";
+  const scopes = templateScopes(jurisdictionId, channel).map((scope) =>
+    templateScopeKey(requestType, scope.channel, scope.jurisdictionId)
+  );
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(scope, 0))
+    FROM unnest(${scopes}::text[]) WITH ORDINALITY AS keys(scope, position) ORDER BY position`;
+  const selection = {
+    requestType,
+    jurisdictionId,
+    channel,
+    germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, {
+      jurisdictionCode: request.jurisdiction.code,
+      requestType,
+      channel,
+    }),
+    germanyPostalRight: germanyPostalRight(broker),
+  };
+  const effective = await findPublishedTemplate(selection, tx);
+  if (effective && effective.version.id === input.templateVersionId) return;
+
+  // Installing the optional pilot on an older instance does not revoke a sealed
+  // stock letter. Both publications must still be the unmodified shipped versions.
+  if (
+    input.approvedManual &&
+    selection.germanyPostalSuppressionPilot &&
+    effective?.template.key === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY &&
+    !effective.template.updatedById &&
+    !effective.version.createdById
+  ) {
+    const stock = await findPublishedTemplate(
+      { ...selection, germanyPostalSuppressionPilot: false },
+      tx
+    );
+    if (
+      stock?.template.key === "generic.suppression" &&
+      stock.version.id === input.templateVersionId
+    )
+      return;
+  }
+  throw new AppError({
+    code: "CONFLICT",
+    message: "The effective letter template changed. Regenerate and review a new draft.",
+  });
+}

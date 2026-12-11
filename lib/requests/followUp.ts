@@ -43,6 +43,7 @@ import { renderTemplate } from "@/lib/templates/renderer";
 
 import {
   deliveryVariables,
+  recipientDigest,
   sendingIdentityVariables,
   formatIdentifierList,
   requestReference,
@@ -260,6 +261,7 @@ export async function renderFollowUpSnapshot(
     legalRuleVersionId: rule.legalRuleVersionId,
     variables: {
       ...deliveryVariables(delivery),
+      recipientDigest: recipientDigest(request),
       ...sendingIdentityVariables(sendingIdentity),
       "request.reference": reference,
       "broker.name": request.broker.tradingNames[0] ?? request.broker.legalName,

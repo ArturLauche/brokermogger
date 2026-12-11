@@ -1,7 +1,7 @@
 import { germanyPostalRight } from "@/lib/brokers/requirements";
 import { AppError } from "@/lib/core/errors";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
-import { assertRenderedDelivery } from "@/lib/requests/rendering";
+import { recipientDigest, assertRenderedDelivery } from "@/lib/requests/rendering";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import {
@@ -15,6 +15,7 @@ import type { PreparedDraft } from "./requestGeneration";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { evaluateRequestManualReviewInTx } from "./requestFollowUp";
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
+import { assertCurrentRecipient } from "./requestRoute";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
 async function assertCurrentMessageNotSubmitted(
@@ -148,7 +149,8 @@ export async function replaceRequestDraft(
         legalRuleVersionId:
           freshSnapshot?.legalRuleVersionId ?? request.legalRuleVersionId,
       });
-      if (freshSnapshot)
+      if (!freshSnapshot) assertCurrentRecipient(request, previous.variables, true);
+      else
         assertRenderedDelivery(
           freshSnapshot.variables,
           selectRequestDelivery(request.broker)
@@ -248,6 +250,7 @@ export async function replaceRequestDraft(
             freshSnapshot?.legalRuleVersionId ?? request.legalRuleVersionId,
           variables: freshSnapshot?.variables ?? {
             sendingIdentityDigest: previousSendingDigest,
+            recipientDigest: recipientDigest(request),
             followUpNumber: String(request.followUpCount),
             followUpKind:
               request.templateVersion?.template.requestType === "FINAL_REMINDER"
@@ -260,7 +263,8 @@ export async function replaceRequestDraft(
             freshSnapshot?.profileDigest ?? profileIdentityDigest(request.profile),
           createdByUserId: actor.userId,
         },
-        tx
+        tx,
+        request.broker
       );
       const reasons = draft
         ? draft.manualReviewReasons

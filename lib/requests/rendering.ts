@@ -1,5 +1,15 @@
+import type { RequestType } from "@prisma/client";
+import {
+  confirmedRequestCoverage,
+  requestCoverage,
+  type RequestCoverage,
+} from "@/lib/brokers/coverage";
 import { sha256Hex } from "@/lib/security/crypto";
-import type { RequestDelivery } from "@/lib/brokers/sendable";
+import {
+  contactVerificationComplete,
+  type ReadinessContact,
+} from "@/lib/brokers/readiness";
+import { preferredContact, type RequestDelivery } from "@/lib/brokers/sendable";
 import { AppError } from "@/lib/core/errors";
 import { IDENTIFIER_TYPE_LABELS } from "./labels";
 
@@ -31,6 +41,51 @@ export function assertRenderedSendingIdentity(
       message:
         "The instance sending or reply address changed. Regenerate the message before reviewing it again.",
     });
+}
+
+/** Bind the reviewed recipient and selected method without hashing unrelated
+ * catalogue edits, additional methods or re-verification timestamps. */
+export function recipientDigest({
+  broker,
+  jurisdictionId,
+  requestType,
+}: {
+  jurisdictionId: string;
+  requestType: RequestType;
+  broker: {
+    legalName: string;
+    tradingNames: readonly string[];
+    sourceUrl: string | null;
+    isDemoData: boolean;
+    verificationStatus: string;
+    productionUnsafeFlag: boolean;
+    contactMethods: readonly ReadinessContact[];
+    jurisdictionCoverage: readonly RequestCoverage[];
+    lastVerifiedAt: Date | null;
+    productionSendingEnabled: boolean;
+  };
+}) {
+  const method = preferredContact(broker);
+  return sha256Hex(
+    JSON.stringify([
+      broker.legalName,
+      broker.tradingNames[0] ?? broker.legalName,
+      broker.sourceUrl,
+      broker.isDemoData,
+      broker.verificationStatus,
+      broker.productionUnsafeFlag,
+      Boolean(broker.lastVerifiedAt && broker.lastVerifiedAt <= new Date()),
+      method?.type === "EMAIL" && broker.productionSendingEnabled,
+      confirmedRequestCoverage(
+        requestCoverage(broker.jurisdictionCoverage, jurisdictionId),
+        requestType
+      ),
+      method?.id,
+      method?.isVerified,
+      method?.sourceUrl,
+      method && contactVerificationComplete(method),
+    ])
+  );
 }
 
 /** Bind freshly rendered channel instructions to the destination used at commit. */
