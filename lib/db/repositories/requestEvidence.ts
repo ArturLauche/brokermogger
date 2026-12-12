@@ -4,6 +4,7 @@ import { evidenceChoiceQuerySchema } from "@/lib/evidence/choices";
 import { createdBeforeCursor, cursorPage } from "@/lib/pagination";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { parseWithSchema } from "@/lib/validation/form";
+import { requestProofWhere } from "./evidenceScope";
 import { requireOwnedRequestPrivate } from "./requests";
 
 /** Only attachable, masked choices. File keys, content and identity documents stay private. */
@@ -15,13 +16,8 @@ export async function listRequestEvidenceChoices(
   const request = await requireOwnedRequestPrivate(actor, requestId);
   const input = parseWithSchema(evidenceChoiceQuerySchema, raw);
   const where: Prisma.EvidenceFileWhereInput = {
-    userId: request.userId,
-    removalRequestId: request.id,
-    deletedAt: null,
-    storageState: "READY",
-    kind: { notIn: ["IDENTITY_DOCUMENT", "ACCOUNT_EXPORT"] },
     AND: [
-      { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      requestProofWhere(request),
       ...(input.search
         ? [{ filenameMasked: { contains: input.search, mode: "insensitive" as const } }]
         : []),

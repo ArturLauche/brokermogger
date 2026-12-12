@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { requestReference } from "../lib/requests/rendering";
 import { PrismaClient } from "./db";
 import { accountEmailIndex } from "../lib/security/accountEmail";
 import { seedJurisdictions } from "../prisma/seeds/jurisdictions";
@@ -73,7 +74,12 @@ test("reaches older requests and retains broker choices across searches and page
       createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
     }));
     oldRequestId = requests[0]!.id;
-    await db.removalRequest.createMany({ data: requests });
+    await db.removalRequest.createMany({
+      data: requests.map((row) => ({
+        ...row,
+        externalReference: requestReference(row.id),
+      })),
+    });
     await db.evidenceFile.create({
       data: {
         userId: user.id,
@@ -112,6 +118,20 @@ test("reaches older requests and retains broker choices across searches and page
     "href",
     `/requests/${oldRequestId}`
   );
+
+  const printed = requestReference(oldRequestId);
+  await page.getByLabel("Broker name or request reference").fill(printed.toLowerCase());
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("search"))
+    .toBe(printed.toLowerCase());
+  await expect(page.getByRole("link", { name: "Open", exact: true })).toHaveAttribute(
+    "href",
+    `/requests/${oldRequestId}`
+  );
+  await page.getByLabel("Broker name or request reference").fill("BM-no-match");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByRole("heading", { name: "No matching requests" })).toBeVisible();
 
   await page.goto("/requests/new?mode=practice");
   await page.getByLabel("Find a broker", { exact: true }).fill(marker);

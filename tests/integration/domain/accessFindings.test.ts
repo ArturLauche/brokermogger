@@ -318,6 +318,16 @@ describe("access findings belong to individual replies", () => {
     expect((await db.accessFinding.findFirstOrThrow()).sourceFileId).toBe(file.id);
     await db.evidenceFile.update({
       where: { id: file.id },
+      data: { removalRequestId: null },
+    });
+    expect(await f.findings()).toEqual([]);
+    await db.evidenceFile.update({
+      where: { id: file.id },
+      data: { removalRequestId: f.requestId },
+    });
+    expect(await f.findings()).toHaveLength(1);
+    await db.evidenceFile.update({
+      where: { id: file.id },
       data: { expiresAt: new Date(0) },
     });
     expect(await f.findings()).toEqual([]);

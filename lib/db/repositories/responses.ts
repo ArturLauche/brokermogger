@@ -1,3 +1,4 @@
+import { lockRequestProof, requestProofWhere } from "./evidenceScope";
 import { ownedReplyWhere } from "./responseScope";
 import { findingBlocker } from "@/lib/responses/findings";
 import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
@@ -114,18 +115,7 @@ export async function recordManualResponse(
     }
     if (
       input.evidenceFileId &&
-      !(await tx.evidenceFile.findFirst({
-        where: {
-          id: input.evidenceFileId,
-          userId: request.userId,
-          removalRequestId: request.id,
-          storageState: "READY",
-          deletedAt: null,
-          kind: { not: "IDENTITY_DOCUMENT" },
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        select: { id: true },
-      }))
+      !(await lockRequestProof(tx, request, input.evidenceFileId))
     )
       throw new AppError({
         code: "FORBIDDEN",
@@ -183,6 +173,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           id: true,
           status: true,
           externalReference: true,
+          profileId: true,
           userId: true,
           profile: { select: { ownerUserId: true, deletedAt: true } },
           user: { select: { timezone: true } },
@@ -209,20 +200,13 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
       request.profile.deletedAt)
   )
     throw new NotFoundError("This response does not exist.");
-  const evidence = row.evidenceFileId
-    ? await prisma.evidenceFile.findFirst({
-        where: {
-          id: row.evidenceFileId,
-          userId: row.userId,
-          removalRequestId: row.removalRequestId,
-          kind: { not: "IDENTITY_DOCUMENT" },
-          storageState: "READY",
-          deletedAt: null,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        select: { id: true },
-      })
-    : null;
+  const evidence =
+    row.evidenceFileId && request
+      ? await prisma.evidenceFile.findFirst({
+          where: { id: row.evidenceFileId, ...requestProofWhere(request) },
+          select: { id: true },
+        })
+      : null;
   const content = readResponseContent(row);
   const finding =
     request?.requestType === "ACCESS" && request.brokerId === row.brokerId
@@ -237,7 +221,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
               where: {
                 responseId: row.id,
                 event: { removalRequestId: request.id, actorUserId: row.userId },
-                ...visibleFindingSource(row.userId),
+                ...visibleFindingSource(row.userId, request.id),
               },
               orderBy: { revision: "desc" },
               take: 10,
@@ -387,20 +371,15 @@ export async function confirmOwnedResponse(
         "request:recordOutcome"
       );
     if (target) {
-      const evidence = response.evidenceFileId
-        ? await tx.evidenceFile.findFirst({
-            where: {
-              id: response.evidenceFileId,
-              userId: response.userId,
-              deletedAt: null,
-              storageState: "READY",
-              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-            },
-            select: { id: true },
-          })
-        : null;
       const content = readResponseContent(response);
-      if ((!content.body || content.previewOnly) && !evidence)
+      if (
+        (!content.body.trim() || content.previewOnly) &&
+        !(
+          request &&
+          response.evidenceFileId &&
+          (await lockRequestProof(tx, request, response.evidenceFileId))
+        )
+      )
         throw new AppError({
           code: "CONFLICT",
           message:

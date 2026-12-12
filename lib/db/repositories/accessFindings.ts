@@ -1,3 +1,4 @@
+import { lockRequestProof } from "./evidenceScope";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { AppError, NotFoundError } from "@/lib/core/errors";
@@ -50,20 +51,7 @@ export async function recordAccessFinding(actor: ActorContext, raw: unknown) {
     const content = readResponseContent(response);
     let sourceFileId: string | null = null;
     if ((!content.body.trim() || content.previewOnly) && response.evidenceFileId) {
-      // A file purge must finish before this check or erase the finding after commit.
-      await tx.$executeRaw`SELECT 1 FROM "EvidenceFile" WHERE id = ${response.evidenceFileId} FOR SHARE`;
-      const file = await tx.evidenceFile.findFirst({
-        where: {
-          id: response.evidenceFileId,
-          userId: actor.userId,
-          removalRequestId: request.id,
-          kind: { not: "IDENTITY_DOCUMENT" },
-          storageState: "READY",
-          deletedAt: null,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        select: { id: true },
-      });
+      const file = await lockRequestProof(tx, request, response.evidenceFileId);
       sourceFileId = file?.id ?? null;
     }
     const blocker = findingBlocker(
@@ -140,7 +128,7 @@ export async function listRequestFindings(actor: ActorContext, rawId: string) {
   const requestId = parseWithSchema(entityIdSchema, rawId);
   const scope = {
     event: { removalRequestId: requestId, actorUserId: actor.userId },
-    ...visibleFindingSource(actor.userId),
+    ...visibleFindingSource(actor.userId, requestId),
   };
   const rows = await prisma.brokerResponse.findMany({
     where: {

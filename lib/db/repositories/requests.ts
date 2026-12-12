@@ -137,12 +137,17 @@ export async function requireOwnedRequestPrivate(actor: ActorContext, rawId: unk
         ? { user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null } }
         : {}),
     },
-    select: { id: true, userId: true, profile: { select: { ownerUserId: true } } },
+    select: {
+      id: true,
+      userId: true,
+      profileId: true,
+      profile: { select: { ownerUserId: true } },
+    },
   });
   if (!request || request.userId !== request.profile.ownerUserId)
     throw new NotFoundError("This request does not exist.");
   requirePermission(actor, "request:readPrivate", { ownerUserId: request.userId });
-  return { id: request.id, userId: request.userId };
+  return { id: request.id, userId: request.userId, profileId: request.profileId };
 }
 
 /** Snapshot pinned at approval. Callers must not fall back to the latest version. */
@@ -197,6 +202,7 @@ export async function listOwnedRequests(
       ? {
           OR: [
             { id: { contains: input.search, mode: "insensitive" } },
+            { externalReference: { contains: input.search, mode: "insensitive" } },
             { broker: { legalName: { contains: input.search, mode: "insensitive" } } },
           ],
         }
