@@ -102,11 +102,20 @@ export default async function DashboardPage() {
             : "Add a profile first, then you can start a request."
         }
         actions={
-          <Button asChild>
-            <Link href={active ? "/requests/new" : "/onboarding"}>
-              {active ? "Start a new request" : "Set up your profile"}
-            </Link>
-          </Button>
+          <>
+            {active ? (
+              <Button asChild variant="outline">
+                <Link href="/brokers/access" prefetch={false}>
+                  Find brokers I can ask
+                </Link>
+              </Button>
+            ) : null}
+            <Button asChild>
+              <Link href={active ? "/requests/new" : "/onboarding"}>
+                {active ? "Start a new request" : "Set up your profile"}
+              </Link>
+            </Button>
+          </>
         }
       />
 

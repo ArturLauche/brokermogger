@@ -1,0 +1,244 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  listAccessSuggestions,
+  requireAccessSuggestion,
+} from "@/lib/db/repositories/accessSuggestions";
+import { addIdentifier } from "@/lib/db/repositories/profiles";
+import { getOwnedRequest } from "@/lib/db/repositories/requests";
+import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
+import { generateRequests, approveRequest } from "@/lib/requests/lifecycle";
+import { importGermanyPostalRightsCatalogue } from "@/prisma/catalogue/germany";
+import { accessBroker } from "../../helpers/access";
+import { testPrisma as db } from "../../helpers/db";
+import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
+import { TEST_DATABASE_URL } from "../../setup/integration-env";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  clearMockOutbox();
+});
+
+async function fixture() {
+  const f = await workflowFixture({ brokerCount: 0 });
+  const jurisdiction = await db.jurisdiction.findUniqueOrThrow({ where: { code: "DE" } });
+  const data = accessBroker(jurisdiction.id, new Date(Date.now() - 60000));
+  const broker = await db.broker.create({ data });
+  const input = { ...f.input, brokerIds: [broker.id], requestType: "ACCESS" };
+  const list = () => listAccessSuggestions(f.actor, f.profile.id);
+  const selection = async () => {
+    const item = (await list()).items.find((row) => row.id === broker.id);
+    expect(item).toBeDefined();
+    return { brokerId: broker.id, route: item!.route };
+  };
+  return { ...f, broker, input, jurisdiction, data, list, selection };
+}
+
+async function counts() {
+  return Promise.all([
+    db.removalRequest.count(),
+    db.requestSnapshot.count(),
+    db.backgroundJob.count(),
+    db.outboundEmail.count(),
+    db.consentRecord.count(),
+    db.removalRequestEvent.count(),
+    db.inboundMailbox.count(),
+    db.auditLog.count(),
+    db.notification.count(),
+    db.rateLimitBucket.count(),
+  ]);
+}
+
+describe("catalogue access suggestions", () => {
+  it("only reads the internal catalogue, even before a second page or a selection", async () => {
+    const f = await fixture();
+    const second = await db.broker.create({ data: accessBroker(f.jurisdiction.id) });
+    const before = await counts();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("No external lookup"));
+    const first = await listAccessSuggestions(f.actor, f.profile.id, { limit: 1 });
+    expect(first.items).toMatchObject([
+      {
+        id: second.id,
+        channel: "WEB_FORM",
+        sourceUrl: "https://example.org/access",
+        dataCategories: ["CONTACT", "EMPLOYMENT"],
+        choice: { route: "manual" },
+      },
+    ]);
+    expect(first.nextCursor).toBeTruthy();
+    const next = await listAccessSuggestions(f.actor, f.profile.id, {
+      cursor: first.nextCursor,
+      limit: 1,
+    });
+    expect(next.items.map((x) => x.id)).toEqual([f.broker.id]);
+    expect(next.nextCursor).toBeNull();
+    await requireAccessSuggestion(f.actor, f.profile.id, await f.selection());
+    expect(JSON.stringify(first)).not.toContain("alex@example.org");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(getMockOutbox()).toHaveLength(0);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("excludes inactive, unreviewed, demo, unsafe, deletion-only and disabled email methods", async () => {
+    const f = await fixture();
+    const create = () => accessBroker(f.jurisdiction.id);
+    for (const override of [
+      { isActive: false },
+      { isDemoData: true },
+      { productionUnsafeFlag: true },
+      { sourceUrl: null },
+      { lastVerifiedAt: null },
+    ])
+      await db.broker.create({ data: { ...create(), ...override } });
+    for (const method of [
+      { isActive: false },
+      { isVerified: false },
+      { sourceUrl: null },
+      { verifiedAt: null },
+      { verificationNote: "" },
+      { type: "EMAIL" as const, value: "blocked@example.org" },
+    ]) {
+      const row = create();
+      await db.broker.create({
+        data: {
+          ...row,
+          contactMethods: { create: { ...row.contactMethods.create, ...method } },
+        },
+      });
+    }
+    const selected = await f.selection();
+    expect((await f.list()).items.map((x) => x.id)).toEqual([f.broker.id]);
+    await db.brokerJurisdictionCoverage.updateMany({
+      where: { brokerId: f.broker.id },
+      data: { supportedRequestTypes: ["DELETION"] },
+    });
+    expect((await f.list()).items).toEqual([]);
+    await expect(generateRequests(f.actor, f.input, selected)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await db.removalRequest.count()).toBe(0);
+  });
+
+  it("does not substitute deletion when ACCESS templates or rules are withdrawn outside the process", async () => {
+    const f = await fixture();
+    await f.selection();
+    await db.requestTemplate.updateMany({
+      where: { requestType: "ACCESS" },
+      data: { isActive: false },
+    });
+    expect((await f.list()).items).toHaveLength(0);
+    await db.requestTemplate.updateMany({
+      where: { requestType: "ACCESS" },
+      data: { isActive: true },
+    });
+    await f.selection();
+    await db.legalRule.updateMany({
+      where: { jurisdictionId: f.jurisdiction.id },
+      data: { isActive: false },
+    });
+    expect((await f.list()).items).toHaveLength(0);
+  });
+
+  it("binds clicks to one owner, one profile, one access recipient and the current destination", async () => {
+    const f = await fixture();
+    const foreign = await workflowProfileFixture();
+    const selected = await f.selection();
+    await expect(
+      listAccessSuggestions(foreign.actor, f.profile.id)
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      requireAccessSuggestion(foreign.actor, foreign.profile.id, selected)
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      generateRequests(f.actor, { ...f.input, requestType: "DELETION" }, selected)
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    const other = await db.broker.create({ data: accessBroker(f.jurisdiction.id) });
+    for (const brokerIds of [[other.id], [f.broker.id, other.id]])
+      await expect(
+        generateRequests(f.actor, { ...f.input, brokerIds }, selected)
+      ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: f.broker.id },
+      data: { value: "https://example.org/replacement" },
+    });
+    await expect(generateRequests(f.actor, f.input, selected)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await db.removalRequest.count()).toBe(0);
+    const fresh = await f.selection();
+    const result = await generateRequests(f.actor, f.input, fresh);
+    expect(result.requestIds).toHaveLength(1);
+    const request = await getOwnedRequest(f.actor, result.requestIds[0]!);
+    expect(request).toMatchObject({
+      channel: "WEB_FORM",
+      requestType: "ACCESS",
+      destinationValue: "https://example.org/replacement",
+      approvedAt: null,
+    });
+    expect(
+      await db.consentRecord.count({ where: { removalRequestId: request.id } })
+    ).toBe(0);
+    const cmd = {
+      requestId: request.id,
+      envelopeHash: request.snapshots[0]!.envelopeHash,
+      confirmationAccepted: true,
+    };
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: f.broker.id },
+      data: { value: "https://example.org/other" },
+    });
+    await expect(approveRequest(f.actor, cmd)).rejects.toMatchObject({
+      code: "BROKER_NOT_SENDABLE",
+    });
+    expect(await db.requestSnapshot.count()).toBe(1);
+    expect(await db.backgroundJob.count({ where: { type: "SEND_REQUEST" } })).toBe(0);
+  });
+
+  it("only offers the opted-in German access method with its matching detail and reply option", async () => {
+    const { actor, profile, identifier, input } = await workflowFixture({
+      brokerCount: 0,
+    });
+    const plan = await importGermanyPostalRightsCatalogue(db, TEST_DATABASE_URL);
+    if (plan.status !== "eligible") throw new Error("Missing test catalogue");
+    await importGermanyPostalRightsCatalogue(db, TEST_DATABASE_URL, plan);
+    const list = () => listAccessSuggestions(actor, profile.id);
+    expect((await list()).items).toHaveLength(0);
+    const broker = await db.broker.update({
+      where: { slug: "jannausch-dialogmarketing" },
+      data: { isActive: true },
+    });
+    expect((await list()).items).toHaveLength(0);
+    const employer = await addIdentifier(actor, profile.id, {
+      type: "EMPLOYER",
+      value: "Example Company Fixture",
+    });
+    const { items } = await list();
+    expect(items).toMatchObject([
+      {
+        id: broker.id,
+        channel: "POSTAL",
+        choice: { postalRightMatchingDetail: "companyName" },
+      },
+    ]);
+    const selection = { brokerId: broker.id, route: items[0]!.route };
+    const result = await generateRequests(
+      actor,
+      {
+        ...input,
+        brokerIds: [broker.id],
+        requestType: "ACCESS",
+        identifierIds: [employer.id],
+        replyContactId: identifier.id,
+      },
+      selection
+    );
+    const draft = await getOwnedRequest(actor, result.requestIds[0]!);
+    expect(draft).toMatchObject({
+      brokerId: broker.id,
+      channel: "POSTAL",
+      approvedAt: null,
+    });
+    expect(getMockOutbox()).toHaveLength(0);
+  });
+});

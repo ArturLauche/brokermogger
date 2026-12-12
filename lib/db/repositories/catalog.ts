@@ -21,7 +21,12 @@ import type {
 import { primaryRuleForType, resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { brokerCategorySchema } from "@/lib/validation/enums";
 import { z } from "zod";
-import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
+import {
+  pageInputSchema,
+  createdBeforeCursor,
+  cursorPage,
+  timeCursor,
+} from "@/lib/pagination";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 
@@ -40,7 +45,7 @@ import {
 } from "@/lib/brokers/requirements";
 import { applicableInitialTypes } from "@/lib/requests/initial";
 import { env } from "@/lib/config/env";
-import { getSetting } from "@/lib/config/runtimeSettings";
+import { SETTINGS } from "@/lib/config/systemSettings";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
 import {
   germanyPostalRightTemplateScope,
@@ -347,11 +352,20 @@ function brokerChoiceContext(
 
 async function brokerEmailEnabled() {
   // Mock is simulated and the sandbox provider redirects to the operator.
-  return (
-    env.ALLOW_EXTERNAL_SENDING &&
-    env.EMAIL_PROVIDER === "resend" &&
-    (await getSetting("sendingEnabledByAdmin"))
-  );
+  if (!env.ALLOW_EXTERNAL_SENDING || env.EMAIL_PROVIDER !== "resend") return false;
+  const setting = SETTINGS.sendingEnabledByAdmin;
+  const row = await prisma.systemSetting.findUnique({
+    where: { key: setting.key },
+    select: { valueJson: true },
+  });
+  return setting.schema.safeParse(row?.valueJson).data === true;
+}
+
+/** Discovery must never fall back to another right when ACCESS is unsupported. */
+export async function accessChoiceContext(initial: InitialBrokerContext) {
+  return initial.types.includes("ACCESS")
+    ? brokerChoiceContext(initial, "ACCESS", await brokerEmailEnabled())
+    : null;
 }
 
 export async function selectBrokerChoiceContext(
@@ -447,29 +461,13 @@ export async function listBrokersForDirectory(raw: unknown = {}) {
 
 type ChoiceRow = Prisma.BrokerGetPayload<{ select: typeof DIRECTORY_SELECT }>;
 
-/** Only eligible choices count toward a page, including directly selected IDs. */
-export async function listBrokersForChoice(
-  raw: unknown,
-  context: BrokerChoiceContext | null,
+/** SQL trims the scan. The preferred contact and full policy still decide each result. */
+export function brokerChoiceCandidates(
+  context: BrokerChoiceContext,
   mode: BrokerChoiceMode,
-  selectedIds: readonly string[] = []
-) {
-  const input = parseWithSchema(directoryListSchema, raw);
-  const ids = parseWithSchema(
-    z.array(entityIdSchema).max(MAX_BROKERS_PER_WORKFLOW),
-    selectedIds
-  );
-  let cursor = createdBeforeCursor(input.cursor);
-  if (
-    !context ||
-    (!context.channels.length &&
-      !context.pilotPostalTemplateAvailable &&
-      !context.postalRightTemplateAvailable)
-  )
-    return { items: [], selected: [], nextCursor: null };
-
-  const now = new Date();
-  const candidates: Prisma.BrokerWhereInput = {
+  now: Date
+): Prisma.BrokerWhereInput {
+  return {
     deletedAt: null,
     isActive: true,
     isDemoData: mode === "practice",
@@ -501,12 +499,68 @@ export async function listBrokersForChoice(
         }
       : {}),
   };
-  const eligible = (rows: ChoiceRow[]) =>
-    rows.flatMap((row) => {
-      const choice = brokerChoice(row, context, mode, now);
-      return choice ? [{ ...withBrokerReadiness(row, now), choice }] : [];
-    });
-  const matched: ReturnType<typeof eligible> = [];
+}
+
+/** Inspect at most 300 candidates, with a resumable cursor even for a sparse page.
+ * Stop on the first additional match so no eligible item is skipped. */
+export async function scanBrokerChoices<Row extends { id: string }, Result>({
+  input,
+  read,
+  date,
+  eligible,
+}: {
+  input: { limit: number; cursor?: string | undefined };
+  read: (cursor: string | undefined, take: number) => Promise<Row[]>;
+  date: (row: Row) => Date;
+  eligible: (row: Row) => Result | null;
+}) {
+  const items: Result[] = [];
+  const batchSize = 100;
+  let after = input.cursor;
+  let lastMatch: Row | null = null;
+  for (let batch = 0; batch < 3; batch++) {
+    const rows = await read(after, batchSize + 1);
+    for (const row of rows.slice(0, batchSize)) {
+      const match = eligible(row);
+      if (match === null) continue;
+      if (lastMatch && items.length === input.limit)
+        return { items, nextCursor: timeCursor(lastMatch.id, date(lastMatch)) };
+      items.push(match);
+      lastMatch = row;
+    }
+    const last = rows[batchSize - 1];
+    if (!last || rows.length <= batchSize) return { items, nextCursor: null };
+    after = timeCursor(last.id, date(last));
+  }
+  return { items, nextCursor: after ?? null };
+}
+
+/** Only eligible choices count toward a page, including directly selected IDs. */
+export async function listBrokersForChoice(
+  raw: unknown,
+  context: BrokerChoiceContext | null,
+  mode: BrokerChoiceMode,
+  selectedIds: readonly string[] = []
+) {
+  const input = parseWithSchema(directoryListSchema, raw);
+  const ids = parseWithSchema(
+    z.array(entityIdSchema).max(MAX_BROKERS_PER_WORKFLOW),
+    selectedIds
+  );
+  if (
+    !context ||
+    (!context.channels.length &&
+      !context.pilotPostalTemplateAvailable &&
+      !context.postalRightTemplateAvailable)
+  )
+    return { items: [], selected: [], nextCursor: null };
+
+  const now = new Date();
+  const candidates = brokerChoiceCandidates(context, mode, now);
+  const eligible = (row: ChoiceRow) => {
+    const choice = brokerChoice(row, context, mode, now);
+    return choice ? { ...withBrokerReadiness(row, now), choice } : null;
+  };
   const where = { AND: [candidates, directoryFilters(input)] };
   // A chosen ID can be outside the search results or on an earlier page.
   const selected = ids.length
@@ -516,34 +570,21 @@ export async function listBrokersForChoice(
       })
     : [];
 
-  // Bound database work even if the preferred contacts on every candidate fail.
-  // If we run out of scan capacity, resume after the last checked candidate.
-  const batchSize = 100;
-  const maxBatches = 3;
-  let nextCandidateCursor = null;
-  for (
-    let batchIndex = 0;
-    batchIndex < maxBatches && matched.length <= input.limit;
-    batchIndex++
-  ) {
-    const rows = await prisma.broker.findMany({
-      where: { AND: [where, cursor] },
-      select: DIRECTORY_SELECT,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: batchSize + 1,
-    });
-    const batch = cursorPage(rows, batchSize);
-    matched.push(...eligible(batch.items));
-    nextCandidateCursor = batch.nextCursor;
-    if (!nextCandidateCursor) break;
-    cursor = createdBeforeCursor(nextCandidateCursor);
-  }
-
-  const page = cursorPage(matched, input.limit);
+  const page = await scanBrokerChoices({
+    input,
+    read: (cursor, take) =>
+      prisma.broker.findMany({
+        where: { AND: [where, createdBeforeCursor(cursor)] },
+        select: DIRECTORY_SELECT,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take,
+      }),
+    date: (row) => row.createdAt,
+    eligible,
+  });
   return {
     ...page,
-    nextCursor: page.nextCursor ?? nextCandidateCursor,
-    selected: eligible(await selected),
+    selected: (await selected).flatMap((row) => eligible(row) ?? []),
   };
 }
 
