@@ -3,6 +3,7 @@ import type { Prisma, Report } from "@prisma/client";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { AppError } from "@/lib/core/errors";
+import { reportWithOwnedLinks } from "./reportScope";
 import { lockJobLeaseInTx } from "./jobLease";
 import { createNotificationInTx } from "./notifications";
 
@@ -21,20 +22,12 @@ async function currentReport(tx: PrismaTransaction, job: ReportJob) {
     }))
   )
     return null;
-  if (
-    !(await tx.user.findFirst({
-      where: {
-        id: ref.userId,
-        status: "ACTIVE",
-        deletedAt: null,
-        deletionRequestedAt: null,
-      },
-      select: { id: true },
-    }))
-  )
-    return null;
   return tx.report.findFirst({
-    where: { id: job.payload.reportId, deletedAt: null, jobId: job.id },
+    where: {
+      ...reportWithOwnedLinks(ref.userId),
+      id: job.payload.reportId,
+      jobId: job.id,
+    },
   });
 }
 function sourceWhere(report: Report): Prisma.RemovalRequestWhereInput {
@@ -57,14 +50,6 @@ export async function beginReportGeneration(job: ReportJob) {
       !report ||
       report.status === "READY" ||
       (report.status === "GENERATING" && report.generationLeaseToken === job.leaseToken)
-    )
-      return null;
-    if (
-      report.profileId &&
-      !(await tx.userProfile.findFirst({
-        where: { id: report.profileId, ownerUserId: report.userId, deletedAt: null },
-        select: { id: true },
-      }))
     )
       return null;
     const sourceCutoffAt = new Date();

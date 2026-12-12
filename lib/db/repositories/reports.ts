@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db/client";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -11,6 +11,7 @@ import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { reportDateRange, reportInputSchema } from "@/lib/reports/validation";
 import { parseJobPayload } from "@/lib/jobs/payloads";
+import { reportWithOwnedLinks } from "./reportScope";
 import { lockActiveAccount } from "./access";
 
 const reportSelect = {
@@ -38,12 +39,6 @@ const listSchema = pageInputSchema.extend({
   profileId: entityIdSchema.nullable().default(null),
   filter: z.enum(["all", "working", "ready", "failed"]).default("all"),
 });
-const activeOwner = {
-  status: "ACTIVE" as const,
-  deletionRequestedAt: null,
-  deletedAt: null,
-};
-
 export async function listOwnedReports(actor: ActorContext, raw: unknown = {}) {
   requirePermission(actor, "report:read", { ownerUserId: actor.userId });
   const input = parseWithSchema(listSchema, raw);
@@ -65,11 +60,12 @@ export async function listOwnedReports(actor: ActorContext, raw: unknown = {}) {
           : {};
   const rows = await prisma.report.findMany({
     where: {
-      userId: actor.userId,
-      deletedAt: null,
-      user: activeOwner,
       ...(input.profileId ? { profileId: input.profileId } : {}),
-      AND: [filter, createdBeforeCursor(input.cursor)],
+      AND: [
+        reportWithOwnedLinks(actor.userId),
+        filter,
+        createdBeforeCursor(input.cursor),
+      ],
     },
     select: reportSelect,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -82,11 +78,50 @@ export async function getOwnedReport(actor: ActorContext, rawId: unknown) {
   requirePermission(actor, "report:read", { ownerUserId: actor.userId });
   const id = parseWithSchema(entityIdSchema, rawId);
   const report = await prisma.report.findFirst({
-    where: { id, userId: actor.userId, deletedAt: null, user: activeOwner },
+    where: { id, ...reportWithOwnedLinks(actor.userId) },
     select: reportSelect,
   });
   if (!report) throw new NotFoundError("This report does not exist.");
   return report;
+}
+
+function createReportJob(tx: PrismaTransaction, userId: string, reportId: string) {
+  return tx.backgroundJob.create({
+    data: {
+      type: "GENERATE_REPORT",
+      payloadJson: parseJobPayload("GENERATE_REPORT", { reportId }),
+      relatedUserId: userId,
+      idempotencyKey: `report:${reportId}`,
+    },
+    select: { id: true },
+  });
+}
+
+/** Lock the unique operation before retry or cancellation, even for an old
+ * report without a job pointer. A mismatched key must never reset other work. */
+async function lockReportJob(
+  tx: PrismaTransaction,
+  report: { id: string; userId: string; jobId: string | null }
+) {
+  const key = `report:${report.id}`;
+  const [locked] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "BackgroundJob" WHERE "idempotencyKey" = ${key} FOR UPDATE
+  `;
+  if (!locked && !report.jobId) return null;
+  if (!locked || (report.jobId && report.jobId !== locked.id))
+    throw new NotFoundError("This report job is unavailable.");
+  const job = await tx.backgroundJob.findFirst({
+    where: {
+      id: locked.id,
+      type: "GENERATE_REPORT",
+      relatedUserId: report.userId,
+      payloadJson: { path: ["reportId"], equals: report.id },
+      OR: [{ report: null }, { report: { id: report.id } }],
+    },
+    select: { id: true, status: true },
+  });
+  if (!job) throw new NotFoundError("This report job is unavailable.");
+  return job;
 }
 
 export async function createOwnedReport(actor: ActorContext, raw: unknown) {
@@ -138,15 +173,7 @@ export async function createOwnedReport(actor: ActorContext, raw: unknown) {
       },
       select: { id: true },
     });
-    const job = await tx.backgroundJob.create({
-      data: {
-        type: "GENERATE_REPORT",
-        payloadJson: parseJobPayload("GENERATE_REPORT", { reportId: report.id }),
-        relatedUserId: actor.userId,
-        idempotencyKey: `report:${report.id}`,
-      },
-      select: { id: true },
-    });
+    const job = await createReportJob(tx, actor.userId, report.id);
     await tx.report.update({ where: { id: report.id }, data: { jobId: job.id } });
     return report;
   });
@@ -165,16 +192,20 @@ export async function updateOwnedReportJob(actor: ActorContext, raw: unknown) {
   requirePermission(actor, "report:generate", { ownerUserId: ref.userId });
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
-    const report = await tx.report.findUniqueOrThrow({
-      where: { id: input.id },
-      include: { job: true, evidenceFile: true },
+    const report = await tx.report.findFirst({
+      where: { id: input.id, ...reportWithOwnedLinks(ref.userId) },
+      select: {
+        id: true,
+        userId: true,
+        jobId: true,
+        status: true,
+        evidenceFile: {
+          select: { storageState: true, deletedAt: true, expiresAt: true },
+        },
+      },
     });
-    if (report.jobId)
-      await tx.$executeRaw`SELECT 1 FROM "BackgroundJob" WHERE id = ${report.jobId} FOR UPDATE`;
-    // Reload after the job lock: completion/cancellation can change independently.
-    const job = report.jobId
-      ? await tx.backgroundJob.findUnique({ where: { id: report.jobId } })
-      : null;
+    if (!report) throw new NotFoundError("This report does not exist.");
+    const job = await lockReportJob(tx, report);
     const available =
       report.status === "READY" &&
       report.evidenceFile?.storageState === "READY" &&
@@ -210,28 +241,24 @@ export async function updateOwnedReportJob(actor: ActorContext, raw: unknown) {
     }
     if (available) return;
     if (job && ["PENDING", "RETRYABLE", "RUNNING"].includes(job.status)) return;
-    const queued = await tx.backgroundJob.upsert({
-      where: { idempotencyKey: `report:${report.id}` },
-      create: {
-        type: "GENERATE_REPORT",
-        relatedUserId: ref.userId,
-        idempotencyKey: `report:${report.id}`,
-        payloadJson: parseJobPayload("GENERATE_REPORT", { reportId: report.id }),
-      },
-      update: {
-        status: "PENDING",
-        attemptCount: 0,
-        runAt: new Date(),
-        completedAt: null,
-        cancelledAt: null,
-        lastError: null,
-        leaseToken: null,
-        lockedBy: null,
-        lockedAt: null,
-        lockExpiresAt: null,
-      },
-      select: { id: true },
-    });
+    const queued = job
+      ? await tx.backgroundJob.update({
+          where: { id: job.id },
+          data: {
+            status: "PENDING",
+            attemptCount: 0,
+            runAt: new Date(),
+            completedAt: null,
+            cancelledAt: null,
+            lastError: null,
+            leaseToken: null,
+            lockedBy: null,
+            lockedAt: null,
+            lockExpiresAt: null,
+          },
+          select: { id: true },
+        })
+      : await createReportJob(tx, ref.userId, report.id);
     await tx.report.update({
       where: { id: report.id },
       data: {

@@ -18,6 +18,7 @@ import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { readResponseContent } from "@/lib/responses/content";
 import { notificationPreferences } from "@/lib/notifications/preferences";
 import { lockActiveAccount } from "./access";
+import { ownedReportWhere } from "./reportScope";
 import { ownedReplyWhere } from "./responseScope";
 import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
 import { currentExportInTx } from "./accountExports";
@@ -589,7 +590,7 @@ async function readSection(
     }
     case "reports": {
       const rows = await tx.report.findMany({
-        where: { userId, deletedAt: null, ...pageWhere },
+        where: { ...ownedReportWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
