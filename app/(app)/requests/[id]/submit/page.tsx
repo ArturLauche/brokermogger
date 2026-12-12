@@ -107,7 +107,7 @@ export default async function ManualSubmissionPage({
                     ? "Open the official California DROP platform. Verify residency and complete its required fields there. Review the broker scope before submitting or checking an existing request. No platform login, tracking ID or additional identity field is stored here."
                     : request.channel === "POSTAL"
                       ? "Print the approved message and post it to the address shown. Keep a copy and any postal receipt."
-                      : "Open the official instructions. Complete the required fields yourself using the approved details. If the form cannot accept the full message, keep your copy. Logins and CAPTCHAs stay with you."}
+                      : "Complete the official form yourself using the approved details. It may not accept the full approved message verbatim. Keep your copy. Logins and CAPTCHAs stay with you."}
                 </li>
                 <li>
                   {request.channel === "DROP"

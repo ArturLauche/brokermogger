@@ -107,7 +107,8 @@ export function ManualSubmissionForm({
       <FormFeedback state={state} />
       <p className="text-sm text-muted-foreground">
         Record these dates after you complete the approved submission yourself. Dates use{" "}
-        {timeZone}. These dates track delivery. Record the broker’s response separately.
+        {timeZone}. A recorded submission is not confirmation of removal. Record the
+        broker’s response separately.
       </p>
       <div className="grid gap-4 @md:grid-cols-2">
         <div className="space-y-2">
