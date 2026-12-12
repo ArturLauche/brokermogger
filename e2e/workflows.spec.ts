@@ -166,7 +166,12 @@ test.describe("profile and household workflows", () => {
     await page.getByRole("button", { name: "Save profile and send invitation" }).click();
     await expect(page.getByRole("status")).toContainText("Email delivery is simulated");
     const link = await readMailLink(invitedEmail, "/household/consent/");
-    const context = await browser.newContext();
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 760 },
+      colorScheme: "dark",
+      reducedMotion: "reduce",
+      locale: "de-DE",
+    });
     try {
       const adult = await context.newPage();
       await adult.goto(link);
@@ -174,9 +179,17 @@ test.describe("profile and household workflows", () => {
         adult.getByRole("heading", { name: "Household privacy requests" })
       ).toBeVisible();
       await adult.getByLabel("I am an adult and this invitation is for me.").check();
-      await adult
-        .getByLabel("The displayed country and state or region are where I live.")
-        .check();
+      await expect(adult.locator("body")).not.toContainText(invitedEmail);
+      expect(
+        await adult.evaluate(() => document.documentElement.scrollWidth)
+      ).toBeLessThanOrEqual(320);
+      const residence = adult.getByLabel(
+        "The displayed country and state or region are where I live."
+      );
+      await adult.getByRole("button", { name: "I agree", exact: true }).press("Enter");
+      await expect(residence).toBeFocused();
+      await residence.press("Space");
+      await expect(residence).toBeChecked();
       await adult.getByRole("button", { name: "I agree", exact: true }).click();
       await expect(
         adult.getByRole("heading", { name: "Permission granted" })
