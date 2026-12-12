@@ -35,7 +35,10 @@ type Identifier = {
   valueEnc: string;
 };
 
-function isReplyIdentifier(identifier: Identifier, right: GermanyPostalRight) {
+export function isReplyIdentifier(
+  identifier: Pick<Identifier, "type">,
+  right: GermanyPostalRight
+) {
   return (
     identifier.type === "POSTAL_ADDRESS" ||
     (right.matchingDetail === "companyName" && identifier.type === "EMAIL")

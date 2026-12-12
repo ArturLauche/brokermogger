@@ -3,7 +3,7 @@
 import { useActionState, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { IdentifierType, RequestType } from "@prisma/client";
+import type { IdentifierType, RequestType, RequestChannel } from "@prisma/client";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { MaskedValue } from "@/components/common/masked-value";
 import { revealIdentifierAction } from "../../vault/actions";
@@ -15,16 +15,23 @@ import {
   MORE_BROKER_CHOICES,
   NO_RECOMMENDED_BROKERS,
   REQUEST_TYPE_LABELS,
+  REQUEST_CHANNEL_LABELS,
 } from "@/lib/requests/labels";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
 import { PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
 import { initialActionState } from "@/lib/validation/actionResult";
-import { createWorkflow, type WorkflowFields, type WorkflowState } from "./actions";
+import {
+  createAccessWorkflow,
+  createWorkflow,
+  type WorkflowFields,
+  type WorkflowState,
+} from "./actions";
 import { ListNavigation } from "@/components/common/list-navigation";
 
 export function WorkflowForm({
   initial,
+  access,
   types,
   privateReceivingAvailable,
   identifiers,
@@ -33,6 +40,12 @@ export function WorkflowForm({
   mode,
 }: {
   initial: WorkflowFields;
+  access?: {
+    brokerId: string;
+    route: string;
+    channel: RequestChannel;
+    destination: string;
+  } | null;
   types: RequestType[];
   privateReceivingAvailable: boolean;
   identifiers: {
@@ -57,7 +70,12 @@ export function WorkflowForm({
   const router = useRouter();
   const [searching, startSearch] = useTransition();
   const [state, action, pending] = useActionState<WorkflowState, FormData>(
-    createWorkflow,
+    access
+      ? createAccessWorkflow.bind(null, {
+          brokerId: access.brokerId,
+          route: access.route,
+        })
+      : createWorkflow,
     initialActionState(initial)
   );
   const [requestType, setOptimisticType] = useOptimistic(initial.requestType);
@@ -168,191 +186,240 @@ export function WorkflowForm({
       ) : null}
       <div className="grid min-w-0 items-start gap-6 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,1fr)] @5xl:gap-9">
         <div className="min-w-0 space-y-6">
-          <fieldset
-            className="space-y-2"
-            aria-describedby="requestType-hint requestType-error"
-            aria-invalid={Boolean(state.fieldErrors.requestType)}
-          >
-            <legend className="mb-1 text-base font-semibold tracking-tight">
-              Request type
-            </legend>
-            <p id="requestType-hint" className="text-sm text-muted-foreground">
-              Only types with a published rule and letter for this location appear here.
-              For a follow-up, open the original request.
-            </p>
-            {types.length ? (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-1.5 pt-1.5">
-                {types.map((type) => (
-                  <label
-                    key={type}
-                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1 text-[13px] transition-colors hover:bg-muted has-checked:border-foreground has-checked:font-medium pointer-fine:md:min-h-9"
-                  >
-                    <input
-                      type="radio"
-                      name="requestType"
-                      value={type}
-                      checked={requestType === type}
-                      onChange={() => move({ ...filters, type }, type)}
-                      disabled={pending}
-                      className="size-4"
-                    />
-                    <span className="capitalize">
-                      {type === "DELETION"
-                        ? "Deletion / erasure"
-                        : REQUEST_TYPE_LABELS[type]}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm">
-                No request type is available for this location yet. The instance
-                maintainer needs to add one before you can start a request here.
-              </p>
-            )}
-            <FieldError id="requestType-error" message={state.fieldErrors.requestType} />
-          </fieldset>
-          <fieldset
-            className="space-y-3 border-t pt-3"
-            aria-describedby="brokerIds-hint brokerIds-error"
-            aria-invalid={Boolean(state.fieldErrors.brokerIds)}
-          >
-            <legend className="bg-background pr-3 text-base font-semibold tracking-tight">
-              Brokers
-            </legend>
-            <p id="brokerIds-hint" className="text-sm text-muted-foreground">
-              {mode === "practice"
-                ? "Practice mode: fictional brokers only, with simulated delivery. Nothing you do here contacts a real broker."
-                : "These methods match your location and request type. You approve each message separately. You submit manual requests yourself."}{" "}
-              {scopedRoute ? (
-                "Prepare this postal request separately."
-              ) : (
-                <>You can select up to {MAX_BROKERS_PER_WORKFLOW} brokers.</>
-              )}
-            </p>
-            <Link
-              className="block w-fit text-sm underline"
-              href={`/requests/new?${otherMode}`}
-            >
-              {mode === "practice"
-                ? "Back to recommended brokers"
-                : "Practise with fictional brokers"}
-            </Link>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-0 flex-[1_1_11rem] space-y-2">
-                <Label htmlFor="broker-search">Find a broker</Label>
-                <Input
-                  id="broker-search"
-                  type="search"
-                  value={search}
-                  onChange={(event) =>
-                    setSearchEdit({
-                      revision: directory.revision,
-                      value: event.target.value,
-                    })
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      searchDirectory();
-                    }
-                  }}
-                  maxLength={100}
-                  disabled={pending || searching}
-                  placeholder="Broker name"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={searchDirectory}
-                disabled={pending || searching}
-              >
-                {searching ? "Searching…" : "Search brokers"}
-              </Button>
-            </div>
-            <p className="text-sm" role="status">
-              {searching
-                ? "Updating the broker list…"
-                : `${selectedBrokers.length} broker${selectedBrokers.length === 1 ? "" : "s"} selected.`}
-              {!searching && selectionNotice ? (
-                <span className="block">{selectionNotice}</span>
-              ) : null}
-            </p>
-            <div
-              className="max-h-80 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card"
-              role="region"
-              aria-label="Available brokers"
-              tabIndex={0}
-            >
-              {!searching &&
-                brokers.map((broker) => {
-                  const checked = selectedBrokers.includes(broker.id);
-                  return (
-                    <label
-                      key={broker.id}
-                      className="flex min-h-11 cursor-pointer items-start gap-3 px-3.5 py-3 text-sm hover:bg-muted has-checked:bg-muted/70 has-disabled:cursor-default"
-                    >
-                      <input
-                        type="checkbox"
-                        name="brokerId"
-                        value={broker.id}
-                        checked={checked}
-                        onChange={() =>
-                          setSelection({
-                            revision: directory.revision,
-                            ids: toggle(selectedBrokers, broker.id),
-                          })
-                        }
-                        disabled={
-                          pending ||
-                          (!checked &&
-                            (selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW ||
-                              Boolean(scopedRoute) ||
-                              (Boolean(broker.postalRightMatchingDetail) &&
-                                selectedBrokers.length > 0)))
-                        }
-                        aria-labelledby={`broker-${broker.id}-name`}
-                        aria-describedby={`broker-${broker.id}-route`}
-                        className="mt-0.5 size-4 shrink-0"
-                      />
-                      <span className="min-w-0 break-words [&>span:first-child]:font-medium">
-                        <span id={`broker-${broker.id}-name`}>{broker.label}</span>
-                        <span
-                          id={`broker-${broker.id}-route`}
-                          className="mt-0.5 block text-[13px] text-muted-foreground"
-                        >
-                          {BROKER_CHOICE_LABELS[broker.route]}
-                          {broker.postalRightMatchingDetail
-                            ? " · Prepare separately"
-                            : ""}
-                          {broker.sourceReviewDue ? " · Source needs a fresh check" : ""}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              {!searching && !directory.hasMatches ? (
-                <p className="p-3 text-sm text-muted-foreground">
-                  {directory.nextCursor
-                    ? MORE_BROKER_CHOICES
-                    : mode === "practice"
-                      ? "No fictional practice broker matches this search and request type."
-                      : NO_RECOMMENDED_BROKERS}
+          {access ? (
+            <section aria-labelledby="access-recipient" className="space-y-4">
+              <input type="hidden" name="brokerId" value={access.brokerId} />
+              <input type="hidden" name="requestType" value="ACCESS" />
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Access request · One recipient
                 </p>
-              ) : null}
-            </div>
-            {searching ? null : (
-              <ListNavigation
-                path="/requests/new"
-                filters={filters}
-                cursor={directory.cursor}
-                nextCursor={directory.nextCursor}
-                label="Broker choices"
+                <h2
+                  className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]"
+                  id="access-recipient"
+                >
+                  {availableSelection[0]?.label}
+                </h2>
+                <p className="text-sm">Possible, not confirmed</p>
+              </div>
+              <div className="space-y-1.5 border-y py-4 text-sm">
+                <p className="font-medium">{REQUEST_CHANNEL_LABELS[access.channel]}</p>
+                <p className="[overflow-wrap:anywhere] whitespace-pre-line">
+                  {access.destination}
+                </p>
+              </div>
+              <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+                {access.channel === "EMAIL"
+                  ? "Email requires your separate approval of this exact message before it can enter the sending queue."
+                  : "After approval you submit the letter yourself and record the date here. Brokermogger will not contact this broker for you."}
+              </p>
+              <Link
+                className="inline-block text-sm underline underline-offset-4"
+                href="/brokers/access"
+                prefetch={false}
+              >
+                Choose another broker
+              </Link>
+              <FieldError id="brokerIds-error" message={state.fieldErrors.brokerIds} />
+              <FieldError
+                id="requestType-error"
+                message={state.fieldErrors.requestType}
               />
-            )}
-            <FieldError id="brokerIds-error" message={state.fieldErrors.brokerIds} />
-          </fieldset>
+            </section>
+          ) : (
+            <>
+              <fieldset
+                className="space-y-2"
+                aria-describedby="requestType-hint requestType-error"
+                aria-invalid={Boolean(state.fieldErrors.requestType)}
+              >
+                <legend className="mb-1 text-base font-semibold tracking-tight">
+                  Request type
+                </legend>
+                <p id="requestType-hint" className="text-sm text-muted-foreground">
+                  Only types with a published rule and letter for this location appear
+                  here. For a follow-up, open the original request.
+                </p>
+                {types.length ? (
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-1.5 pt-1.5">
+                    {types.map((type) => (
+                      <label
+                        key={type}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1 text-[13px] transition-colors hover:bg-muted has-checked:border-foreground has-checked:font-medium pointer-fine:md:min-h-9"
+                      >
+                        <input
+                          type="radio"
+                          name="requestType"
+                          value={type}
+                          checked={requestType === type}
+                          onChange={() => move({ ...filters, type }, type)}
+                          disabled={pending}
+                          className="size-4"
+                        />
+                        <span className="capitalize">
+                          {type === "DELETION"
+                            ? "Deletion / erasure"
+                            : REQUEST_TYPE_LABELS[type]}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm">
+                    No request type is available for this location yet. The instance
+                    maintainer needs to add one before you can start a request here.
+                  </p>
+                )}
+                <FieldError
+                  id="requestType-error"
+                  message={state.fieldErrors.requestType}
+                />
+              </fieldset>
+              <fieldset
+                className="space-y-3 border-t pt-3"
+                aria-describedby="brokerIds-hint brokerIds-error"
+                aria-invalid={Boolean(state.fieldErrors.brokerIds)}
+              >
+                <legend className="bg-background pr-3 text-base font-semibold tracking-tight">
+                  Brokers
+                </legend>
+                <p id="brokerIds-hint" className="text-sm text-muted-foreground">
+                  {mode === "practice"
+                    ? "Practice mode: fictional brokers only, with simulated delivery. Nothing you do here contacts a real broker."
+                    : "These methods match your location and request type. You approve each message separately. You submit manual requests yourself."}{" "}
+                  {scopedRoute ? (
+                    "Prepare this postal request separately."
+                  ) : (
+                    <>You can select up to {MAX_BROKERS_PER_WORKFLOW} brokers.</>
+                  )}
+                </p>
+                <Link
+                  className="block w-fit text-sm underline"
+                  href={`/requests/new?${otherMode}`}
+                >
+                  {mode === "practice"
+                    ? "Back to recommended brokers"
+                    : "Practise with fictional brokers"}
+                </Link>
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-0 flex-[1_1_11rem] space-y-2">
+                    <Label htmlFor="broker-search">Find a broker</Label>
+                    <Input
+                      id="broker-search"
+                      type="search"
+                      value={search}
+                      onChange={(event) =>
+                        setSearchEdit({
+                          revision: directory.revision,
+                          value: event.target.value,
+                        })
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          searchDirectory();
+                        }
+                      }}
+                      maxLength={100}
+                      disabled={pending || searching}
+                      placeholder="Broker name"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={searchDirectory}
+                    disabled={pending || searching}
+                  >
+                    {searching ? "Searching…" : "Search brokers"}
+                  </Button>
+                </div>
+                <p className="text-sm" role="status">
+                  {searching
+                    ? "Updating the broker list…"
+                    : `${selectedBrokers.length} broker${selectedBrokers.length === 1 ? "" : "s"} selected.`}
+                  {!searching && selectionNotice ? (
+                    <span className="block">{selectionNotice}</span>
+                  ) : null}
+                </p>
+                <div
+                  className="max-h-80 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card"
+                  role="region"
+                  aria-label="Available brokers"
+                  tabIndex={0}
+                >
+                  {!searching &&
+                    brokers.map((broker) => {
+                      const checked = selectedBrokers.includes(broker.id);
+                      return (
+                        <label
+                          key={broker.id}
+                          className="flex min-h-11 cursor-pointer items-start gap-3 px-3.5 py-3 text-sm hover:bg-muted has-checked:bg-muted/70 has-disabled:cursor-default"
+                        >
+                          <input
+                            type="checkbox"
+                            name="brokerId"
+                            value={broker.id}
+                            checked={checked}
+                            onChange={() =>
+                              setSelection({
+                                revision: directory.revision,
+                                ids: toggle(selectedBrokers, broker.id),
+                              })
+                            }
+                            disabled={
+                              pending ||
+                              (!checked &&
+                                (selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW ||
+                                  Boolean(scopedRoute) ||
+                                  (Boolean(broker.postalRightMatchingDetail) &&
+                                    selectedBrokers.length > 0)))
+                            }
+                            aria-labelledby={`broker-${broker.id}-name`}
+                            aria-describedby={`broker-${broker.id}-route`}
+                            className="mt-0.5 size-4 shrink-0"
+                          />
+                          <span className="min-w-0 break-words [&>span:first-child]:font-medium">
+                            <span id={`broker-${broker.id}-name`}>{broker.label}</span>
+                            <span
+                              id={`broker-${broker.id}-route`}
+                              className="mt-0.5 block text-[13px] text-muted-foreground"
+                            >
+                              {BROKER_CHOICE_LABELS[broker.route]}
+                              {broker.postalRightMatchingDetail
+                                ? " · Prepare separately"
+                                : ""}
+                              {broker.sourceReviewDue
+                                ? " · Source needs a fresh check"
+                                : ""}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  {!searching && !directory.hasMatches ? (
+                    <p className="p-3 text-sm text-muted-foreground">
+                      {directory.nextCursor
+                        ? MORE_BROKER_CHOICES
+                        : mode === "practice"
+                          ? "No fictional practice broker matches this search and request type."
+                          : NO_RECOMMENDED_BROKERS}
+                    </p>
+                  ) : null}
+                </div>
+                {searching ? null : (
+                  <ListNavigation
+                    path="/requests/new"
+                    filters={filters}
+                    cursor={directory.cursor}
+                    nextCursor={directory.nextCursor}
+                    label="Broker choices"
+                  />
+                )}
+                <FieldError id="brokerIds-error" message={state.fieldErrors.brokerIds} />
+              </fieldset>
+            </>
+          )}
         </div>
         <div className="min-w-0 space-y-4 rounded-lg border bg-card p-4 sm:p-5">
           {scopedRoute ? (
@@ -553,7 +620,13 @@ export function WorkflowForm({
               className="w-full"
               aria-describedby="workflow-summary"
             >
-              {pending ? "Preparing drafts…" : "Generate drafts"}
+              {access
+                ? pending
+                  ? "Preparing access draft…"
+                  : "Prepare access draft"
+                : pending
+                  ? "Preparing drafts…"
+                  : "Generate drafts"}
             </Button>
           </div>
         </div>

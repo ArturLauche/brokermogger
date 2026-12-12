@@ -110,9 +110,18 @@ export default async function BrokersPage({
               : "Find broker methods for the active profile’s confirmed residence."
         }
         actions={
-          <Button asChild>
-            <Link href={workflowPath}>Start a new request</Link>
-          </Button>
+          <>
+            {active ? (
+              <Button asChild variant="outline">
+                <Link href="/brokers/access" prefetch={false}>
+                  Find brokers I can ask
+                </Link>
+              </Button>
+            ) : null}
+            <Button asChild>
+              <Link href={workflowPath}>Start a new request</Link>
+            </Button>
+          </>
         }
       />
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">

@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/common/status-badge";
 import { ExternalLink } from "@/components/common/external-link";
 import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
+import { requireAccessSuggestion } from "@/lib/db/repositories/accessSuggestions";
 import { getOwnedProfile } from "@/lib/db/repositories/profiles";
 import {
   getInitialBrokerContext,
@@ -31,6 +32,8 @@ export default async function NewRequestPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    access?: string;
+    route?: string;
     brokers?: string;
     search?: string;
     cursor?: string;
@@ -41,10 +44,15 @@ export default async function NewRequestPage({
   const actor = await requireActorOrRedirect();
   const { active } = await resolveActiveProfileForRequest(actor);
   const params = await searchParams;
+  const discovering = params.access !== undefined || params.route !== undefined;
   const header = (
     <PageHeader
-      title="Start a privacy request"
-      description="Choose a request type and a broker. You can review each letter before it leaves this workspace."
+      title={discovering ? "Prepare an access request" : "Start a privacy request"}
+      description={
+        discovering
+          ? "Choose the details this broker may use to match your record. You will review the complete letter next."
+          : "Choose a request type and a broker. You can review each letter before it leaves this workspace."
+      }
     />
   );
   if (!active)
@@ -85,11 +93,42 @@ export default async function NewRequestPage({
       </div>
     );
   }
+  if (
+    discovering &&
+    Object.keys(params).some((key) => key !== "access" && key !== "route")
+  )
+    return (
+      <ListInputErrorPage title="Prepare an access request" path="/brokers/access" />
+    );
+  let access;
   let initialContext;
   try {
-    initialContext = await getInitialBrokerContext(profile);
+    access = discovering
+      ? await requireAccessSuggestion(actor, profile.id, {
+          brokerId: params.access,
+          route: params.route,
+        })
+      : null;
+    initialContext = access?.initial ?? (await getInitialBrokerContext(profile));
   } catch (error) {
-    if (!isAppError(error) || error.code !== "VALIDATION_FAILED") throw error;
+    if (!isAppError(error)) throw error;
+    if (discovering && ["VALIDATION_FAILED", "CONFLICT"].includes(error.code))
+      return (
+        <div className="flex flex-col gap-5">
+          {header}
+          <Alert>
+            <AlertTitle>Choose a current access route</AlertTitle>
+            <AlertDescription>
+              This link is incomplete or the route has changed for the active profile. No
+              draft was created.{" "}
+              <Link href="/brokers/access" className="underline" prefetch={false}>
+                Find brokers I can ask
+              </Link>
+            </AlertDescription>
+          </Alert>
+        </div>
+      );
+    if (error.code !== "VALIDATION_FAILED") throw error;
     return (
       <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
         {header}
@@ -116,12 +155,16 @@ export default async function NewRequestPage({
   const { resolved, types } = initialContext;
   const parsedType = requestTypeSchema.safeParse(params.type);
   const mode = params.mode === "practice" ? "practice" : "recommended";
-  const requested = [...new Set(params.brokers?.split(",").filter(Boolean))];
+  const requested = access
+    ? [access.item.id]
+    : [...new Set(params.brokers?.split(",").filter(Boolean))];
   const validIds = requested
     .filter((id) => entityIdSchema.safeParse(id).success)
     .slice(0, MAX_BROKERS_PER_WORKFLOW);
   const linkedBrokerId =
-    params.type === undefined && requested.length === 1 ? validIds[0] : undefined;
+    !access && params.type === undefined && requested.length === 1
+      ? validIds[0]
+      : undefined;
   const linkedContexts = linkedBrokerId
     ? await listEligibleContextsForBroker(initialContext, linkedBrokerId, mode)
     : [];
@@ -133,19 +176,25 @@ export default async function NewRequestPage({
   const typeOptions =
     !defaultLinkedContext && linkedContexts.length > 1 ? linkedContexts : [];
   const context =
+    access?.context ??
     defaultLinkedContext ??
     inferredContext ??
     (await selectBrokerChoiceContext(initialContext, parsedType.data));
   const unavailableType = parsedType.success && context?.requestType !== parsedType.data;
   const preselected = unavailableType || typeOptions.length ? [] : validIds;
-  const result = await readListResult(
-    listBrokersForChoice(
-      { search: params.search, cursor: params.cursor },
-      context,
-      mode,
-      preselected
-    )
-  );
+  const result = access
+    ? {
+        ok: true as const,
+        value: { items: [], selected: [access.item], nextCursor: null },
+      }
+    : await readListResult(
+        listBrokersForChoice(
+          { search: params.search, cursor: params.cursor },
+          context,
+          mode,
+          preselected
+        )
+      );
   if (!result.ok)
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const directory = result.value;
@@ -241,7 +290,17 @@ export default async function NewRequestPage({
         </Alert>
       ) : null}
       <WorkflowForm
-        key={`${profile.id}:${resolved.jurisdiction.id}`}
+        key={`${profile.id}:${resolved.jurisdiction.id}:${access?.item.route ?? ""}`}
+        access={
+          access
+            ? {
+                brokerId: access.item.id,
+                route: access.item.route,
+                channel: access.item.channel,
+                destination: access.item.destination,
+              }
+            : null
+        }
         mode={mode}
         directory={{
           nextCursor: directory.nextCursor,

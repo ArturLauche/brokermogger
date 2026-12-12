@@ -64,6 +64,11 @@ import {
 import { decryptField } from "@/lib/security/crypto";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
+import {
+  accessRouteKey,
+  requireAccessSuggestion,
+  type AccessSelection,
+} from "@/lib/db/repositories/accessSuggestions";
 import { workflowSchema } from "./initial";
 
 import {
@@ -437,8 +442,46 @@ export async function prepareRequestDrafts(
   return { drafts, fairUse };
 }
 
-export async function generateRequests(actor: ActorContext, input: unknown) {
+export async function generateRequests(
+  actor: ActorContext,
+  input: unknown,
+  access?: AccessSelection
+) {
+  if (access) {
+    const chosen = parseWithSchema(workflowSchema, input);
+    if (
+      chosen.requestType !== "ACCESS" ||
+      chosen.brokerIds.length !== 1 ||
+      chosen.brokerIds[0] !== access.brokerId
+    )
+      throw new AppError({
+        code: "VALIDATION_FAILED",
+        message: "Choose one access route before preparing your draft.",
+      });
+    await requireAccessSuggestion(actor, chosen.profileId, access);
+  }
   const { drafts, fairUse } = await prepareRequestDrafts(actor, input);
+  if (access) {
+    const draft = drafts[0]!;
+    const { recipientDigest: recipient, deliveryDigest: delivery } =
+      draft.snapshot.variables;
+    if (
+      !recipient ||
+      !delivery ||
+      access.route !==
+        accessRouteKey(
+          draft.profileId,
+          draft.jurisdictionId,
+          draft.brokerId,
+          recipient,
+          delivery
+        )
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message: "The reviewed recipient changed. Find available brokers again.",
+      });
+  }
   const requestIds = await createPreparedDrafts(actor, drafts, fairUse);
   for (const id of requestIds) {
     await recordAudit({
