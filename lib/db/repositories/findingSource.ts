@@ -1,3 +1,4 @@
+import { availableProof, ownedEvidenceLinks } from "./evidenceScope";
 import type { Prisma } from "@prisma/client";
 import { decryptField, encryptField } from "@/lib/security/crypto";
 import { findingOutcome, type FindingOutcome } from "@/lib/responses/findings";
@@ -28,16 +29,18 @@ export function readFinding({ outcomeEnc, ...row }: Row) {
 }
 
 /** File-only findings expire with the evidence, even before a purge worker runs. */
-export function visibleFindingSource(userId: string): Prisma.AccessFindingWhereInput {
+export function visibleFindingSource(
+  userId: string,
+  requestId?: string
+): Prisma.AccessFindingWhereInput {
   return {
     OR: [
       { sourceFileId: null },
       {
         sourceFile: {
-          userId,
-          deletedAt: null,
-          storageState: "READY",
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          ...ownedEvidenceLinks(userId),
+          ...availableProof(userId),
+          removalRequestId: requestId ?? { not: null },
         },
       },
     ],
