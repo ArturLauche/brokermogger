@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import {
+  getInitialBrokerContext,
+  listBrokersForChoice,
+  selectBrokerChoiceContext,
+} from "@/lib/db/repositories/catalog";
+import { listGermanyReadiness } from "@/lib/db/repositories/germanyReadiness";
+import {
+  importGermanyCatalogue,
+  importGermanyPostalRightsCatalogue,
+} from "@/prisma/catalogue/germany";
+import { testActor } from "../../helpers/actor";
+import { testPrisma as db } from "../../helpers/db";
+import { workflowFixture } from "../../helpers/workflow";
+import { TEST_DATABASE_URL } from "../../setup/integration-env";
+
+const maintainer = testActor("operator", "MAINTAINER");
+async function install() {
+  await workflowFixture({ brokerCount: 0 });
+  for (const load of [importGermanyCatalogue, importGermanyPostalRightsCatalogue]) {
+    const preview = await load(db, TEST_DATABASE_URL);
+    if (preview.status !== "eligible") throw new Error("Missing Germany preview");
+    expect(await load(db, TEST_DATABASE_URL, preview)).toMatchObject({
+      status: "applied",
+    });
+  }
+}
+describe("Germany route inventory", () => {
+  it("checks permissions and never installs a missing route or borrows a different country's settings", async () => {
+    await expect(listGermanyReadiness(testActor("member"))).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const missing = await listGermanyReadiness(maintainer);
+    expect(missing).toHaveLength(5);
+    expect(
+      missing.every((row) => row.status === "Not installed" && !row.rule && !row.template)
+    ).toBe(true);
+    expect(await db.broker.count()).toBe(0);
+    expect(await db.jurisdiction.count()).toBe(0);
+  });
+
+  it("matches the owner catalogue, shows versions and respects a later withdrawal", async () => {
+    await install();
+    const before = await listGermanyReadiness(maintainer);
+    expect(
+      before.every((row) => row.status === "Inactive" && row.broker?.active === false)
+    ).toBe(true);
+    const access = before.find((row) => row.requestType === "ACCESS")!;
+    expect(access).toMatchObject({
+      template: { key: "de.postal-address-publisher-access", version: 1 },
+      rule: { requiresLegalReview: true },
+      sourceUrl: expect.stringContaining("jannausch.de"),
+      matching: expect.stringContaining("employer"),
+      reply: expect.stringContaining("email"),
+    });
+    const id = access.broker!.id!;
+    await db.broker.update({
+      where: { id },
+      data: { isActive: true, productionSendingEnabled: false },
+    });
+    const actor = testActor("admin", "INSTANCE_ADMIN");
+    const visible = (await listGermanyReadiness(actor)).filter(
+      (row) => row.status === "Available"
+    );
+    expect(visible.map((row) => row.broker?.id)).toEqual([id]);
+    const ctx = await selectBrokerChoiceContext(
+      await getInitialBrokerContext({
+        countryCode: "DE",
+        region: "BY",
+        residencyConfirmed: true,
+      }),
+      "ACCESS"
+    );
+    expect(ctx?.requestType).toBe("ACCESS");
+    expect(
+      (await listBrokersForChoice({}, ctx!, "recommended")).items.map((row) => row.id)
+    ).toEqual([id]);
+    await db.requestTemplate.update({
+      where: { id: access.template!.id },
+      data: { isActive: false },
+    });
+    expect(
+      (await listGermanyReadiness(actor)).find((row) => row.requestType === "ACCESS")
+    ).toMatchObject({ status: "Blocked", template: null, broker: { active: true } });
+    expect(await db.removalRequest.count()).toBe(0);
+    expect(await db.backgroundJob.count()).toBe(0);
+  });
+
+  it("checks a withdrawn rule even if another instance warmed the catalogue cache", async () => {
+    await install();
+    const before = await getInitialBrokerContext({
+      countryCode: "DE",
+      region: null,
+      residencyConfirmed: true,
+    });
+    const access = (await listGermanyReadiness(maintainer)).find(
+      (row) => row.requestType === "ACCESS"
+    )!;
+    expect(access.rule).toBeTruthy();
+    await db.legalRule.updateMany({
+      where: { jurisdictionId: before.resolved.jurisdiction.id },
+      data: { isActive: false },
+    });
+    expect(
+      (await listGermanyReadiness(maintainer)).find((row) => row.requestType === "ACCESS")
+    ).toMatchObject({ status: "Blocked", rule: null });
+  });
+
+  it("does not mistake an occupied slug for a reviewed source or count an incompatible method", async () => {
+    await install();
+    const broker = await db.broker.findUniqueOrThrow({ where: { slug: "az-direct" } });
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: broker.id },
+      data: { type: "EMAIL", value: "route@example.org" },
+    });
+    await db.broker.update({ where: { id: broker.id }, data: { isActive: true } });
+    const status = async () =>
+      (await listGermanyReadiness(maintainer)).find((row) => row.slug === "az-direct");
+    expect(await status()).toMatchObject({
+      status: "Blocked",
+      reason: expect.stringContaining("postal"),
+    });
+    await db.brokerSeedSource.updateMany({
+      where: { brokerId: broker.id },
+      data: { sourceUrl: "https://example.org/other" },
+    });
+    expect(await status()).toMatchObject({ status: "Check record", broker: null });
+  });
+});

@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { listBrokerAdministration } from "@/lib/db/repositories/adminBrokers";
 
 export const metadata = { title: "Admin brokers" };
@@ -24,7 +24,7 @@ export default async function AdminBrokersPage({
 }: {
   searchParams: Promise<{ search?: string; status?: string; cursor?: string }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:broker:read");
   const filters = await searchParams;
   const result = await readListResult(listBrokerAdministration(actor, filters));
   if (!result.ok) {
@@ -42,9 +42,14 @@ export default async function AdminBrokersPage({
         title="Brokers"
         description="Maintain sourced entries, verified methods and jurisdiction coverage. Sending remains a separate, explicit choice."
         actions={
-          <Button asChild>
-            <Link href="/admin/brokers/new">Add broker</Link>
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link href="/admin/brokers/germany">Germany postal routes</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/admin/brokers/new">Add broker</Link>
+            </Button>
+          </>
         }
       />
       <form

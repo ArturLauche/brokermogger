@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
 import { PageHeader } from "@/components/common/page-header";
 import { ExternalLink } from "@/components/common/external-link";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { env } from "@/lib/config/env";
 import { brokerRequirements } from "@/lib/brokers/requirements";
 import { brokerReadiness } from "@/lib/brokers/readiness";
@@ -39,7 +39,7 @@ export default async function BrokerEditorPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ saved?: string }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:broker:read");
   let broker;
   try {
     broker = await getBrokerAdministration(actor, (await params).id);

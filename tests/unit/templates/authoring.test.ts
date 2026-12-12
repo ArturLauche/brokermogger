@@ -6,7 +6,10 @@ import {
 } from "@/lib/templates/authoring";
 import { templateSyntaxErrors } from "@/lib/templates/syntax";
 import { renderTemplate } from "@/lib/templates/renderer";
-import { REQUEST_TEMPLATES } from "@/prisma/seeds/data/templates";
+import {
+  GERMANY_POSTAL_RIGHTS_TEMPLATES,
+  REQUEST_TEMPLATES,
+} from "@/prisma/seeds/data/templates";
 
 const complete = {
   ...DEFAULT_TEMPLATE_SOURCE,
@@ -25,6 +28,31 @@ describe("template authoring", () => {
       );
     }
   });
+  it.each(["access", "erasure"] as const)(
+    "shows a scoped German %s preview without changing its published source",
+    (right) => {
+      const template = GERMANY_POSTAL_RIGHTS_TEMPLATES[right];
+      const scoped = prepareTemplateSource(template.version, {
+        key: template.key,
+        requestType: template.requestType,
+        jurisdiction: { countryCode: "DE", region: null },
+        legalBasisText: "GDPR (example)",
+      });
+      expect(scoped.checksum).toBe(prepareTemplateSource(template.version).checksum);
+      for (const example of [scoped.selfPreview, scoped.preview]) {
+        expect(example.body).toContain("resident in Germany");
+        expect(example.body).toContain(
+          template.requestType.toLowerCase() + " request is GDPR (example)"
+        );
+        expect(example.body).not.toMatch(/California|United States/);
+        expect(example.body).toContain(
+          right === "access"
+            ? "Employer name: Example Company GmbH"
+            : "reply by post to 1 Example Street"
+        );
+      }
+    }
+  );
   it("previews self and household letters with synthetic data and derives declarations", () => {
     const prepared = prepareTemplateSource(complete);
     expect(prepared.selfPreview.body).toContain("Alex Sample");

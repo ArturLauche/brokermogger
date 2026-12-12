@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { listTemplateAdministration } from "@/lib/db/repositories/adminTemplates";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 
@@ -23,7 +23,7 @@ export default async function AdminTemplatesPage({
 }: {
   searchParams: Promise<{ search?: string; status?: string; cursor?: string }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:template:read");
   const filters = await searchParams;
   const result = await readListResult(listTemplateAdministration(actor, filters));
   if (!result.ok) {

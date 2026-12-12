@@ -126,6 +126,30 @@ an unwanted successful update, review a corrective catalogue edit with the
 operator or follow the verified backup and restore procedure. The command
 has no reverse transition.
 
+### Check Germany postal routes
+
+Open **Administration → Brokers → Germany postal routes** as a maintainer or
+instance administrator. This read-only inventory compares five reviewed public
+definitions with local source records and the effective legal rules and letters
+for a person with confirmed German residence. An absent, archived, inactive or
+blocked route does not count towards availability. An occupied key with different
+provenance needs investigation before import. Nothing here changes the directory
+or enables email.
+
+Expand each row to compare the matching fields, reply instructions, source
+and review dates. Compare any local address change with the public instructions.
+Follow the version links to inspect the effective text with synthetic values and
+the legal review flag. An available route still needs the user's own identifiers,
+explicit review and personal posting. Record posting and confirmed receipt
+separately. This view cannot verify delivery, an identity match or a response.
+
+The [shared GDPR timing guidance](legal-sources.md#germany-pilot-review) and
+the German authority check serve different purposes. Verify the controller,
+the competent authority and the specifics of the case before relying on either.
+The [next coverage candidates](broker-seed-data.md#germany-postal-suppression-pilot)
+are Austria for German-language reuse and France for a localized workflow.
+Each needs independent controller sources and local review before any offer.
+
 ### Import the Germany postal pilot
 
 The [source-backed pilot](broker-seed-data.md#germany-postal-suppression-pilot)

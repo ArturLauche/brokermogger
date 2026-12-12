@@ -40,6 +40,7 @@ test("restricts settings to instance admins and distinguishes a saved switch fro
     if (role === "MAINTAINER") await setRole(email, role);
     const denied = await page.request.get("/admin/settings");
     expect(denied.ok()).toBe(false);
+    expect(denied.status()).toBe(404);
     expect(await denied.text()).not.toContain("Admin sending switch");
   }
 

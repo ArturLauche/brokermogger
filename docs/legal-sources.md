@@ -213,6 +213,7 @@ Article 77](https://eur-lex.europa.eu/eli/reg/2016/679/oj), [BDSG section
 40](https://www.gesetze-im-internet.de/bdsg_2018/__40.html), [EDPB complaint
 directory](https://www.edpb.europa.eu/contact/file-a-complaint_en), [BfDI directory
 of state authorities](https://www.bfdi.bund.de/EN/Service/Anschriften/Laender/Laender-node.html),
+[German Data Protection Conference directory of federal and state authorities](https://www.datenschutzkonferenz-online.de/datenschutzaufsichtsbehoerden.html),
 [BfDI postal-service guidance](https://www.bfdi.bund.de/SharedDocs/Downloads/EN/Flyer/Datenschutz_Postdienstleister.pdf?__blob=publicationFile&v=9)
 
 #### Germany postal access and erasure

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { env } from "@/lib/config/env";
 import type { RuntimeSettingName } from "@/lib/config/runtimeSettings";
 import { SETTINGS } from "@/lib/config/systemSettings";
@@ -114,7 +114,7 @@ function SettingsGroup({
 }
 
 export default async function AdminSettingsPage() {
-  const actor = await requireRole("INSTANCE_ADMIN");
+  const actor = await requireAdminPage("admin:settings:read");
   const [settings, deadlineWindow] = await Promise.all([
     listAdminSettings(actor),
     getAdminDeadlineWatchWindow(actor),
