@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EvidencePicker } from "@/components/common/evidence-picker";
 import { Textarea } from "@/components/ui/textarea";
+import { canTransition } from "@/lib/requests/stateMachine";
 import { RESPONSE_LABELS, RESPONSE_STATUS } from "@/lib/responses/labels";
 import { initialActionState } from "@/lib/validation/actionResult";
 import {
@@ -21,7 +22,7 @@ import {
 } from "./actions";
 
 const selectClass =
-  "min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring";
+  "min-h-11 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring pointer-fine:md:min-h-9";
 
 export function RecordResponseForm({
   initial,
@@ -38,11 +39,11 @@ export function RecordResponseForm({
   );
   const [channel, setChannel] = useState(state.values.channel);
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-5">
+    <form action={action} className="flex min-w-0 flex-col gap-4">
       <input type="hidden" name="requestId" value={initial.requestId} />
       <input type="hidden" name="submissionKey" value={initial.submissionKey} />
       <FormFeedback state={state} />
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="receivedOn">Received date</Label>
           <Input
@@ -66,6 +67,8 @@ export function RecordResponseForm({
             id="channel"
             name="channel"
             className={selectClass}
+            aria-describedby="channel-hint channel-error"
+            aria-invalid={Boolean(state.fieldErrors.channel)}
             value={channel}
             onChange={(event) => setChannel(event.target.value)}
           >
@@ -75,9 +78,10 @@ export function RecordResponseForm({
             <option value="API">Published API</option>
             <option value="DROP">DROP platform</option>
           </select>
-          <p className="text-sm text-muted-foreground">
+          <p id="channel-hint" className="text-sm text-muted-foreground">
             Where you received the response.
           </p>
+          <FieldError id="channel-error" message={state.fieldErrors.channel} />
         </div>
       </div>
       <div className="space-y-2">
@@ -87,6 +91,7 @@ export function RecordResponseForm({
           name="fromAddress"
           maxLength={1000}
           defaultValue={state.values.fromAddress}
+          aria-invalid={Boolean(state.fieldErrors.fromAddress)}
           aria-describedby="fromAddress-hint fromAddress-error"
         />
         <p id="fromAddress-hint" className="text-sm text-muted-foreground">
@@ -104,8 +109,11 @@ export function RecordResponseForm({
           maxLength={1000}
           defaultValue={state.values.subject}
           aria-invalid={Boolean(state.fieldErrors.subject)}
-          aria-describedby="subject-error"
+          aria-describedby="subject-hint subject-error"
         />
+        <p id="subject-hint" className="text-sm text-muted-foreground">
+          Use a short label to recognise the reply. Leave personal details out.
+        </p>
         <FieldError id="subject-error" message={state.fieldErrors.subject} />
       </div>
       <div className="space-y-2">
@@ -113,10 +121,10 @@ export function RecordResponseForm({
         <Textarea
           id="body"
           name="body"
-          rows={12}
+          rows={7}
           maxLength={100_000}
           defaultValue={state.values.body}
-          className="text-base leading-7"
+          className="min-h-36 text-base leading-6"
           aria-invalid={Boolean(state.fieldErrors.body)}
           aria-describedby="body-hint body-error"
         />
@@ -161,11 +169,13 @@ export function ConfirmResponseForm({
   requestStatus,
   submitted,
   hasContent,
+  reviewed,
 }: {
   initial: ConfirmResponseFields;
   requestStatus: RequestStatus | null;
   submitted: boolean;
   hasContent: boolean;
+  reviewed: boolean;
 }) {
   const [state, action, pending] = useActionState(
     confirmResponseAction,
@@ -176,11 +186,26 @@ export function ConfirmResponseForm({
   );
   const [effect, setEffect] = useState("keep");
   const target = RESPONSE_STATUS[classification];
+  const transitionAllowed =
+    requestStatus &&
+    target &&
+    (target === requestStatus || canTransition(requestStatus, target, "USER"));
   const canApply = Boolean(
-    target && requestStatus && requestStatus !== "CLOSED" && submitted && hasContent
+    transitionAllowed && requestStatus !== "CLOSED" && submitted && hasContent
   );
+  const effectHint = !requestStatus
+    ? "Assign the reply to a request before changing its status."
+    : requestStatus === "CLOSED"
+      ? "Closed requests keep their status."
+      : !target
+        ? classification === "AUTO_ACKNOWLEDGEMENT"
+          ? "An acknowledgement keeps follow-ups available under the existing rules. It does not confirm completion."
+          : "Recording this classification leaves the request status unchanged."
+        : effect === "apply"
+          ? "Applying this outcome cancels queued sends, reminders and follow-ups. Email already accepted cannot be recalled."
+          : "Confirming this meaning pauses follow-ups and cancels pending reminders even when you keep the request status.";
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-5">
+    <form action={action} className="flex min-w-0 flex-col gap-4">
       <input type="hidden" name="responseId" value={initial.responseId} />
       <input type="hidden" name="expectedRevision" value={initial.expectedRevision} />
       <input
@@ -201,6 +226,7 @@ export function ConfirmResponseForm({
             setEffect("keep");
           }}
           aria-describedby="classification-hint classification-error"
+          aria-invalid={Boolean(state.fieldErrors.classification)}
         >
           {Object.entries(RESPONSE_LABELS).map(([value, label]) => (
             <option value={value} key={value}>
@@ -209,16 +235,20 @@ export function ConfirmResponseForm({
           ))}
         </select>
         <p id="classification-hint" className="text-sm text-muted-foreground">
-          If a meaning is already selected, it is only a suggestion based on simple text
-          matching. Read the full reply and choose what it actually says. Even if the
-          broker says the work is finished, removal is not guaranteed.
+          {reviewed
+            ? "The selection starts with your last review. A correction adds a new entry to the history."
+            : "Simple text matching suggested the initial selection. Read the full reply before confirming."}{" "}
+          A report of completion does not guarantee removal.
         </p>
         <FieldError
           id="classification-error"
           message={state.fieldErrors.classification}
         />
       </div>
-      <fieldset className="space-y-3">
+      <fieldset
+        className="min-w-0 space-y-2 border-y py-3"
+        aria-describedby="status-effect-hint effect-error"
+      >
         <legend className="mb-2 text-sm font-medium">Request status</legend>
         <label className="flex min-h-11 items-start gap-3 text-sm">
           <input
@@ -227,7 +257,7 @@ export function ConfirmResponseForm({
             value="keep"
             checked={effect === "keep"}
             onChange={() => setEffect("keep")}
-            className="mt-1 size-4"
+            className="mt-1 size-4 shrink-0"
           />
           <span>
             Record the classification and keep the current request status
@@ -242,32 +272,41 @@ export function ConfirmResponseForm({
             checked={effect === "apply"}
             onChange={() => setEffect("apply")}
             disabled={!canApply}
-            className="mt-1 size-4"
+            className="mt-1 size-4 shrink-0"
             aria-describedby="status-effect-hint"
           />
           <span>
-            {target
-              ? `Change the request status to ${REQUEST_STATUS_LABELS[target]}.`
-              : "This classification does not change request status."}
+            {target && target === requestStatus
+              ? `Apply the outcome and keep ${REQUEST_STATUS_LABELS[target]}.`
+              : target
+                ? `Change the request status to ${REQUEST_STATUS_LABELS[target]}.`
+                : "This classification does not change request status."}
           </span>
         </label>
-        <p id="status-effect-hint" className="text-sm text-muted-foreground">
-          {!requestStatus
-            ? "Assign the reply to a request before changing its status."
-            : !submitted
-              ? "Record submission or resolve uncertain delivery first."
-              : !hasContent
-                ? "The full reply was not imported. Record its text or evidence manually before applying an outcome."
-                : requestStatus === "CLOSED"
-                  ? "Closed requests keep their status."
-                  : "Applying a broker outcome cancels queued sends and follow-ups. An email already accepted cannot be recalled."}
+        <p
+          id="status-effect-hint"
+          aria-live="polite"
+          className="text-sm leading-5 text-muted-foreground"
+        >
+          {effectHint}
+          {requestStatus && target && requestStatus !== "CLOSED" && !canApply ? (
+            <span className="mt-1 block">
+              {!submitted
+                ? "Record submission or resolve uncertain delivery before applying an outcome."
+                : !hasContent
+                  ? "Record the full reply text or attach available evidence first."
+                  : "This change is unavailable from the current request status."}
+            </span>
+          ) : null}
         </p>
+        <FieldError id="effect-error" message={state.fieldErrors.effect} />
       </fieldset>
       <label className="flex min-h-11 items-start gap-3 text-sm">
         <input
           type="checkbox"
+          key={`${classification}:${effect}`}
           name="confirmationAccepted"
-          className="mt-1 size-4"
+          className="mt-1 size-4 shrink-0"
           required
         />
         <span>
@@ -308,7 +347,8 @@ export function LinkResponseForm({
           value={requestId}
           onChange={(event) => setRequestId(event.target.value)}
           required
-          aria-describedby="requestId-error"
+          aria-describedby="requestId-hint requestId-error"
+          aria-invalid={Boolean(state.fieldErrors.requestId)}
         >
           <option value="">Select a request after reviewing this reply</option>
           {requests.map((request) => (
@@ -317,6 +357,16 @@ export function LinkResponseForm({
             </option>
           ))}
         </select>
+        <p
+          id="requestId-hint"
+          aria-live="polite"
+          className="text-sm [overflow-wrap:anywhere] text-muted-foreground"
+        >
+          {requests.length
+            ? (requests.find((request) => request.id === requestId)?.label ??
+              "Check the profile and reference before linking this reply.")
+            : "No matching requests. Try another broker name or the reference on the letter."}
+        </p>
         <FieldError id="requestId-error" message={state.fieldErrors.requestId} />
       </div>
       <Button disabled={pending || requests.length === 0}>

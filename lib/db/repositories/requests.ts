@@ -216,6 +216,7 @@ export async function listOwnedRequests(
         createdAt: true,
         status: true,
         requestType: true,
+        externalReference: true,
         deadlineOn: true,
         deadlineIsEstimate: true,
         broker: { select: { legalName: true } },
@@ -240,7 +241,14 @@ export async function getOwnedRequestChoice(actor: ActorContext, rawId: unknown)
       user: { status: "ACTIVE", deletionRequestedAt: null },
       profile: { ownerUserId: actor.userId, deletedAt: null },
     },
-    select: { id: true, status: true, broker: { select: { legalName: true } } },
+    select: {
+      id: true,
+      status: true,
+      requestType: true,
+      externalReference: true,
+      profile: { select: { id: true, displayName: true } },
+      broker: { select: { legalName: true } },
+    },
   });
   if (!row) throw new NotFoundError("This request does not exist.");
   return row;

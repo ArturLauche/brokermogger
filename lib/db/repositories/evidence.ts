@@ -85,7 +85,13 @@ export async function listOwnedEvidence(
         expiresAt: true,
         byteSize: true,
         filenameMasked: true,
-        removalRequest: { select: { id: true, broker: { select: { legalName: true } } } },
+        removalRequest: {
+          select: {
+            id: true,
+            externalReference: true,
+            broker: { select: { legalName: true } },
+          },
+        },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,

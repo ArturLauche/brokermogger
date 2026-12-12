@@ -22,6 +22,8 @@ test("reaches older requests and retains broker choices across searches and page
   await expect(page).toHaveURL(/\/dashboard/);
   const db = new PrismaClient();
   let oldRequestId: string;
+  const secondRequestId = randomUUID();
+  const relatedRequestId = randomUUID();
   try {
     await seedJurisdictions(db);
     await seedLegalRules(db);
@@ -79,6 +81,46 @@ test("reaches older requests and retains broker choices across searches and page
         ...row,
         externalReference: requestReference(row.id),
       })),
+    });
+    const secondProfile = await db.userProfile.create({
+      data: {
+        ownerUserId: user.id,
+        kind: "HOUSEHOLD_ADULT",
+        displayName: "Other adult",
+        consentStatus: "EXPLICIT_CONSENT_OBTAINED",
+        countryCode: "US",
+        region: "CA",
+      },
+    });
+    await db.removalRequest.createMany({
+      data: [secondRequestId, relatedRequestId].map((id) => ({
+        ...requests[0]!,
+        id,
+        profileId: secondProfile.id,
+        externalReference: requestReference(id),
+      })),
+    });
+    await db.brokerResponse.create({
+      data: {
+        userId: user.id,
+        receivedAt: new Date(),
+        bodyPreview: "An imported preview without a clear request reference.",
+      },
+    });
+    await db.evidenceFile.create({
+      data: {
+        userId: user.id,
+        profileId: secondProfile.id,
+        removalRequestId: secondRequestId,
+        kind: "BROKER_RESPONSE",
+        storageKey: randomUUID(),
+        storageBackend: "local",
+        contentType: "application/pdf",
+        byteSize: 124,
+        filenameMasked: "R***.pdf",
+        checksumSha256: "b".repeat(64),
+        expiresAt: new Date("2000-01-01"),
+      },
     });
     await db.evidenceFile.create({
       data: {
@@ -171,4 +213,48 @@ test("reaches older requests and retains broker choices across searches and page
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   ).toBe(true);
+
+  await page.goto(`/evidence?requestId=${secondRequestId}`);
+  const request = page.getByLabel("Request (optional)", { exact: true });
+  await expect(request).toHaveValue(secondRequestId);
+  await expect(page.getByText("R***.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByText("Expired · download unavailable")).toBeVisible();
+  await expect(request.locator("option")).toHaveCount(3);
+  await expect(request.locator(`option[value="${oldRequestId}"]`)).toHaveCount(0);
+  await expect(page.locator("#requestId-hint")).toContainText("Other adult");
+  await request.selectOption(relatedRequestId);
+  await expect(page.locator("#requestId-hint")).toContainText(
+    requestReference(relatedRequestId)
+  );
+  await page.getByLabel("Find a request by broker name or reference").fill(printed);
+  await page.getByRole("button", { name: "Find requests" }).click();
+  await expect(page.getByText(/0 matching requests/)).toBeVisible();
+  await expect(request).toHaveValue(secondRequestId);
+  await expect(request.locator("option")).toHaveCount(2);
+  await page.goto("/evidence");
+  await expect(page.getByText("R***.pdf", { exact: true })).toHaveCount(0);
+  await expect(request.locator(`option[value="${secondRequestId}"]`)).toHaveCount(0);
+
+  await page.goto("/responses");
+  await page.getByRole("link", { name: "Unmatched replies" }).click();
+  await expect(page).toHaveURL(/filter=unmatched/);
+  await page.getByRole("link", { name: /Match reply from/ }).click();
+  const search = page.getByLabel("Search your requests", { exact: true });
+  await search.fill("BM-missing");
+  await search.press("Enter");
+  await expect(page.getByRole("button", { name: "Assign to request" })).toBeDisabled();
+  await expect(page.locator("#requestId-hint")).toContainText("No matching requests.");
+  await search.fill(requestReference(secondRequestId));
+  await search.press("Enter");
+  const assignment = page.getByLabel("Your request", { exact: true });
+  await assignment.selectOption(secondRequestId);
+  await expect(page.locator("#requestId-hint")).toContainText("Other adult");
+  await page.getByRole("button", { name: "Assign to request" }).click();
+  await expect(page).toHaveURL(/saved=matched/);
+  await expect(
+    page.getByRole("link", { name: "Open request", exact: true })
+  ).toHaveAttribute("href", `/requests/${secondRequestId}`);
+  await page.getByLabel("What does this reply say?").selectOption("CONFIRMED_COMPLETED");
+  await expect(page.getByLabel(/Apply the outcome and keep Completed/)).toBeDisabled();
+  await expect(page.getByText(/Only a short preview was kept/)).toBeVisible();
 });

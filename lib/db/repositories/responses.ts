@@ -175,7 +175,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           externalReference: true,
           profileId: true,
           userId: true,
-          profile: { select: { ownerUserId: true, deletedAt: true } },
+          profile: { select: { ownerUserId: true, deletedAt: true, displayName: true } },
           user: { select: { timezone: true } },
           brokerId: true,
           broker: { select: { isDemoData: true } },
@@ -274,6 +274,13 @@ export async function listOwnedResponses(actor: ActorContext, raw: unknown = {})
       classification: true,
       confirmedAt: true,
       removalRequestId: true,
+      removalRequest: {
+        select: {
+          requestType: true,
+          externalReference: true,
+          profile: { select: { displayName: true } },
+        },
+      },
       broker: { select: { legalName: true } },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -292,7 +299,7 @@ export async function searchResponseRequestChoices(actor: ActorContext, raw: unk
     where: {
       userId: actor.userId,
       deletedAt: null,
-      profile: { deletedAt: null },
+      profile: { ownerUserId: actor.userId, deletedAt: null },
       user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
       AND: [
         createdBeforeCursor(input.cursor),
@@ -321,6 +328,7 @@ export async function searchResponseRequestChoices(actor: ActorContext, raw: unk
       id: true,
       createdAt: true,
       externalReference: true,
+      requestType: true,
       status: true,
       profile: { select: { displayName: true } },
       broker: { select: { legalName: true } },

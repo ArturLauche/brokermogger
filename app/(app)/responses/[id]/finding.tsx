@@ -39,7 +39,7 @@ export function Finding({
     <section
       aria-labelledby="access-finding-title"
       id="access-finding"
-      className="min-w-0 scroll-mt-20 space-y-4 border-t pt-5 text-sm"
+      className="min-w-0 scroll-mt-20 space-y-4 border-t pt-5 text-sm first:border-t-0 first:border-b first:pt-0 first:pb-5"
       tabIndex={-1}
     >
       <div className="space-y-1">

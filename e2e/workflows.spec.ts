@@ -93,7 +93,15 @@ test.describe("profile and household workflows", () => {
     expect(download.status()).toBe(200);
     expect(await download.text()).toContain("Synthetic browser evidence");
     expect(download.headers()["content-disposition"]).toContain("filename*=UTF-8''");
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    const removeFile = page.getByRole("button", { name: "Delete", exact: true });
+    await removeFile.press("Enter");
+    const deletion = page.getByRole("alertdialog", { name: "Delete this file?" });
+    await expect(deletion.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(removeFile).toBeFocused();
+    await expect(fileLink).toBeVisible();
+    await removeFile.click();
+    await deletion.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "No files stored", exact: true })
     ).toBeVisible();

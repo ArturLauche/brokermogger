@@ -296,7 +296,16 @@ test("edits and approves a manual request, records submission, then confirms a r
   });
   await expect(reviewReply).toHaveAttribute("href", replyPath);
   await reviewReply.click();
-  await page.getByLabel("What does this reply say?").selectOption("PARTIALLY_COMPLETED");
+  const classification = page.getByLabel("What does this reply say?");
+  await classification.selectOption("AUTO_ACKNOWLEDGEMENT");
+  await expect(page.locator("#status-effect-hint")).toContainText(
+    "keeps follow-ups available"
+  );
+  const acceptance = page.getByLabel(/I reviewed the reply and confirm/);
+  await acceptance.check();
+  await classification.selectOption("PARTIALLY_COMPLETED");
+  await expect(acceptance).not.toBeChecked();
+  await expect(page.locator("#status-effect-hint")).toContainText("pauses follow-ups");
   await page.getByLabel(/Change the request status to Partially completed/).check();
   await page
     .getByLabel(

@@ -6,7 +6,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EvidenceUploadForm } from "./upload-form";
-import { SubmitButton } from "@/components/common/submit-button";
+import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { REQUEST_STATUS_LABELS } from "@/components/common/status-badge";
 import {
   Table,
@@ -42,6 +43,7 @@ export default async function EvidencePage({
 }: {
   searchParams: Promise<{
     stored?: string;
+    removed?: string;
     error?: string;
     code?: string;
     requestId?: string;
@@ -54,26 +56,33 @@ export default async function EvidencePage({
   }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const { active } = await resolveActiveProfileForRequest(actor);
   const params = await searchParams;
+  const selection = await readListResult(
+    params.requestId
+      ? getOwnedRequestChoice(actor, params.requestId).catch((error) => {
+          if (isAppError(error) && ["NOT_FOUND", "FORBIDDEN"].includes(error.code))
+            notFound();
+          throw error;
+        })
+      : Promise.resolve(null)
+  );
+  if (!selection.ok) return <ListInputErrorPage title="Evidence" path="/evidence" />;
+  const selected = selection.value;
+  // A deep link can point at another profile on the same account. Keep both
+  // result pages on its profile without silently changing the profile cookie.
+  const profile =
+    selected?.profile ?? (await resolveActiveProfileForRequest(actor)).active;
   const result = await readListResult(
     Promise.all([
-      listEvidence(actor, active?.id ?? null, params),
-      listOwnedRequests(actor, active?.id ?? null, {
+      listEvidence(actor, profile?.id ?? null, params),
+      listOwnedRequests(actor, profile?.id ?? null, {
         search: params.requestSearch,
         cursor: params.requestCursor,
       }),
-      params.requestId
-        ? getOwnedRequestChoice(actor, params.requestId).catch((error) => {
-            if (isAppError(error) && ["NOT_FOUND", "FORBIDDEN"].includes(error.code))
-              notFound();
-            throw error;
-          })
-        : null,
     ])
   );
   if (!result.ok) return <ListInputErrorPage title="Evidence" path="/evidence" />;
-  const [page, requestPage, selected] = result.value;
+  const [page, requestPage] = result.value;
   const requests = [
     ...new Map(
       [...(selected ? [selected] : []), ...requestPage.items].map((row) => [row.id, row])
@@ -81,12 +90,35 @@ export default async function EvidencePage({
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Evidence"
-        description="Screenshots and files attached to your requests."
+        description={
+          selected
+            ? `${profile?.displayName} · ${selected.broker.legalName} · ${selected.externalReference ?? selected.id}`
+            : profile
+              ? `Files for ${profile.displayName} and unlinked account files.`
+              : "Screenshots and files stored on your account."
+        }
+        actions={
+          <>
+            {selected ? (
+              <Button asChild variant="outline">
+                <Link href="/evidence">All files for active profile</Link>
+              </Button>
+            ) : null}
+            <Button asChild>
+              <a href="#upload-evidence">Upload evidence</a>
+            </Button>
+          </>
+        }
       />
-      {params.stored ? (
+      {params.removed === "1" ? (
+        <Alert role="status">
+          <AlertTitle>File deleted.</AlertTitle>
+        </Alert>
+      ) : null}
+      {params.stored === "1" ? (
         <Alert role="status">
           <AlertTitle>File stored.</AlertTitle>
         </Alert>
@@ -118,6 +150,7 @@ export default async function EvidencePage({
         path="/evidence"
         prefix="evidence"
         searchLabel="Broker name or masked filename"
+        resetHref={selected ? `/evidence?requestId=${selected.id}` : "/evidence"}
         values={params}
         hidden={{
           requestId: params.requestId,
@@ -162,21 +195,28 @@ export default async function EvidencePage({
           description="Upload a screenshot of a broker page or a PDF reply. Do not upload identity documents unless asked."
         />
       ) : (
-        <Table scrollLabel="Stored evidence">
+        <Table scrollLabel="Stored evidence" reflow>
           <TableHeader>
             <TableRow>
-              <TableHead>Kind</TableHead>
+              <TableHead>File</TableHead>
               <TableHead>Request</TableHead>
               <TableHead>Created</TableHead>
               <TableHead>Expiry</TableHead>
-              <TableHead>Size</TableHead>
               <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {page.items.map((file) => (
               <TableRow key={file.id}>
-                <TableCell>{file.kind.replaceAll("_", " ").toLowerCase()}</TableCell>
+                <TableCell>
+                  <span className="font-medium">
+                    {file.filenameMasked ?? "Stored file"}
+                  </span>
+                  <p className="text-xs text-muted-foreground">
+                    {file.kind.replaceAll("_", " ").toLowerCase()} ·{" "}
+                    {Math.ceil(file.byteSize / 1024)} KB
+                  </p>
+                </TableCell>
                 <TableCell>
                   {file.removalRequest ? (
                     <Link
@@ -184,16 +224,24 @@ export default async function EvidencePage({
                       href={`/requests/${file.removalRequest.id}`}
                     >
                       {file.removalRequest.broker.legalName}
+                      {file.removalRequest.externalReference ? (
+                        <span className="block font-mono text-xs">
+                          {file.removalRequest.externalReference}
+                        </span>
+                      ) : null}
                     </Link>
                   ) : (
-                    "—"
+                    "No linked request"
                   )}
                 </TableCell>
-                <TableCell>{formatIsoDate(file.createdAt)}</TableCell>
-                <TableCell>{formatIsoDate(file.expiresAt)}</TableCell>
-                <TableCell>{Math.ceil(file.byteSize / 1024)} KB</TableCell>
+                <TableCell mobileLabel="Created">
+                  {formatIsoDate(file.createdAt)}
+                </TableCell>
+                <TableCell mobileLabel="Expiry">
+                  {file.expiresAt ? formatIsoDate(file.expiresAt) : "No date set"}
+                </TableCell>
                 <TableCell>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {file.expiresAt && file.expiresAt <= new Date() ? (
                       <span className="inline-flex min-h-11 items-center text-sm text-muted-foreground">
                         Expired · download unavailable
@@ -203,12 +251,18 @@ export default async function EvidencePage({
                         <a href={`/api/evidence/${file.id}/download`}>Download</a>
                       </Button>
                     )}
-                    <form action={deleteEvidenceAction}>
-                      <input type="hidden" name="evidenceId" value={file.id} />
-                      <SubmitButton variant="ghost" size="sm" pendingText="Deleting…">
-                        Delete
-                      </SubmitButton>
-                    </form>
+                    <ConfirmSubmitButton
+                      action={deleteEvidenceAction}
+                      hidden={{ evidenceId: file.id }}
+                      label="Delete"
+                      title="Delete this file?"
+                      description={`Remove ${file.filenameMasked ?? "the file"} stored on ${formatIsoDate(file.createdAt)}${file.removalRequest ? " for " + file.removalRequest.broker.legalName : ""}? This cannot be undone.`}
+                      consequences={[
+                        "You will lose access to this file. Any data finding supported only by this attachment will also be removed.",
+                        "Separately recorded reply text and the request history remain.",
+                      ]}
+                      destructive
+                    />
                   </div>
                 </TableCell>
               </TableRow>
@@ -231,67 +285,78 @@ export default async function EvidencePage({
         label="Evidence results"
       />
 
-      <section className="space-y-5 border-t pt-6" aria-labelledby="upload-heading">
-        <h2 id="upload-heading" className="text-lg font-semibold">
-          Upload evidence
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Find the request before selecting a file. All requests are available through
-          search and pages; the selected request stays in the upload choices.
-        </p>
-        <form
-          key={params.requestSearch ?? ""}
-          method="get"
-          action="/evidence"
-          className="flex max-w-[680px] flex-wrap items-end gap-3"
-        >
-          {(["search", "kind", "expiry", "cursor", "requestId"] as const).map((key) =>
-            params[key] ? (
-              <input key={key} type="hidden" name={key} value={params[key]} />
-            ) : null
-          )}
-          <div className="min-w-0 flex-1 space-y-2">
-            <Label htmlFor="upload-request-search">
-              Find a request by broker name or reference
-            </Label>
-            <Input
-              id="upload-request-search"
-              name="requestSearch"
-              type="search"
-              maxLength={100}
-              defaultValue={params.requestSearch ?? ""}
-            />
-          </div>
-          <Button type="submit" variant="outline">
-            Find requests
-          </Button>
-        </form>
-        <ListResultSummary
-          shown={requestPage.items.length}
-          total={requestPage.total}
-          noun="request"
-        />
-        <ListNavigation
-          path="/evidence"
-          filters={{
-            search: params.search,
-            kind: params.kind,
-            expiry: params.expiry,
-            cursor: params.cursor,
-            requestId: params.requestId,
-            requestSearch: params.requestSearch,
-          }}
-          cursor={params.requestCursor}
-          cursorName="requestCursor"
-          nextCursor={requestPage.nextCursor}
-          label="Upload request choices"
-        />
+      <section
+        id="upload-evidence"
+        tabIndex={-1}
+        className="mt-2 grid min-w-0 scroll-mt-20 gap-5 border-t pt-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-9"
+        aria-labelledby="upload-heading"
+      >
+        <div className="min-w-0 space-y-3">
+          <h2 id="upload-heading" className="text-base font-semibold">
+            Upload evidence
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {profile
+              ? `Find a request for ${profile.displayName} before choosing a file. `
+              : "Choose a file to keep in your account. "}
+            Unlinked files are available across your profiles. Files stay here until you
+            delete them or the retention period ends.
+          </p>
+          <form
+            key={params.requestSearch ?? ""}
+            method="get"
+            action="/evidence#upload-evidence"
+            className="flex flex-wrap items-end gap-2"
+          >
+            {(["search", "kind", "expiry", "cursor", "requestId"] as const).map((key) =>
+              params[key] ? (
+                <input key={key} type="hidden" name={key} value={params[key]} />
+              ) : null
+            )}
+            <div className="min-w-0 flex-[1_1_16rem] space-y-2">
+              <Label htmlFor="upload-request-search">
+                Find a request by broker name or reference
+              </Label>
+              <Input
+                id="upload-request-search"
+                name="requestSearch"
+                type="search"
+                maxLength={100}
+                defaultValue={params.requestSearch ?? ""}
+              />
+            </div>
+            <Button type="submit" variant="outline">
+              Find requests
+            </Button>
+          </form>
+          <ListResultSummary
+            shown={requestPage.items.length}
+            total={requestPage.total}
+            noun="request"
+          />
+          <ListNavigation
+            path="/evidence"
+            filters={{
+              search: params.search,
+              kind: params.kind,
+              expiry: params.expiry,
+              cursor: params.cursor,
+              requestId: params.requestId,
+              requestSearch: params.requestSearch,
+            }}
+            cursor={params.requestCursor}
+            cursorName="requestCursor"
+            nextCursor={requestPage.nextCursor}
+            label="Upload request choices"
+          />
+        </div>
         <EvidenceUploadForm
+          profileName={profile?.displayName ?? ""}
           key={`${params.requestCursor ?? ""}:${params.requestSearch ?? ""}:${params.requestId ?? ""}:${page.total}:${page.items[0]?.id ?? ""}`}
           requestId={selected?.id ?? ""}
           requests={requests.map((request) => ({
             id: request.id,
-            label: `${request.broker.legalName} · ${REQUEST_STATUS_LABELS[request.status]}`,
+            label: `${request.broker.legalName} · ${request.externalReference ?? request.id} · ${REQUEST_TYPE_LABELS[request.requestType]} · ${REQUEST_STATUS_LABELS[request.status]}`,
           }))}
         />
       </section>
