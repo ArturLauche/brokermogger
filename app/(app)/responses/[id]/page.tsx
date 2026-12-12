@@ -196,7 +196,7 @@ export default async function ResponsePage({
                 Download attached evidence
               </a>
             ) : null}
-            {!hasContent ? (
+            {!hasContent && !response.content.previewOnly ? (
               <p role="status" className="text-sm text-muted-foreground">
                 Content could not be imported or the message only contains attachments.
                 Attachments are not downloaded automatically. Retrieve the original

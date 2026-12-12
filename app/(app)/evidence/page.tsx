@@ -223,12 +223,14 @@ export default async function EvidencePage({
                       className="underline"
                       href={`/requests/${file.removalRequest.id}`}
                     >
-                      {file.removalRequest.broker.legalName}
-                      {file.removalRequest.externalReference ? (
-                        <span className="block font-mono text-xs">
-                          {file.removalRequest.externalReference}
-                        </span>
-                      ) : null}
+                      <span>
+                        {file.removalRequest.broker.legalName}
+                        {file.removalRequest.externalReference ? (
+                          <span className="mt-1 block font-mono text-xs">
+                            {file.removalRequest.externalReference}
+                          </span>
+                        ) : null}
+                      </span>
                     </Link>
                   ) : (
                     "No linked request"
