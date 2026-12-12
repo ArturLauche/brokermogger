@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { ArrowLeftIcon, DownloadIcon, PaperclipIcon } from "lucide-react";
+import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
+import { Destination, MessageChanged } from "../delivery";
 import { LetterPreview } from "@/components/common/letter-preview";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
@@ -25,8 +28,9 @@ export default async function ManualSubmissionPage({
   const ready =
     snapshot &&
     hasCurrentManualApproval(request, snapshot, request.currentSnapshotSubmitted);
-  const destination = request.destinationValue ?? "";
-  const portal = /^https:\/\//i.test(destination) && request.channel !== "POSTAL";
+  const blocker = ready
+    ? await messageUseBlocker(actor, id, snapshot.id, "download")
+    : null;
   const today = dateInTimeZone(new Date(), timeZone);
   const confirmationLabel =
     request.channel === "DROP"
@@ -35,8 +39,17 @@ export default async function ManualSubmissionPage({
         ? "I completed the broker’s form using the approved details myself, and these dates are accurate."
         : "I submitted this exact approved message myself, and these dates are accurate.";
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
+        breadcrumb={
+          <Link
+            href={`/requests/${id}`}
+            className="inline-flex items-center gap-1.5 hover:underline"
+          >
+            <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
+            Return to request
+          </Link>
+        }
         title={
           request.channel === "DROP"
             ? "Complete your approved DROP steps"
@@ -56,96 +69,104 @@ export default async function ManualSubmissionPage({
           </Button>
         </div>
       ) : (
-        <>
-          <section aria-labelledby="submission-steps" className="space-y-4">
-            <h2 id="submission-steps" className="text-xl font-semibold">
-              Submit it yourself
-            </h2>
-            <ol className="list-decimal space-y-3 pl-6 text-sm leading-6">
-              <li>
-                Review the approved text below. If it needs changes, return to the request
-                and create a new draft before submitting.
-              </li>
-              <li>
-                {request.channel === "DROP"
-                  ? "Open the official California DROP platform. Verify residency and complete its required fields there. Review the broker scope before submitting or checking an existing request. No platform login, tracking ID or additional identity field is stored here."
-                  : request.channel === "POSTAL"
-                    ? "Print the approved message and post it to the address below. Keep a copy and any postal receipt."
-                    : "Open the broker’s official portal or published instructions. Complete its required fields yourself using the approved details. A portal may not provide a field for the full message; keep the approved text as your own record. This instance does not bypass logins or CAPTCHAs."}
-              </li>
-              <li>
-                {request.channel === "DROP"
-                  ? "Keep your DROP ID privately outside this instance. Redact it and other unnecessary personal details from any uploaded confirmation. Record the submission date and each broker's actual outcome."
-                  : "Keep the confirmation page or receipt, then record the submission date. Add the receipt date only when known."}
-              </li>
-            </ol>
-            <Link
-              className="inline-block py-2 text-sm underline"
-              href={`/brokers/${request.brokerId}`}
-            >
-              Review broker-specific sources and instructions
-            </Link>
-            <div className="border-l-2 pl-4">
-              <p className="text-sm font-medium">Approved destination</p>
-              {portal ? (
-                <a
-                  className="text-sm break-all underline underline-offset-4"
-                  href={destination}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {destination} (opens a new tab)
-                </a>
-              ) : (
-                <p className="text-sm whitespace-pre-wrap">{destination}</p>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Submitting is your action outside this instance. Approval alone has not
-              submitted anything. Share only what the broker needs; do not send identity
-              documents by default.
-            </p>
-            {request.channel === "WEB_FORM" ? (
-              <p className="text-sm text-muted-foreground">
-                The broker’s form may not accept the full approved message verbatim. Use
-                the details it asks for and keep the approved text as your record.
-              </p>
-            ) : null}
-            {request.channel === "DROP" ? (
+        <div className="grid min-w-0 items-start gap-6 @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @5xl:gap-9">
+          {blocker ? (
+            <div className="min-w-0 space-y-3">
+              <MessageChanged reason={blocker} />
               <p className="text-sm leading-6">
-                Checking an existing status is not a new submission.{" "}
-                <Link href={`/requests/${id}/responses/new`} className="underline">
-                  Record the platform outcome as a response
-                </Link>{" "}
-                instead of recording another submission date.
+                If you already submitted this exact version, you can still record what
+                happened. Leave the dates blank until you have submitted it.
               </p>
-            ) : null}
-            <div className="flex flex-wrap gap-3">
-              <Button asChild variant="outline">
-                <a href={`/api/requests/${id}/download`}>Download approved text</a>
-              </Button>
-              <Button asChild variant="outline">
-                <Link href={`/evidence?requestId=${id}`}>Upload a receipt</Link>
-              </Button>
+              <Link href={`/requests/${id}/review`} className="text-sm underline">
+                Inspect the saved version
+              </Link>
             </div>
-            <LetterPreview
-              subject={snapshot.subject}
-              body={snapshot.body}
-              label="View approved message (contains personal data)"
-            />
-          </section>
+          ) : (
+            <section
+              aria-labelledby="submission-steps"
+              className="min-w-0 space-y-4 rounded-lg border bg-card p-4 sm:p-5"
+            >
+              <h2
+                id="submission-steps"
+                className="text-base font-semibold tracking-tight"
+              >
+                Submit it yourself
+              </h2>
+              <Destination
+                channel={request.channel}
+                address={request.destinationValue}
+                approved
+              />
+              <ol className="list-decimal space-y-2 pl-5 text-sm leading-6 marker:font-mono marker:text-muted-foreground">
+                <li>
+                  Check the approved text. To change it, return to the request and create
+                  a new draft.
+                </li>
+                <li>
+                  {request.channel === "DROP"
+                    ? "Open the official California DROP platform. Verify residency and complete its required fields there. Review the broker scope before submitting or checking an existing request. No platform login, tracking ID or additional identity field is stored here."
+                    : request.channel === "POSTAL"
+                      ? "Print the approved message and post it to the address shown. Keep a copy and any postal receipt."
+                      : "Open the official instructions. Complete the required fields yourself using the approved details. If the form cannot accept the full message, keep your copy. Logins and CAPTCHAs stay with you."}
+                </li>
+                <li>
+                  {request.channel === "DROP"
+                    ? "Keep your DROP ID privately outside this instance. Redact it and other unnecessary personal details from any uploaded confirmation. Record the submission date and each broker's actual outcome."
+                    : "Record when you submitted it. Add a receipt date only if confirmed."}
+                </li>
+              </ol>
+              <Link
+                className="inline-block py-2 text-sm underline"
+                href={`/brokers/${request.brokerId}`}
+              >
+                Review broker-specific sources and instructions
+              </Link>
+              <p className="text-sm text-muted-foreground">
+                Approval alone submits nothing. Share only the required details. Leave out
+                identity documents by default.
+              </p>
+              {request.channel === "DROP" ? (
+                <p className="text-sm leading-6">
+                  Checking an existing status is not a new submission.{" "}
+                  <Link href={`/requests/${id}/responses/new`} className="underline">
+                    Record the platform outcome as a response
+                  </Link>{" "}
+                  instead of recording another submission date.
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-3">
+                <Button asChild variant="outline">
+                  <a href={`/api/requests/${id}/download`}>
+                    <DownloadIcon aria-hidden="true" />
+                    Download approved text
+                  </a>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href={`/evidence?requestId=${id}`}>
+                    <PaperclipIcon aria-hidden="true" />
+                    Upload a receipt
+                  </Link>
+                </Button>
+              </div>
+              <LetterPreview
+                subject={snapshot.subject}
+                body={snapshot.body}
+                label="View approved message (contains personal data)"
+              />
+            </section>
+          )}
           <section
             aria-labelledby="record-submission"
-            className="space-y-4 border-t pt-6"
+            className="@container min-w-0 space-y-4 border-t pt-5 @4xl:border-t-0 @4xl:pt-1"
           >
-            <h2 id="record-submission" className="text-xl font-semibold">
+            <h2 id="record-submission" className="text-base font-semibold tracking-tight">
               Record submission
             </h2>
             <ManualSubmissionForm
               initial={{
                 requestId: id,
                 snapshotId: snapshot.id,
-                submittedOn: today,
+                submittedOn: blocker ? "" : today,
                 receivedOn: "",
                 evidenceFileId: "",
               }}
@@ -155,7 +176,7 @@ export default async function ManualSubmissionPage({
               confirmationLabel={confirmationLabel}
             />
           </section>
-        </>
+        </div>
       )}
     </div>
   );

@@ -233,7 +233,36 @@ for (const scenario of cases) {
       await page.getByRole("button", { name: "Regenerate from profile" }).click();
       await expect(page).toHaveURL(/\/review\?saved=1/);
 
+      if (scenario.type === "ACCESS") {
+        const version = await db.requestTemplateVersion.findFirstOrThrow({
+          where: {
+            template: { key: "de.postal-address-publisher-access" },
+            status: "PUBLISHED",
+          },
+        });
+        const toggle = (isActive: boolean) =>
+          db.requestTemplate.update({
+            where: { id: version.templateId },
+            data: { isActive },
+          });
+        await toggle(false);
+        try {
+          await page.goto(`/requests/${id}/review`);
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("button", { name: "Approve for manual submission" })
+          ).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Back to draft" })).toBeVisible();
+        } finally {
+          await toggle(true);
+        }
+        await page.reload();
+      }
       const summary = page.getByRole("region", { name: "Message summary" });
+      await expect(summary).toContainText("Full name");
+      await expect(summary).toContainText(scenario.matchingLabel);
+      await expect(summary).toContainText(scenario.destination);
+      await expect(summary).toContainText("Post — you send it yourself");
       const replyToggle = summary.getByRole("button", {
         name: "Show letter reply contact",
         exact: true,
@@ -272,6 +301,41 @@ for (const scenario of cases) {
       await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
       await page.getByRole("link", { name: "Submit manually", exact: true }).click();
       await expect(page.getByText(scenario.destination)).toBeVisible();
+      if (scenario.type === "ACCESS") {
+        const method = await db.brokerContactMethod.findFirstOrThrow({
+          where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+        });
+        const toggle = (isActive: boolean) =>
+          db.brokerContactMethod.update({
+            where: { id: method.id },
+            data: { isActive },
+          });
+        await toggle(false);
+        try {
+          await page.reload();
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Download approved text" })
+          ).toHaveCount(0);
+          await expect(page.getByText(scenario.destination)).toHaveCount(0);
+          await expect(page.getByLabel("Submission date", { exact: true })).toHaveValue(
+            ""
+          );
+        } finally {
+          await toggle(true);
+        }
+        await page.reload();
+      }
+      const evidence = page.getByRole("button", {
+        name: "Choose evidence Submission evidence (optional)",
+      });
+      await evidence.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("dialog", { name: "Choose request evidence" })
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(evidence).toBeFocused();
       const download = page.waitForEvent("download");
       await page.getByRole("link", { name: "Download approved text" }).click();
       expect(await readFile(await (await download).path(), "utf8")).toBe(

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
 import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { createPreparedDrafts } from "@/lib/db/repositories/requestGeneration";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
@@ -93,7 +94,11 @@ describe("live routing of sealed letters", () => {
 
   it("rejects approval of a withdrawn published version and permits explicit regeneration", async () => {
     const f = await fixture();
+    const blocker = () =>
+      messageUseBlocker(f.actor, f.request.id, f.request.currentSnapshotId!, "approval");
+    expect(await blocker()).toBeNull();
     await withdraw(f.request.templateVersionId!);
+    expect(await blocker()).toBe("CONFLICT");
     await expect(approveRequest(f.actor, f.command)).rejects.toMatchObject({
       code: "CONFLICT",
     });
@@ -104,6 +109,10 @@ describe("live routing of sealed letters", () => {
     await regenerateRequestDraft(f.actor, f.request.id, f.request.currentSnapshotId!);
     const fresh = await getOwnedRequest(f.actor, f.request.id);
     expect(fresh.templateVersionId).not.toBe(f.request.templateVersionId);
+    expect(await blocker()).toBe("CONFLICT");
+    expect(
+      await messageUseBlocker(f.actor, f.request.id, fresh.currentSnapshotId!, "approval")
+    ).toBeNull();
     await expect(approveRequest(f.actor, f.command)).rejects.toMatchObject({
       code: "CONFLICT",
     });
@@ -156,6 +165,9 @@ describe("live routing of sealed letters", () => {
   it("prevents a stale postal download after the method is retired without rewriting the seal", async () => {
     const f = await fixture("POSTAL");
     await approveRequest(f.actor, f.command);
+    const blocker = () =>
+      messageUseBlocker(f.actor, f.request.id, f.request.currentSnapshotId!, "download");
+    expect(await blocker()).toBeNull();
     expect((await getApprovedManualMessage(f.actor, f.request.id)).body).toEqual(
       f.request.snapshots[0]?.body
     );
@@ -163,6 +175,7 @@ describe("live routing of sealed letters", () => {
       where: { brokerId: f.request.brokerId },
       data: { isActive: false },
     });
+    expect(await blocker()).toBe("BROKER_NOT_SENDABLE");
     await expect(getApprovedManualMessage(f.actor, f.request.id)).rejects.toMatchObject({
       code: "BROKER_NOT_SENDABLE",
     });

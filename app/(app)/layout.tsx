@@ -8,6 +8,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { operatorNavigation } from "@/app/_lib/operator-navigation";
 import { APP_NAV_ITEMS } from "@/components/layout/navigation";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
 import { listProfilesForActor } from "@/lib/db/repositories/profiles";
@@ -55,7 +56,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         consentStatus: profile.consentStatus,
       }))}
       activeProfileId={active}
-      navItems={APP_NAV_ITEMS}
+      navItems={[...APP_NAV_ITEMS, ...operatorNavigation(actor)]}
       onProfileChange={setActiveProfile}
     >
       {children}

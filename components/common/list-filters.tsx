@@ -29,13 +29,13 @@ export function ListFilters({
       key={JSON.stringify({ values, hidden })}
       method="get"
       action={path}
-      className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"
+      className="@container flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2 border-y py-3"
     >
       {Object.entries(hidden).map(([name, value]) =>
         value ? <input key={name} type="hidden" name={name} value={value} /> : null
       )}
       {searchLabel ? (
-        <div className="min-w-0 flex-1 basis-56 space-y-1.5">
+        <div className="min-w-0 flex-[1_1_16rem] space-y-1.5">
           <Label htmlFor={`${prefix}-search`} className="text-xs text-muted-foreground">
             {searchLabel}
           </Label>
@@ -49,7 +49,10 @@ export function ListFilters({
         </div>
       ) : null}
       {selects.map((select) => (
-        <div key={select.name} className="min-w-0 space-y-1.5">
+        <div
+          key={select.name}
+          className="min-w-0 flex-[1_1_9.5rem] space-y-1.5 @3xl:max-w-60"
+        >
           <Label
             htmlFor={`${prefix}-${select.name}`}
             className="text-xs text-muted-foreground"
@@ -60,7 +63,7 @@ export function ListFilters({
             id={`${prefix}-${select.name}`}
             name={select.name}
             defaultValue={values[select.name] ?? "all"}
-            className="h-11 max-w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid pointer-fine:md:h-9"
+            className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid pointer-fine:md:h-9"
           >
             {select.options.map((option) => (
               <option key={option.value} value={option.value}>

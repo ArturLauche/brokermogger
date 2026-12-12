@@ -44,7 +44,7 @@ export default async function NewRequestPage({
   const header = (
     <PageHeader
       title="Start a privacy request"
-      description="Prepare a letter, review the selected details, then approve the exact message before submission."
+      description="Choose a request type and a broker. You can review each letter before it leaves this workspace."
     />
   );
   if (!active)
@@ -172,21 +172,24 @@ export default async function NewRequestPage({
     .filter(Boolean)
     .join(" ");
   return (
-    <div className="mx-auto flex w-full max-w-[680px] flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-5">
       {header}
-      <section className="space-y-3 border-b pb-6" aria-labelledby="profile-heading">
-        <h2 id="profile-heading" className="text-lg font-semibold">
+      <section
+        className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-y py-2.5"
+        aria-labelledby="profile-heading"
+      >
+        <h2 id="profile-heading" className="text-sm font-semibold">
           {profile.displayName}
         </h2>
-        <p className="flex flex-wrap items-center gap-2 text-sm">
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           {resolved.jurisdiction.name}{" "}
           <StatusBadge kind="consent" status={profile.consentStatus} />
         </p>
-        <details className="text-sm">
-          <summary className="cursor-pointer py-2 font-medium">
-            Which rules apply, and anything you should check
+        <details className="text-sm open:grow @lg:ml-auto">
+          <summary className="cursor-pointer py-1 font-medium">
+            Applicable rules and limits
           </summary>
-          <div className="space-y-4 pt-2">
+          <div className="max-w-prose space-y-4 py-3 leading-6">
             <p className="text-muted-foreground">
               The reply deadline counts from when the request was submitted or received.
               When you review the draft, you will see the rule and source used for your

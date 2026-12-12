@@ -1,10 +1,9 @@
-import { Building2Icon } from "lucide-react";
+import { ArrowRightIcon, Building2Icon } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -116,17 +115,25 @@ export default async function BrokersPage({
           </Button>
         }
       />
-      <Alert>
-        <AlertTitle>{reviewing ? "Catalogue review" : "Prepare a request"}</AlertTitle>
-        <AlertDescription>
-          {reviewing
-            ? "Fictional entries are labelled Demo. Open an entry to review its sources and instructions."
-            : "These brokers have a reviewed contact method we can use for your request type and location. A reviewed method is not a guarantee of delivery: you will still review and approve the exact message first, and email sending must be switched on for this instance."}
-          <Link className="w-fit underline" href={`/brokers?${viewQuery}`}>
-            {reviewing ? "See recommendations" : "Browse all entries for review"}
-          </Link>
-        </AlertDescription>
-      </Alert>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <div className="max-w-prose space-y-1">
+          <h2 className="font-semibold">
+            {reviewing ? "Catalogue review" : "Prepare a request"}
+          </h2>
+          <p className="text-muted-foreground">
+            {reviewing
+              ? "Inspect recorded sources and instructions. Fictional entries are labelled Demo."
+              : "These methods match the selected request and location. Review each message before approval. An available method does not guarantee delivery."}
+          </p>
+        </div>
+        <Link
+          className="inline-flex min-h-9 w-fit items-center gap-1.5 underline"
+          href={`/brokers?${viewQuery}`}
+        >
+          {reviewing ? "See recommendations" : "Browse all entries for review"}
+          <ArrowRightIcon aria-hidden="true" className="size-3.5" />
+        </Link>
+      </div>
       <ListFilters
         path="/brokers"
         prefix="broker-directory"
@@ -186,39 +193,30 @@ export default async function BrokersPage({
           }
         />
       ) : (
-        <Table scrollLabel="Broker directory">
+        <Table scrollLabel="Broker directory" reflow>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Category</TableHead>
+              <TableHead>Broker and category</TableHead>
               <TableHead>Verification</TableHead>
-              <TableHead>Next step</TableHead>
+              <TableHead>Submission method</TableHead>
+              {!reviewing ? <TableHead>Next step</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {page.items.map((broker) => (
               <TableRow key={broker.id}>
                 <TableCell>
-                  <div className="flex flex-col items-start gap-1">
+                  <div className="flex flex-col items-start gap-0.5">
                     <Link
-                      className="font-medium text-foreground underline underline-offset-4"
+                      className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-current"
                       href={`/brokers/${broker.id}`}
                     >
                       {broker.legalName}
                     </Link>
-                    {broker.choice && context ? (
-                      <Link
-                        className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                        href={`${workflowPath}&brokers=${encodeURIComponent(broker.id)}`}
-                      >
-                        Prepare a request
-                        <span className="sr-only"> for {broker.legalName}</span>
-                      </Link>
-                    ) : null}
+                    <p className="text-[13px] text-muted-foreground">
+                      {broker.category.replaceAll("_", " ").toLowerCase()}
+                    </p>
                   </div>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {broker.category.replaceAll("_", " ").toLowerCase()}
                 </TableCell>
                 <TableCell>
                   <StatusBadge
@@ -251,6 +249,22 @@ export default async function BrokersPage({
                     ) : null}
                   </div>
                 </TableCell>
+                {!reviewing ? (
+                  <TableCell>
+                    {" "}
+                    {broker.choice && context ? (
+                      <Button variant="outline" size="sm" asChild>
+                        <Link
+                          href={`${workflowPath}&brokers=${encodeURIComponent(broker.id)}`}
+                        >
+                          Prepare a request
+                          <span className="sr-only"> for {broker.legalName}</span>
+                          <ArrowRightIcon aria-hidden="true" className="size-3.5" />
+                        </Link>
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>

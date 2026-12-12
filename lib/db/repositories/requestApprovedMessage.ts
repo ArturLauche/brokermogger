@@ -1,22 +1,23 @@
 import type { ConsentStatus, RequestSnapshot } from "@prisma/client";
-import { AppError } from "@/lib/core/errors";
-import type { PrismaTransaction } from "@/lib/db/client";
+import { AppError, isAppError } from "@/lib/core/errors";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
   currentSendingIdentity,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
-import { matchesApprovedSnapshot } from "@/lib/requests/actionAvailability";
+import {
+  isAwaitingDraftReview,
+  matchesApprovedSnapshot,
+} from "@/lib/requests/actionAvailability";
 import { readSnapshotText } from "@/lib/requests/snapshot";
+import type { ActorContext } from "@/lib/permissions/actor";
 import { sendingIdentityInTx } from "./inboundMailboxes";
 import { assertCurrentRecipient, assertCurrentTemplateInTx } from "./requestRoute";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 import { assertPostalReplyInTx } from "./requestPostalReply";
-import {
-  assertCurrentProfileConsent,
-  type loadRequestForDecision,
-} from "./requestDecision";
+import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 
 type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
 
@@ -97,6 +98,74 @@ export async function readApprovedMessageInTx(
       message: "The approval proof is no longer valid. Review the message again.",
     });
   return { snapshot, envelope, text, proof };
+}
+
+/** Preflight the exact version displayed on the review or posting screen.
+ * This is only a read. Approval, export and dispatch repeat their own checks. */
+export async function messageUseBlocker(
+  actor: ActorContext,
+  requestId: string,
+  snapshotId: string,
+  purpose: "approval" | "download"
+) {
+  try {
+    await prisma.$transaction(async (tx) => {
+      const request = await loadRequestForDecision(
+        tx,
+        actor,
+        requestId,
+        purpose === "approval" ? "request:approve" : "request:recordOutcome"
+      );
+      if (request.currentSnapshotId !== snapshotId)
+        throw new AppError({
+          code: "CONFLICT",
+          message: "This message has been replaced.",
+        });
+      if (purpose === "download") {
+        if (
+          request.status !== "NEEDS_USER_ACTION" ||
+          request.channel === "EMAIL" ||
+          (await tx.manualSubmission.findUnique({
+            where: { snapshotId },
+            select: { id: true },
+          }))
+        )
+          throw new AppError({
+            code: "CONFLICT",
+            message: "This message is no longer waiting for manual submission.",
+          });
+        await readApprovedMessageInTx(tx, request, snapshotId, purpose);
+        return;
+      }
+      const snapshot = await tx.requestSnapshot.findFirst({
+        where: { id: snapshotId, removalRequestId: request.id },
+      });
+      if (!snapshot || !isAwaitingDraftReview(request.status))
+        throw new AppError({
+          code: "CONFLICT",
+          message: "This draft is no longer awaiting approval.",
+        });
+      const { envelope } = await readReviewedMessageInTx(tx, request, snapshot, purpose);
+      if (!envelope.destination)
+        throw new AppError({
+          code: "BROKER_NOT_SENDABLE",
+          message: "No broker destination is available.",
+        });
+    });
+    return null;
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    switch (error.code) {
+      case "CONSENT_INVALID":
+      case "CONSENT_REQUIRED":
+      case "LEGAL_RULE_UNAVAILABLE":
+      case "BROKER_NOT_SENDABLE":
+      case "CONFLICT":
+        return error.code;
+      default:
+        throw error;
+    }
+  }
 }
 
 /** Check the recorded approval without loading or decrypting the request envelope. */

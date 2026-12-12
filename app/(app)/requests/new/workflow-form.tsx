@@ -166,341 +166,398 @@ export function WorkflowForm({
           </ul>
         </div>
       ) : null}
-      <fieldset
-        className="space-y-2"
-        aria-describedby="requestType-hint requestType-error"
-        aria-invalid={Boolean(state.fieldErrors.requestType)}
-      >
-        <legend className="mb-2 text-lg font-semibold">Request type</legend>
-        <p id="requestType-hint" className="text-sm text-muted-foreground">
-          Choose what you are asking the broker to do. Only request types with a published
-          rule and standard letter for this location are listed. Follow-ups and escalation
-          steps are added later, from an existing request.
-        </p>
-        {types.length ? (
-          types.map((type) => (
-            <label key={type} className="flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="radio"
-                name="requestType"
-                value={type}
-                checked={requestType === type}
-                onChange={() => move({ ...filters, type }, type)}
-                disabled={pending}
-                className="size-4"
-              />
-              <span className="capitalize">
-                {type === "DELETION" ? "Deletion / erasure" : REQUEST_TYPE_LABELS[type]}
-              </span>
-            </label>
-          ))
-        ) : (
-          <p className="text-sm">
-            No request type is available for this location yet. The instance maintainer
-            needs to add one before you can start a request here.
-          </p>
-        )}
-        <FieldError id="requestType-error" message={state.fieldErrors.requestType} />
-      </fieldset>
-      {scopedRoute ? (
-        <fieldset key={selectedBrokers[0]} className="space-y-4 border-t pt-6">
-          <legend className="text-lg font-semibold">Identifiers to include</legend>
-          <div className="space-y-2">
-            <Label htmlFor="postal-matching">
-              {scopedRoute === "companyName"
-                ? "Employer for matching"
-                : "Postal address for matching"}
-            </Label>
-            <select
-              id="postal-matching"
-              name="identifierId"
-              required
-              value={postalChoices.matching}
-              onChange={(event) =>
-                setPostalSelection({ ...postalChoices, matching: event.target.value })
-              }
-              aria-invalid={Boolean(state.fieldErrors.identifierIds)}
-              aria-describedby="postal-matching-hint identifierIds-error"
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
-            >
-              <option value="">Choose one</option>
-              {matchingOptions.map((item, index) => (
-                <option key={item.id} value={item.id}>
-                  {optionLabel(item, index, matchingOptions)}
-                </option>
-              ))}
-            </select>
-            <p id="postal-matching-hint" className="text-sm text-muted-foreground">
-              {scopedRoute === "companyName"
-                ? "The broker uses the employer of the person named in this request to find their record. Save it as an Employer name in the "
-                : "The broker uses the address to locate the record. Save a current postal address under Addresses in the "}
-              <Link className="underline" href="/vault">
-                Vault
-              </Link>
-              .
-            </p>
-            <FieldError
-              id="identifierIds-error"
-              message={state.fieldErrors.identifierIds}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="postal-reply">Letter reply contact</Label>
-            <select
-              id="postal-reply"
-              name="replyContactId"
-              required
-              value={postalChoices.reply}
-              onChange={(event) =>
-                setPostalSelection({ ...postalChoices, reply: event.target.value })
-              }
-              aria-invalid={Boolean(state.fieldErrors.replyContactId)}
-              aria-describedby="postal-reply-hint replyContactId-error"
-              className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
-            >
-              <option value="">Choose one</option>
-              {scopedRoute === "companyName" && privateReceivingAvailable && (
-                <option value={PRIVATE_POSTAL_REPLY}>Private receiving address</option>
-              )}
-              {replyOptions.map((item, index) => (
-                <option key={item.id} value={item.id}>
-                  {optionLabel(item, index, replyOptions)}
-                </option>
-              ))}
-            </select>
-            {chosenReply && (
-              <MaskedValue
-                key={chosenReply.id}
-                label="selected reply contact"
-                maskedValue={chosenReply.maskedPreview}
-                loadValue={() => revealIdentifierAction(chosenReply.id)}
-              />
-            )}
-            <p id="postal-reply-hint" className="text-sm text-muted-foreground">
-              The letter shares this contact with the broker so it can reply. Choose a
-              safe address from the{" "}
-              <Link className="underline" href="/vault">
-                Vault
-              </Link>
-              {scopedRoute === "companyName" && privateReceivingAvailable
-                ? " or use the private receiving address for this account"
-                : ""}
-              .
-            </p>
-            <FieldError
-              id="replyContactId-error"
-              message={state.fieldErrors.replyContactId}
-            />
-          </div>
-        </fieldset>
-      ) : (
-        <fieldset
-          className="space-y-2 border-t pt-6"
-          aria-describedby="identifierIds-hint identifierIds-error"
-          aria-invalid={Boolean(state.fieldErrors.identifierIds)}
-        >
-          <legend className="text-lg font-semibold">Identifiers to include</legend>
-          <p id="identifierIds-hint" className="text-sm text-muted-foreground">
-            Select the details the broker needs to match the person. Only selected details
-            will be included in the draft — this also applies when you are acting for
-            another adult with their consent.
-            {postalAddressRequired && (
-              <>
-                {" "}
-                Select a current postal address for this route. You can add one under
-                Addresses in the{" "}
-                <Link className="underline" href="/vault">
-                  Vault
-                </Link>
-                .
-              </>
-            )}
-          </p>
-          {identifiers.map((identifier) => (
-            <label
-              key={identifier.id}
-              className="flex min-h-11 items-center gap-3 text-sm"
-            >
-              <input
-                type="checkbox"
-                name="identifierId"
-                value={identifier.id}
-                checked={
-                  identifierChoices[identifier.id] ??
-                  (initialIdentifierIds.includes(identifier.id) &&
-                    !(
-                      postalAddressRequired &&
-                      (identifier.type === "POSTAL_ADDRESS" ||
-                        identifier.type === "PREVIOUS_ADDRESS")
-                    ))
-                }
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setIdentifierChoices((choices) => ({
-                    ...choices,
-                    [identifier.id]: checked,
-                  }));
-                }}
-                disabled={pending}
-                className="size-4 shrink-0"
-              />
-              <span className="min-w-0 break-words">{identifier.label}</span>
-            </label>
-          ))}
-          {!identifiers.length ? (
-            <Link className="text-sm underline" href="/vault">
-              Add matching details in the data vault
-            </Link>
-          ) : null}
-          <FieldError
-            id="identifierIds-error"
-            message={state.fieldErrors.identifierIds}
-          />
-        </fieldset>
-      )}
-      <fieldset
-        className="space-y-3 border-t pt-6"
-        aria-describedby="brokerIds-hint brokerIds-error"
-        aria-invalid={Boolean(state.fieldErrors.brokerIds)}
-      >
-        <legend className="text-lg font-semibold">Brokers</legend>
-        <p id="brokerIds-hint" className="text-sm text-muted-foreground">
-          {mode === "practice"
-            ? "Practice mode: fictional brokers only, with simulated delivery. Nothing you do here contacts a real broker."
-            : "Only brokers with a reviewed contact method for this location and request type are shown. An email is only sent after you approve the exact message and email sending is switched on for this instance; a reviewed address is not a guarantee of delivery. For the manual option, you submit the approved message yourself."}{" "}
-          You can select up to {MAX_BROKERS_PER_WORKFLOW} brokers.
-        </p>
-        <Link
-          className="block w-fit text-sm underline"
-          href={`/requests/new?${otherMode}`}
-        >
-          {mode === "practice"
-            ? "Back to recommended brokers"
-            : "Practise with fictional brokers"}
-        </Link>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 space-y-2">
-            <Label htmlFor="broker-search">Find a broker</Label>
-            <Input
-              id="broker-search"
-              type="search"
-              value={search}
-              onChange={(event) =>
-                setSearchEdit({ revision: directory.revision, value: event.target.value })
-              }
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  searchDirectory();
-                }
-              }}
-              maxLength={100}
-              disabled={pending || searching}
-              placeholder="Broker name"
-            />
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={searchDirectory}
-            disabled={pending || searching}
+      <div className="grid min-w-0 items-start gap-6 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,1fr)] @5xl:gap-9">
+        <div className="min-w-0 space-y-6">
+          <fieldset
+            className="space-y-2"
+            aria-describedby="requestType-hint requestType-error"
+            aria-invalid={Boolean(state.fieldErrors.requestType)}
           >
-            {searching ? "Searching…" : "Search brokers"}
-          </Button>
+            <legend className="mb-1 text-base font-semibold tracking-tight">
+              Request type
+            </legend>
+            <p id="requestType-hint" className="text-sm text-muted-foreground">
+              Only types with a published rule and letter for this location appear here.
+              For a follow-up, open the original request.
+            </p>
+            {types.length ? (
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-1.5 pt-1.5">
+                {types.map((type) => (
+                  <label
+                    key={type}
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1 text-[13px] transition-colors hover:bg-muted has-checked:border-foreground has-checked:font-medium pointer-fine:md:min-h-9"
+                  >
+                    <input
+                      type="radio"
+                      name="requestType"
+                      value={type}
+                      checked={requestType === type}
+                      onChange={() => move({ ...filters, type }, type)}
+                      disabled={pending}
+                      className="size-4"
+                    />
+                    <span className="capitalize">
+                      {type === "DELETION"
+                        ? "Deletion / erasure"
+                        : REQUEST_TYPE_LABELS[type]}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm">
+                No request type is available for this location yet. The instance
+                maintainer needs to add one before you can start a request here.
+              </p>
+            )}
+            <FieldError id="requestType-error" message={state.fieldErrors.requestType} />
+          </fieldset>
+          <fieldset
+            className="space-y-3 border-t pt-3"
+            aria-describedby="brokerIds-hint brokerIds-error"
+            aria-invalid={Boolean(state.fieldErrors.brokerIds)}
+          >
+            <legend className="bg-background pr-3 text-base font-semibold tracking-tight">
+              Brokers
+            </legend>
+            <p id="brokerIds-hint" className="text-sm text-muted-foreground">
+              {mode === "practice"
+                ? "Practice mode: fictional brokers only, with simulated delivery. Nothing you do here contacts a real broker."
+                : "These methods match your location and request type. You approve each message separately. You submit manual requests yourself."}{" "}
+              {scopedRoute ? (
+                "Prepare this postal request separately."
+              ) : (
+                <>You can select up to {MAX_BROKERS_PER_WORKFLOW} brokers.</>
+              )}
+            </p>
+            <Link
+              className="block w-fit text-sm underline"
+              href={`/requests/new?${otherMode}`}
+            >
+              {mode === "practice"
+                ? "Back to recommended brokers"
+                : "Practise with fictional brokers"}
+            </Link>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-0 flex-[1_1_11rem] space-y-2">
+                <Label htmlFor="broker-search">Find a broker</Label>
+                <Input
+                  id="broker-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) =>
+                    setSearchEdit({
+                      revision: directory.revision,
+                      value: event.target.value,
+                    })
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      searchDirectory();
+                    }
+                  }}
+                  maxLength={100}
+                  disabled={pending || searching}
+                  placeholder="Broker name"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={searchDirectory}
+                disabled={pending || searching}
+              >
+                {searching ? "Searching…" : "Search brokers"}
+              </Button>
+            </div>
+            <p className="text-sm" role="status">
+              {searching
+                ? "Updating the broker list…"
+                : `${selectedBrokers.length} broker${selectedBrokers.length === 1 ? "" : "s"} selected.`}
+              {!searching && selectionNotice ? (
+                <span className="block">{selectionNotice}</span>
+              ) : null}
+            </p>
+            <div
+              className="max-h-80 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card"
+              role="region"
+              aria-label="Available brokers"
+              tabIndex={0}
+            >
+              {!searching &&
+                brokers.map((broker) => {
+                  const checked = selectedBrokers.includes(broker.id);
+                  return (
+                    <label
+                      key={broker.id}
+                      className="flex min-h-11 cursor-pointer items-start gap-3 px-3.5 py-3 text-sm hover:bg-muted has-checked:bg-muted/70 has-disabled:cursor-default"
+                    >
+                      <input
+                        type="checkbox"
+                        name="brokerId"
+                        value={broker.id}
+                        checked={checked}
+                        onChange={() =>
+                          setSelection({
+                            revision: directory.revision,
+                            ids: toggle(selectedBrokers, broker.id),
+                          })
+                        }
+                        disabled={
+                          pending ||
+                          (!checked &&
+                            (selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW ||
+                              Boolean(scopedRoute) ||
+                              (Boolean(broker.postalRightMatchingDetail) &&
+                                selectedBrokers.length > 0)))
+                        }
+                        aria-labelledby={`broker-${broker.id}-name`}
+                        aria-describedby={`broker-${broker.id}-route`}
+                        className="mt-0.5 size-4 shrink-0"
+                      />
+                      <span className="min-w-0 break-words [&>span:first-child]:font-medium">
+                        <span id={`broker-${broker.id}-name`}>{broker.label}</span>
+                        <span
+                          id={`broker-${broker.id}-route`}
+                          className="mt-0.5 block text-[13px] text-muted-foreground"
+                        >
+                          {BROKER_CHOICE_LABELS[broker.route]}
+                          {broker.postalRightMatchingDetail
+                            ? " · Prepare separately"
+                            : ""}
+                          {broker.sourceReviewDue ? " · Source needs a fresh check" : ""}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              {!searching && !directory.hasMatches ? (
+                <p className="p-3 text-sm text-muted-foreground">
+                  {directory.nextCursor
+                    ? MORE_BROKER_CHOICES
+                    : mode === "practice"
+                      ? "No fictional practice broker matches this search and request type."
+                      : NO_RECOMMENDED_BROKERS}
+                </p>
+              ) : null}
+            </div>
+            {searching ? null : (
+              <ListNavigation
+                path="/requests/new"
+                filters={filters}
+                cursor={directory.cursor}
+                nextCursor={directory.nextCursor}
+                label="Broker choices"
+              />
+            )}
+            <FieldError id="brokerIds-error" message={state.fieldErrors.brokerIds} />
+          </fieldset>
         </div>
-        <p className="text-sm" role="status">
-          {searching
-            ? "Updating the broker list…"
-            : `${selectedBrokers.length} broker${selectedBrokers.length === 1 ? "" : "s"} selected.`}
-          {!searching && selectionNotice ? (
-            <span className="block">{selectionNotice}</span>
-          ) : null}
-        </p>
-        <div
-          className="max-h-80 overflow-y-auto overscroll-contain"
-          role="region"
-          aria-label="Available brokers"
-          tabIndex={0}
-        >
-          {!searching &&
-            brokers.map((broker) => {
-              const checked = selectedBrokers.includes(broker.id);
-              return (
+        <div className="min-w-0 space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+          {scopedRoute ? (
+            <fieldset key={selectedBrokers[0]} className="space-y-4">
+              <legend className="mb-1 text-base font-semibold tracking-tight">
+                Identifiers to include
+              </legend>
+              <div className="space-y-2">
+                <Label htmlFor="postal-matching">
+                  {scopedRoute === "companyName"
+                    ? "Employer for matching"
+                    : "Postal address for matching"}
+                </Label>
+                <select
+                  id="postal-matching"
+                  name="identifierId"
+                  required
+                  value={postalChoices.matching}
+                  onChange={(event) =>
+                    setPostalSelection({ ...postalChoices, matching: event.target.value })
+                  }
+                  aria-invalid={Boolean(state.fieldErrors.identifierIds)}
+                  aria-describedby="postal-matching-hint identifierIds-error"
+                  className="min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9"
+                >
+                  <option value="">Choose one</option>
+                  {matchingOptions.map((item, index) => (
+                    <option key={item.id} value={item.id}>
+                      {optionLabel(item, index, matchingOptions)}
+                    </option>
+                  ))}
+                </select>
+                <p
+                  id="postal-matching-hint"
+                  className="text-[13px] leading-5 text-muted-foreground"
+                >
+                  {scopedRoute === "companyName"
+                    ? "The broker uses the employer of the person named in this request to find their record. Save it as an Employer name in the "
+                    : "The broker uses the address to locate the record. Save a current postal address under Addresses in the "}
+                  <Link className="underline" href="/vault">
+                    Vault
+                  </Link>
+                  .
+                </p>
+                <FieldError
+                  id="identifierIds-error"
+                  message={state.fieldErrors.identifierIds}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="postal-reply">Letter reply contact</Label>
+                <select
+                  id="postal-reply"
+                  name="replyContactId"
+                  required
+                  value={postalChoices.reply}
+                  onChange={(event) =>
+                    setPostalSelection({ ...postalChoices, reply: event.target.value })
+                  }
+                  aria-invalid={Boolean(state.fieldErrors.replyContactId)}
+                  aria-describedby="postal-reply-hint replyContactId-error"
+                  className="min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9"
+                >
+                  <option value="">Choose one</option>
+                  {scopedRoute === "companyName" && privateReceivingAvailable && (
+                    <option value={PRIVATE_POSTAL_REPLY}>
+                      Private receiving address
+                    </option>
+                  )}
+                  {replyOptions.map((item, index) => (
+                    <option key={item.id} value={item.id}>
+                      {optionLabel(item, index, replyOptions)}
+                    </option>
+                  ))}
+                </select>
+                {chosenReply && (
+                  <MaskedValue
+                    key={chosenReply.id}
+                    label="selected reply contact"
+                    maskedValue={chosenReply.maskedPreview}
+                    loadValue={() => revealIdentifierAction(chosenReply.id)}
+                  />
+                )}
+                <p
+                  id="postal-reply-hint"
+                  className="text-[13px] leading-5 text-muted-foreground"
+                >
+                  The letter shares this contact with the broker so it can reply. Choose a
+                  safe address from the{" "}
+                  <Link className="underline" href="/vault">
+                    Vault
+                  </Link>
+                  {scopedRoute === "companyName" && privateReceivingAvailable
+                    ? " or use the private receiving address for this account"
+                    : ""}
+                  .
+                </p>
+                <FieldError
+                  id="replyContactId-error"
+                  message={state.fieldErrors.replyContactId}
+                />
+              </div>
+            </fieldset>
+          ) : (
+            <fieldset
+              className="space-y-2"
+              aria-describedby="identifierIds-hint identifierIds-error"
+              aria-invalid={Boolean(state.fieldErrors.identifierIds)}
+            >
+              <legend className="mb-1 text-base font-semibold tracking-tight">
+                Identifiers to include
+              </legend>
+              <p
+                id="identifierIds-hint"
+                className="text-[13px] leading-5 text-muted-foreground"
+              >
+                Select only what the broker needs to find the record. The letter also uses
+                profile details such as the person’s name. Review the exact fields before
+                approval.
+                {postalAddressRequired && (
+                  <>
+                    {" "}
+                    Select a current postal address for this route. You can add one under
+                    Addresses in the{" "}
+                    <Link className="underline" href="/vault">
+                      Vault
+                    </Link>
+                    .
+                  </>
+                )}
+              </p>
+              {identifiers.map((identifier) => (
                 <label
-                  key={broker.id}
-                  className="flex min-h-11 items-center gap-3 py-2 text-sm"
+                  key={identifier.id}
+                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm hover:bg-muted has-checked:border-foreground pointer-fine:md:min-h-9"
                 >
                   <input
                     type="checkbox"
-                    name="brokerId"
-                    value={broker.id}
-                    checked={checked}
-                    onChange={() =>
-                      setSelection({
-                        revision: directory.revision,
-                        ids: toggle(selectedBrokers, broker.id),
-                      })
+                    name="identifierId"
+                    value={identifier.id}
+                    checked={
+                      identifierChoices[identifier.id] ??
+                      (initialIdentifierIds.includes(identifier.id) &&
+                        !(
+                          postalAddressRequired &&
+                          (identifier.type === "POSTAL_ADDRESS" ||
+                            identifier.type === "PREVIOUS_ADDRESS")
+                        ))
                     }
-                    disabled={
-                      pending ||
-                      (!checked &&
-                        (selectedBrokers.length >= MAX_BROKERS_PER_WORKFLOW ||
-                          Boolean(scopedRoute) ||
-                          (Boolean(broker.postalRightMatchingDetail) &&
-                            selectedBrokers.length > 0)))
-                    }
-                    aria-labelledby={`broker-${broker.id}-name`}
-                    aria-describedby={`broker-${broker.id}-route`}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setIdentifierChoices((choices) => ({
+                        ...choices,
+                        [identifier.id]: checked,
+                      }));
+                    }}
+                    disabled={pending}
                     className="size-4 shrink-0"
                   />
-                  <span className="min-w-0 break-words">
-                    <span id={`broker-${broker.id}-name`}>{broker.label}</span>
-                    <span
-                      id={`broker-${broker.id}-route`}
-                      className="block text-muted-foreground"
-                    >
-                      {BROKER_CHOICE_LABELS[broker.route]}
-                      {broker.postalRightMatchingDetail ? " · Prepare separately" : ""}
-                      {broker.sourceReviewDue ? " · Source needs a fresh check" : ""}
-                    </span>
-                  </span>
+                  <span className="min-w-0 break-words">{identifier.label}</span>
                 </label>
-              );
-            })}
-          {!searching && !directory.hasMatches ? (
-            <p className="py-3 text-sm text-muted-foreground">
-              {directory.nextCursor
-                ? MORE_BROKER_CHOICES
-                : mode === "practice"
-                  ? "No fictional practice broker matches this search and request type."
-                  : NO_RECOMMENDED_BROKERS}
-            </p>
-          ) : null}
+              ))}
+              {!identifiers.length ? (
+                <Link className="text-sm underline" href="/vault">
+                  Add matching details in the data vault
+                </Link>
+              ) : null}
+              <FieldError
+                id="identifierIds-error"
+                message={state.fieldErrors.identifierIds}
+              />
+            </fieldset>
+          )}
+
+          <div className="space-y-3 border-t pt-4">
+            <div id="workflow-summary" className="space-y-1 text-[13px] leading-5">
+              <p className="font-medium">
+                {!selectedRoutes.length
+                  ? "Select a broker to continue"
+                  : selectedRoutes.length === 1
+                    ? selectedRoutes[0]!.label
+                    : `${selectedRoutes.length} separate drafts`}
+              </p>
+              <p className="text-muted-foreground">
+                Preparing a draft shares nothing with a broker. Check the recipient,
+                fields and full text before you approve.
+              </p>
+            </div>
+            <Button
+              type="submit"
+              disabled={
+                pending ||
+                searching ||
+                !types.length ||
+                !identifiers.length ||
+                !selectedBrokers.length
+              }
+              className="w-full"
+              aria-describedby="workflow-summary"
+            >
+              {pending ? "Preparing drafts…" : "Generate drafts"}
+            </Button>
+          </div>
         </div>
-        {searching ? null : (
-          <ListNavigation
-            path="/requests/new"
-            filters={filters}
-            cursor={directory.cursor}
-            nextCursor={directory.nextCursor}
-            label="Broker choices"
-          />
-        )}
-        <FieldError id="brokerIds-error" message={state.fieldErrors.brokerIds} />
-      </fieldset>
-      <Button
-        type="submit"
-        disabled={
-          pending ||
-          searching ||
-          !types.length ||
-          !identifiers.length ||
-          !selectedBrokers.length
-        }
-        className="self-start"
-      >
-        {pending ? "Preparing drafts…" : "Generate drafts"}
-      </Button>
+      </div>
     </form>
   );
 }

@@ -101,15 +101,15 @@ export function ManualSubmissionForm({
     initialActionState(initial)
   );
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-5">
+    <form action={action} className="flex max-w-2xl flex-col gap-4">
       <input type="hidden" name="requestId" value={initial.requestId} />
       <input type="hidden" name="snapshotId" value={initial.snapshotId} />
       <FormFeedback state={state} />
       <p className="text-sm text-muted-foreground">
         Record these dates after you complete the approved submission yourself. Dates use{" "}
-        {timeZone}. A recorded submission is not confirmation of removal.
+        {timeZone}. These dates track delivery. Record the broker’s response separately.
       </p>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-4 @md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="submittedOn">Submission date</Label>
           <Input
@@ -147,7 +147,9 @@ export function ManualSubmissionForm({
         </div>
       </div>
       <div className="space-y-2">
-        <Label htmlFor="evidenceFileId">Submission evidence (optional)</Label>
+        <Label id="evidenceFileId-label" htmlFor="evidenceFileId">
+          Submission evidence (optional)
+        </Label>
         <EvidencePicker
           requestId={initial.requestId}
           id="evidenceFileId"
