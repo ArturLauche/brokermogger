@@ -243,8 +243,10 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
   requirePermission(actor, "account:export", { ownerUserId: ref.userId });
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
+    // Revoking download access is immediate. A later retry can still resume
+    // physical cleanup after a failed storage operation.
     const data = await tx.accountExport.findFirst({
-      where: { id, userId: ref.userId, deletedAt: null },
+      where: { id, userId: ref.userId },
       select: { jobId: true, evidenceFileId: true },
     });
     if (!data) return;
@@ -264,8 +266,8 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
           lockExpiresAt: null,
         },
       });
-    await tx.accountExport.update({
-      where: { id },
+    await tx.accountExport.updateMany({
+      where: { id, userId: ref.userId, deletedAt: null },
       data: { deletedAt: new Date(), generationLeaseToken: null },
     });
     let needsFilePurge = false;
