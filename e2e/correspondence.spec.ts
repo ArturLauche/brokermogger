@@ -86,10 +86,21 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: "Open request 1", exact: true }).click();
   await expect(page).toHaveURL(requestUrl);
   await page.getByRole("link", { name: "Edit draft", exact: true }).click();
+  const editor = page.getByLabel("Request letter");
+  const revealEditor = page
+    .locator("summary")
+    .filter({ hasText: "Reveal and edit the letter" });
+  await expect(editor).toBeHidden();
+  await revealEditor.press("Enter");
+  await expect(editor).toBeVisible();
   const letter = await page.getByLabel("Request letter").inputValue();
   await page
     .getByLabel("Request letter")
     .fill(`${letter}\n\nPlease confirm receipt in writing.`);
+  await page.getByText("Hide the letter", { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await revealEditor.click();
+  await expect(editor).toHaveValue(`${letter}\n\nPlease confirm receipt in writing.`);
   await page.getByRole("button", { name: "Save and review" }).click();
   await expect(page).toHaveURL(/\/review/);
   const desktop = page.viewportSize()!;

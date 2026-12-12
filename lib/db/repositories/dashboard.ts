@@ -33,6 +33,7 @@ const REQUEST_LINK = {
 const attentionSelect = (pendingReply: Prisma.BrokerResponseWhereInput) =>
   ({
     ...REQUEST_LINK,
+    requestType: true,
     status: true,
     userId: true,
     profileId: true,
@@ -263,6 +264,7 @@ export async function getOwnedDashboard(
         actions.push({
           id: request.id,
           broker: request.broker,
+          requestType: request.requestType,
           status: request.status,
           action: await getDashboardAction(tx, actor, request, followUpLimit, now),
         });

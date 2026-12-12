@@ -87,7 +87,12 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+function TableCell({
+  className,
+  mobileLabel,
+  children,
+  ...props
+}: React.ComponentProps<"td"> & { mobileLabel?: string }) {
   return (
     <td
       data-slot="table-cell"
@@ -96,7 +101,18 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
         className
       )}
       {...props}
-    />
+    >
+      {mobileLabel && (
+        <span
+          data-slot="table-cell-label"
+          aria-hidden="true"
+          className="text-[13px] text-muted-foreground"
+        >
+          {mobileLabel}
+        </span>
+      )}
+      {children}
+    </td>
   );
 }
 

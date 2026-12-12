@@ -1,3 +1,4 @@
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -129,7 +130,7 @@ export default async function RequestDetailPage({
             { term: "Request", description: access.request.id },
             {
               term: "Type",
-              description: access.request.requestType.toLowerCase().replaceAll("_", " "),
+              description: access.REQUEST_TYPE_LABELS[request.requestType],
             },
             { term: "Jurisdiction", description: access.request.jurisdiction.name },
             {
@@ -196,7 +197,7 @@ export default async function RequestDetailPage({
           </Link>
         }
         title={request.broker.legalName}
-        description={`${request.requestType.toLowerCase().replaceAll("_", " ")} · ${request.jurisdiction.name}`}
+        description={`${REQUEST_TYPE_LABELS[request.requestType]} · ${request.jurisdiction.name}`}
         actions={<StatusBadge kind="request" status={request.status} />}
       />
       {error ? (
@@ -454,10 +455,19 @@ export default async function RequestDetailPage({
           ) : null}
         </aside>
       </div>
-      <div className="flex flex-wrap gap-2 border-y py-3">
+      <div
+        role="group"
+        aria-label="Request actions"
+        className="flex flex-wrap gap-2 border-y py-3"
+      >
         <Button asChild variant="outline">
           <Link href={`/brokers/${request.brokerId}`}>Broker instructions</Link>
         </Button>
+        {canManage ? (
+          <Button asChild variant="outline">
+            <Link href={`/evidence?requestId=${request.id}`}>Upload evidence</Link>
+          </Button>
+        ) : null}
         {canComplete ? (
           <ConfirmSubmitButton
             action={markCompletedAction}
@@ -494,34 +504,34 @@ export default async function RequestDetailPage({
             title="Close this request"
             description="Closed requests stay in the account until the retention period ends. You can still read the history."
             consequences={[
-              "Queued sends, follow-ups and reminders will be cancelled. A send already started may still be delivered; accepted email cannot be recalled.",
+              "Closing cancels queued sends, follow-ups and reminders. A send already in progress may still be delivered. Accepted email cannot be recalled.",
             ]}
             destructive
           />
         ) : null}
-        {canManage ? (
-          <Button asChild variant="outline">
-            <Link href={`/evidence?requestId=${request.id}`}>Upload evidence</Link>
-          </Button>
-        ) : null}
       </div>
       <Tabs defaultValue={submissionCursor ? "evidence" : "timeline"}>
-        <TabsList aria-label="Request details">
+        <TabsList
+          aria-label="Request details"
+          className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit [&_[role=tab]]:px-2.5 [&_[role=tab]]:whitespace-normal"
+        >
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="snapshot">Message text</TabsTrigger>
           <TabsTrigger value="evidence">Evidence</TabsTrigger>
           <TabsTrigger value="responses">Broker responses</TabsTrigger>
         </TabsList>
         <TabsContent value="timeline">
-          <section aria-labelledby="timeline-heading" className="space-y-4 border-t pt-6">
-            <h2 id="timeline-heading" className="text-lg font-semibold">
-              Timeline
-            </h2>
-            <ListResultSummary
-              shown={history.items.length}
-              total={history.total}
-              noun="event"
-            />
+          <section aria-labelledby="timeline-heading" className="space-y-4 border-t pt-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="timeline-heading" className="font-heading text-base font-semibold">
+                Timeline
+              </h2>
+              <ListResultSummary
+                shown={history.items.length}
+                total={history.total}
+                noun="event"
+              />
+            </div>
             <Timeline
               label="Request history"
               events={history.items.map((event) => ({

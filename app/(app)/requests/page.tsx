@@ -1,9 +1,11 @@
-import { SendIcon } from "lucide-react";
+import { ArrowUpRightIcon, SendIcon } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { StatusBadge } from "@/components/common/status-badge";
+import { getDateFormatter } from "@/app/_lib/datetime";
+import { formatIsoDate } from "@/lib/format/datetime";
+import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +22,7 @@ import { listOwnedRequests } from "@/lib/db/repositories/requests";
 import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListResultSummary } from "@/components/common/list-result-summary";
-import { REQUEST_STATUS_LABELS } from "@/components/common/status-badge";
+import { StatusBadge, REQUEST_STATUS_LABELS } from "@/components/common/status-badge";
 import { parseCreatedCount } from "@/lib/requests/createdCount";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { readListResult } from "@/app/_lib/list-result";
@@ -48,16 +50,28 @@ export default async function RequestsPage({
   );
   if (!result.ok) return <ListInputErrorPage title="Requests" path="/requests" />;
   const page = result.value;
+  const { formatDate } = await getDateFormatter();
+  const filtered = Boolean(
+    params.search ||
+    (params.status && params.status !== "all") ||
+    (params.requestType && params.requestType !== "all") ||
+    params.cursor
+  );
+
   // The link from the composer carries a plain decimal count. Anything else
   // in the address is ignored instead of being shown back as if it were a
   // count (see parseCreatedCount for the strict format).
   const created = parseCreatedCount(params.created);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Requests"
-        description="All your privacy requests for the active profile, including drafts that have not been sent yet."
+        description={
+          active
+            ? `Requests and unsent drafts for ${active.displayName}.`
+            : "Track drafts, submissions and broker replies."
+        }
         actions={
           <Button asChild>
             <Link href="/requests/new">Start a new request</Link>
@@ -65,10 +79,10 @@ export default async function RequestsPage({
         }
       />
       {created ? (
-        <Alert className="border-success/30 bg-success/8">
+        <Alert role="status" className="border-success/30 bg-success/8">
           <AlertDescription>
-            {created} draft{created === 1 ? "" : "s"} prepared. Nothing has been sent yet
-            — review and approve each draft before submitting it.
+            {created} draft{created === 1 ? "" : "s"} prepared. Nothing has been sent yet.
+            Review and approve each draft before submitting it.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -106,81 +120,95 @@ export default async function RequestsPage({
       {page.items.length === 0 ? (
         <EmptyState
           icon={SendIcon}
-          title={
-            params.search ||
-            (params.status && params.status !== "all") ||
-            (params.requestType && params.requestType !== "all") ||
-            params.cursor
-              ? "No matching requests"
-              : "No requests yet"
-          }
+          title={filtered ? "No matching requests" : "No requests yet"}
           description={
-            params.search ||
-            (params.status && params.status !== "all") ||
-            (params.requestType && params.requestType !== "all") ||
-            params.cursor
+            filtered
               ? "Try a different search or filter. Your existing requests are unchanged."
-              : "You have not started a request yet. Prepare a draft, check the exact message, and approve it before anything is sent."
+              : "Start a draft, check the exact message and approve it before submission."
           }
           action={
-            <Button asChild>
-              <Link href="/requests/new">Start a new request</Link>
-            </Button>
+            filtered ? (
+              <Button asChild variant="outline">
+                <Link href="/requests">Show all requests</Link>
+              </Button>
+            ) : (
+              <Button asChild>
+                <Link href="/requests/new">Start a new request</Link>
+              </Button>
+            )
           }
         />
       ) : (
-        <Table scrollLabel="Privacy requests">
+        <Table scrollLabel="Privacy requests" reflow>
           <TableHeader>
             <TableRow>
               <TableHead>Broker</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Reply expected by</TableHead>
-              <TableHead>Actions</TableHead>
+              <TableHead>Response target</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {page.items.map((request) => (
-              <TableRow key={request.id}>
-                <TableCell>
-                  <Link
-                    className="font-medium text-foreground underline underline-offset-4"
-                    href={`/requests/${request.id}`}
+            {page.items.map((request) => {
+              const review = isAwaitingDraftReview(request.status);
+              const rowId = `broker-${request.id}`;
+              const path = `/requests/${request.id}`;
+              return (
+                <TableRow key={request.id}>
+                  <TableCell className="@min-[44rem]:max-w-[17rem]">
+                    <Link
+                      id={rowId}
+                      className="font-medium underline-offset-4 hover:underline"
+                      href={path}
+                    >
+                      {request.broker.legalName}
+                    </Link>
+                    <span className="block text-xs text-muted-foreground">
+                      Created{" "}
+                      <time dateTime={request.createdAt.toISOString()}>
+                        {formatDate(request.createdAt)}
+                      </time>
+                    </span>
+                  </TableCell>
+                  <TableCell mobileLabel="Type">
+                    {REQUEST_TYPE_LABELS[request.requestType]}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge kind="request" status={request.status} />
+                  </TableCell>
+                  <TableCell
+                    mobileLabel="Response target"
+                    className="text-[13px] text-muted-foreground"
                   >
-                    {request.broker.legalName}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {REQUEST_TYPE_LABELS[request.requestType]}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge kind="request" status={request.status} />
-                </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {request.deadlineOn
-                    ? `${request.deadlineOn.toISOString().slice(0, 10)}${request.deadlineIsEstimate ? " (estimate)" : ""}`
-                    : "Not recorded"}
-                </TableCell>
-                <TableCell>
-                  {request.status === "AWAITING_USER_APPROVAL" ||
-                  request.status === "MANUAL_REVIEW_REQUIRED" ? (
-                    <Link
-                      className="font-medium text-foreground underline underline-offset-4"
-                      href={`/requests/${request.id}/review`}
-                    >
-                      Review
-                    </Link>
-                  ) : (
-                    <Link
-                      className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                      href={`/requests/${request.id}`}
-                    >
-                      Open
-                    </Link>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
+                    {request.deadlineOn ? (
+                      <>
+                        <time
+                          className="font-mono text-foreground"
+                          dateTime={formatIsoDate(request.deadlineOn)}
+                        >
+                          {formatIsoDate(request.deadlineOn)}
+                        </time>
+                        {request.deadlineIsEstimate && " (estimate)"}
+                      </>
+                    ) : (
+                      "Not recorded"
+                    )}
+                  </TableCell>
+                  <TableCell className="@min-[44rem]:text-right">
+                    <Button size="sm" variant={review ? "outline" : "ghost"} asChild>
+                      <Link
+                        href={review ? `${path}/review` : path}
+                        aria-describedby={rowId}
+                      >
+                        {review ? "Review" : "Open"}
+                        <ArrowUpRightIcon aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

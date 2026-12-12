@@ -1,3 +1,4 @@
+import { REQUEST_CHANNEL_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { germanyPostalRight } from "@/lib/brokers/requirements";
 import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import Link from "next/link";
@@ -30,55 +31,78 @@ export default async function EditDraftPage({
     !request.outboundEmails.length &&
     !request.currentSnapshotSubmitted;
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-      <Link
-        href={`/requests/${request.id}`}
-        className="w-fit text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
-      >
-        Back to request
-      </Link>
+    <div className="mx-auto w-full max-w-5xl space-y-6">
       <PageHeader
+        breadcrumb={
+          <Link href={`/requests/${request.id}`} className="underline underline-offset-4">
+            Back to request
+          </Link>
+        }
         title="Edit request draft"
-        description={`${request.broker.legalName} · If you save changes, you will need to review and approve the new text before it can be sent.`}
+        description={`${request.broker.legalName} · ${REQUEST_TYPE_LABELS[request.requestType]}`}
       />
-      {!editable ? (
-        <p className="rounded-lg border border-border bg-card p-5 text-sm leading-6 text-muted-foreground">
-          This draft can no longer be edited — it may already have been submitted, or the
-          request is closed. Return to the request page to see its history and the next
-          steps available.
-        </p>
-      ) : request.status === "APPROVED" ? (
-        <form
-          action={returnToDraftAction}
-          className="space-y-4 rounded-lg border border-border bg-card p-5"
+      <div className="grid min-w-0 items-start gap-6 border-t pt-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)]">
+        <aside
+          aria-labelledby="draft-info"
+          className="space-y-3 lg:col-start-2 lg:row-start-1 lg:border-l lg:pl-6"
         >
-          <input name="requestId" type="hidden" value={request.id} />
-          <p className="text-sm leading-6 text-muted-foreground">
-            You have already approved this message, so it cannot be edited as it stands.
-            Withdraw your approval to make changes. If sending has already started, check
-            its outcome on the request page first.
-          </p>
-          <Button>Withdraw approval and edit</Button>
-        </form>
-      ) : snapshot ? (
-        <div className="rounded-lg border border-border bg-card p-5 md:p-6">
-          <DraftForm
-            initial={{
-              requestId: request.id,
-              previousSnapshotId: snapshot.id,
-              subject: scopedPostal ? "" : snapshot.subject,
-              body: scopedPostal ? "" : snapshot.body,
-            }}
-            canRegenerate
-            regenerateOnly={scopedPostal}
-          />
+          <h2 id="draft-info" className="font-heading text-base font-semibold">
+            {snapshot ? `Version ${snapshot.version}` : "Draft details"}
+          </h2>
+          <dl className="grid gap-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-2 lg:grid-cols-1">
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Profile</dt>
+              <dd>{request.profile.displayName}</dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Delivery</dt>
+              <dd>{REQUEST_CHANNEL_LABELS[request.channel]}</dd>
+            </div>
+          </dl>
+          {editable && (
+            <p className="text-sm leading-6 text-muted-foreground">
+              Saving a draft never submits it. Even if you approved a previous letter, you
+              must approve the new version separately.
+            </p>
+          )}
+        </aside>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          {!editable ? (
+            <p className="rounded-lg border border-border bg-card p-5 text-sm leading-6 text-muted-foreground">
+              This draft can no longer be edited. Return to the request to check for a
+              submission, a pending send or a closed request.
+            </p>
+          ) : request.status === "APPROVED" ? (
+            <form
+              action={returnToDraftAction}
+              className="space-y-4 rounded-lg border border-border bg-card p-5"
+            >
+              <input name="requestId" type="hidden" value={request.id} />
+              <p className="text-sm leading-6 text-muted-foreground">
+                You have already approved this message, so it cannot be edited as it
+                stands. Withdraw your approval to make changes. If sending has already
+                started, check its outcome on the request page first.
+              </p>
+              <Button>Withdraw approval and edit</Button>
+            </form>
+          ) : snapshot ? (
+            <DraftForm
+              initial={{
+                requestId: request.id,
+                previousSnapshotId: snapshot.id,
+                subject: scopedPostal ? "" : snapshot.subject,
+                body: scopedPostal ? "" : snapshot.body,
+              }}
+              regenerateOnly={scopedPostal}
+            />
+          ) : (
+            <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">
+              There is no saved message text for this request. Return to the request page
+              and start a new draft.
+            </p>
+          )}
         </div>
-      ) : (
-        <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">
-          There is no saved message text for this request. Return to the request page and
-          start a new draft.
-        </p>
-      )}
+      </div>
     </div>
   );
 }
