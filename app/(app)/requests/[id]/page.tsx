@@ -130,7 +130,7 @@ export default async function RequestDetailPage({
             { term: "Request", description: access.request.id },
             {
               term: "Type",
-              description: access.REQUEST_TYPE_LABELS[request.requestType],
+              description: REQUEST_TYPE_LABELS[access.request.requestType],
             },
             { term: "Jurisdiction", description: access.request.jurisdiction.name },
             {
