@@ -122,8 +122,8 @@ export default async function ManualSubmissionPage({
                 Review broker-specific sources and instructions
               </Link>
               <p className="text-sm text-muted-foreground">
-                Approval alone submits nothing. Share only the required details. Leave out
-                identity documents by default.
+                Approval alone has not submitted anything. Share only the required
+                details. Leave out identity documents by default.
               </p>
               {request.channel === "DROP" ? (
                 <p className="text-sm leading-6">

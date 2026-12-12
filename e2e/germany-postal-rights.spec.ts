@@ -300,6 +300,10 @@ for (const scenario of cases) {
       await page.getByRole("button", { name: "Approve for manual submission" }).click();
       await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
       await page.getByRole("link", { name: "Submit manually", exact: true }).click();
+      await expect(page).toHaveURL(`/requests/${id}/submit`);
+      await expect(
+        page.getByRole("heading", { name: "Submit your approved request" })
+      ).toBeVisible();
       await expect(page.getByText(scenario.destination)).toBeVisible();
       if (scenario.type === "ACCESS") {
         const method = await db.brokerContactMethod.findFirstOrThrow({
