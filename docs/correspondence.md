@@ -19,6 +19,41 @@ The original sender is untrusted. Verify sender claims and instructions outside
 the application. Identity uploads remain optional and require a confirmed
 verification request, the corresponding current request state and explicit consent.
 
+## Finding brokers to ask
+
+From **Dashboard** or **Brokers**, select **Find brokers I can ask**. This
+reads the internal catalogue for the active profile. It does not search for
+personal records, create a draft, allocate a reply address or contact a broker.
+A reviewed route needs an active method, matching ACCESS coverage, a current
+rule and a published letter. Email also needs the existing sending switches.
+A scoped postal method can require a saved employer and a separate reply
+contact. Results show the latest broker reviews first. A review-due notice
+means the source should be checked again.
+
+Choose one broker. Check the recipient, matching details and where replies go.
+Preparing a draft is a separate step. Review the exact message and recipient
+before approving. Email approval queues that message. Web and postal routes
+need your own submission and a separate record of the date. If the route or
+profile changed, repeat the selection. No result or an empty list says
+anything about which companies hold a record for you.
+
+## Recording an access finding
+
+Open a reply to the submitted access request and check its source. Confirm the
+reply classification, leaving the request status unchanged if appropriate.
+A complete or partial answer can contain a clear statement about your data.
+In **Data finding**, choose the broker’s explicit answer and confirm it yourself.
+A receipt, ambiguous reply, request for verification, silence, refusal or
+confirmation of a different right is insufficient. Neither a suggested
+classification nor a delivery report ever creates a finding.
+
+The finding records your interpretation of one reply on its received date.
+Replies can disagree. Use **Correct this finding** on the source reply to
+change or withdraw a result. Each correction keeps the earlier entry and
+links its event. Reviewing the classification again makes the old finding
+historical until you explicitly reconfirm. This has no effect on dispatch,
+the request status or the response target.
+
 ## Optional Resend receiving
 
 Initial and follow-up letters use the reply address sealed in their encrypted

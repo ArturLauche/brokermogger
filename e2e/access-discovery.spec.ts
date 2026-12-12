@@ -9,7 +9,7 @@ import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers"
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
-test("finds one reviewed access route, rejects an old choice and records manual portal submission", async ({
+test("finds one access route, rejects a stale choice and records a reply finding after manual submission", async ({
   page,
   baseURL,
 }) => {
@@ -115,6 +115,61 @@ test("finds one reviewed access route, rejects an old choice and records manual 
         where: { relatedRequestId: draft.id, type: "SEND_REQUEST" },
       })
     ).toBe(0);
+    const requestStatus = async () =>
+      (await db.removalRequest.findUniqueOrThrow({ where: { id: draft.id } })).status;
+    const beforeReply = await requestStatus();
+    await expect(
+      page
+        .getByRole("region", { name: "Data findings" })
+        .getByText("Possible, not confirmed")
+    ).toBeVisible();
+    await page.getByRole("tab", { name: "Broker responses" }).click();
+    await page.getByRole("link", { name: "Record a reply", exact: true }).click();
+    await page.getByLabel("Reply subject or label").fill("Access response");
+    await page
+      .getByLabel("Reply text", { exact: true })
+      .fill(
+        "We checked our records. We have no record matching the details in your request."
+      );
+    await page.getByRole("button", { name: "Save reply and review" }).click();
+    await expect(page).toHaveURL(/saved=recorded/);
+    const finding = page.getByRole("region", { name: "Data finding", exact: true });
+    await expect(finding.getByRole("radio")).toHaveCount(0);
+    await page
+      .getByText("Reveal reply (may contain personal data)", { exact: true })
+      .click();
+    await expect(page.getByText(/We checked our records/)).toBeVisible();
+    await page
+      .getByLabel("What does this reply say?")
+      .selectOption("CONFIRMED_COMPLETED");
+    await page.getByLabel(/I reviewed the reply and confirm/).check();
+    await page.getByRole("button", { name: "Confirm response", exact: true }).click();
+    await expect(page).toHaveURL(/saved=confirmed/);
+    await expect(
+      finding.getByText("Possible, not confirmed", { exact: true })
+    ).toBeVisible();
+    const noRecord = finding.getByRole("radio", { name: "Broker reported no record" });
+    await noRecord.check();
+    await finding.getByRole("button", { name: "Record finding" }).click();
+    await expect(finding.getByRole("checkbox")).toBeFocused();
+    await finding.getByRole("checkbox").check();
+    await finding.getByRole("button", { name: "Record finding" }).press("Enter");
+    await expect(finding.getByRole("status")).toHaveText("Finding saved for this reply.");
+    await expect(
+      finding.getByText("Broker reported no record", { exact: true }).first()
+    ).toBeVisible();
+    await finding.getByText("Correct this finding").press("Enter");
+    await finding.getByRole("radio", { name: /Withdraw this finding/ }).check();
+    await finding.getByRole("checkbox").check();
+    await finding.getByRole("button", { name: "Save correction" }).click();
+    await expect(
+      finding.getByText("Possible, not confirmed", { exact: true }).first()
+    ).toBeVisible();
+    await finding.getByText("Finding history").click();
+    await expect(finding.getByRole("listitem")).toHaveCount(2);
+    await page.getByRole("link", { name: "Open request", exact: true }).click();
+    await expect(page.getByRole("link", { name: /Reply received/ })).toBeVisible();
+    expect(await requestStatus()).toBe(beforeReply);
     expect(external).toEqual([]);
   } finally {
     if (brokerId)

@@ -17,6 +17,8 @@ import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { readResponseContent } from "@/lib/responses/content";
 import { notificationPreferences } from "@/lib/notifications/preferences";
 import { lockActiveAccount } from "./access";
+import { ownedReplyWhere } from "./responseScope";
+import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
 import { currentExportInTx } from "./accountExports";
 
 /** Internal generation batch; independent of the user-facing 100-row page limit. */
@@ -440,7 +442,7 @@ async function readSection(
       });
     case "responses": {
       const rows = await tx.brokerResponse.findMany({
-        where: { userId, deletedAt: null, ...pageWhere },
+        where: { ...ownedReplyWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
@@ -485,6 +487,37 @@ async function readSection(
                 r.rawMetadata,
             }
           : {}),
+      }));
+    }
+    case "accessFindings": {
+      const entries = await tx.accessFinding.findMany({
+        where: {
+          ...pageWhere,
+          ...visibleFindingSource(userId),
+          response: {
+            userId,
+            deletedAt: null,
+            removalRequest: { ...ownedRequest, requestType: "ACCESS" },
+          },
+          event: { actorUserId: userId, removalRequest: ownedRequest },
+        },
+        ...paging,
+        select: {
+          ...findingSelect,
+          responseId: true,
+          sourceFileId: true,
+          event: { select: { removalRequestId: true, correctsEventId: true } },
+        },
+      });
+      return entries.map(({ responseId, sourceFileId, event, ...row }) => ({
+        id: row.id,
+        responseId,
+        sourceFileId,
+        ...event,
+        revision: row.revision,
+        reviewRevision: row.reviewRevision,
+        createdAt: row.createdAt,
+        ...(sensitive ? { outcome: readFinding(row).outcome } : {}),
       }));
     }
     case "evidenceFiles": {

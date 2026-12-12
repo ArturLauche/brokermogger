@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RESPONSE_LABELS } from "@/lib/responses/labels";
 import { ConfirmResponseForm, LinkResponseForm } from "../response-forms";
+import { Finding } from "./finding";
 import { deleteResponseAction } from "../actions";
 
 export const metadata = { title: "Review correspondence" };
@@ -243,6 +244,16 @@ export default async function ResponsePage({
         <h2 id="confirm-reply" className="text-xl font-semibold">
           {response.confirmedAt ? "Correct your classification" : "Confirm the outcome"}
         </h2>
+        {response.finding ? (
+          <p className="text-sm leading-6 text-muted-foreground">
+            A clear answer to an access request can include a statement that the broker
+            found no record. Confirm the reply first, then record what it says about your
+            data separately.
+            {response.finding.history.length
+              ? " Saving a new classification moves the current finding into history."
+              : null}
+          </p>
+        ) : null}
         <ConfirmResponseForm
           key={response.classificationRevision}
           initial={{
@@ -259,6 +270,11 @@ export default async function ResponsePage({
           hasContent={hasContent}
         />
       </section>
+      <Finding
+        response={response}
+        formatStamp={formatStamp}
+        saved={query.saved === "finding"}
+      />
       <div className="border-t pt-6">
         <ConfirmSubmitButton
           action={deleteResponseAction}
@@ -267,6 +283,9 @@ export default async function ResponsePage({
           title="Erase this reply"
           description="The reply’s sender, subject, text and private provider data will be erased."
           consequences={[
+            ...(response.finding?.history.length
+              ? ["This also erases every finding and correction based on this reply."]
+              : []),
             "Request status history and separately uploaded evidence remain. An opaque marker prevents provider retries from restoring this reply.",
           ]}
           destructive

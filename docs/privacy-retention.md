@@ -40,3 +40,22 @@ Profile and account deletion require typing `DELETE`. Account deletion commits a
 Cleanup removes identifiers and blind indexes, profile identity, approved message copies, correspondence, private webhook content, notifications, reports, exports and stored objects. Each destructive phase rechecks the pending deletion intent under the account lock. Completion is recorded only after all objects are gone. Failed deletion jobs can be retried by an operator; repeating a deletion request also rearms a terminal job without changing the original request date or stealing a live worker lease. Profile and identifier deletion erase affected personal copies and invalidate exports.
 
 Minimal pseudonymous audit/consent proof and relationship tombstones remain for the disclosed periods. Cleanup does not erase operator-controlled backups or copies already submitted to a broker. Operators must apply their documented backup retention and restore procedure; see [backup and recovery](backup-and-recovery.md) and [private-storage upgrades](upgrade-private-storage.md).
+
+## Findings about broker records
+
+Each access finding keeps one encrypted outcome linked to a source reply
+and the corresponding request event. No extra identifiers or reply copies
+are stored. Audit and request history record the action and correction link
+without the outcome. A file-only finding is hidden at source expiry and
+removed on purge or deletion. Erasing a reply removes all of its findings,
+including corrections. Profile and account cleanup and closed-request
+retention remove findings with their source. A remaining event does not
+reconstruct the finding.
+
+Apply `20261212090000_access_findings` before updating the web app and worker.
+It adds an empty table and erasure triggers. It never interprets existing
+replies. For rollback, retain the table, triggers and encryption keys. Older
+code can still erase the source and its findings. Use the matching application
+and worker again before generating copies that need finding history. Restore
+the database and matching keyring together as described in
+[backup and recovery](backup-and-recovery.md).

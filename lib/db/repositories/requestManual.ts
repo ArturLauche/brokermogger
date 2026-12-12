@@ -1,3 +1,4 @@
+import { verificationReplyWhere } from "./responseScope";
 import { AppError } from "@/lib/core/errors";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
@@ -344,9 +345,7 @@ export async function persistVerificationAction(
       !(await tx.brokerResponse.findFirst({
         where: {
           removalRequestId: request.id,
-          classification: "VERIFICATION_REQUESTED",
-          confirmedAt: { not: null },
-          deletedAt: null,
+          ...verificationReplyWhere(request.userId),
         },
         select: { id: true },
       }))

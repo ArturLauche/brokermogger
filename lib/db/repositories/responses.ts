@@ -1,3 +1,6 @@
+import { ownedReplyWhere } from "./responseScope";
+import { findingBlocker } from "@/lib/responses/findings";
+import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
 import { pauseFollowUpsInTx } from "./requestCancellation";
 import { createNotificationInTx } from "./notifications";
 import { invalidateAccountExportsInTx } from "./accountExports";
@@ -23,7 +26,7 @@ import { loadRequestForDecision } from "./requestDecision";
 import { lockActiveAccount } from "./access";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 
-async function ownedResponseInTx(
+export async function ownedResponseInTx(
   tx: PrismaTransaction,
   actor: ActorContext,
   id: string,
@@ -180,6 +183,14 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           id: true,
           status: true,
           externalReference: true,
+          userId: true,
+          profile: { select: { ownerUserId: true, deletedAt: true } },
+          user: { select: { timezone: true } },
+          brokerId: true,
+          broker: { select: { isDemoData: true } },
+          requestType: true,
+          channel: true,
+          deadlineBasis: true,
           sentAt: true,
           deletedAt: true,
         },
@@ -189,11 +200,22 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
   });
   if (!row) throw new NotFoundError("This response does not exist.");
   requirePermission(actor, "response:read", { ownerUserId: row.userId });
+  const request = row.removalRequest;
+  if (
+    request &&
+    (request.userId !== row.userId ||
+      request.profile.ownerUserId !== row.userId ||
+      request.deletedAt ||
+      request.profile.deletedAt)
+  )
+    throw new NotFoundError("This response does not exist.");
   const evidence = row.evidenceFileId
     ? await prisma.evidenceFile.findFirst({
         where: {
           id: row.evidenceFileId,
           userId: row.userId,
+          removalRequestId: row.removalRequestId,
+          kind: { not: "IDENTITY_DOCUMENT" },
           storageState: "READY",
           deletedAt: null,
           OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
@@ -201,7 +223,31 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
         select: { id: true },
       })
     : null;
+  const content = readResponseContent(row);
+  const finding =
+    request?.requestType === "ACCESS" && request.brokerId === row.brokerId
+      ? {
+          blocker: findingBlocker(
+            request,
+            row,
+            Boolean((content.body.trim() && !content.previewOnly) || evidence)
+          ),
+          history: (
+            await prisma.accessFinding.findMany({
+              where: {
+                responseId: row.id,
+                event: { removalRequestId: request.id, actorUserId: row.userId },
+                ...visibleFindingSource(row.userId),
+              },
+              orderBy: { revision: "desc" },
+              take: 10,
+              select: findingSelect,
+            })
+          ).map(readFinding),
+        }
+      : null;
   return {
+    finding,
     id: row.id,
     removalRequestId: row.removalRequestId,
     receivedAt: row.receivedAt,
@@ -213,7 +259,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
     removalRequest: row.removalRequest,
     broker: row.broker,
     evidenceFileId: evidence?.id ?? null,
-    content: readResponseContent(row),
+    content,
   };
 }
 
@@ -227,9 +273,8 @@ export async function listOwnedResponses(actor: ActorContext, raw: unknown = {})
   );
   const rows = await prisma.brokerResponse.findMany({
     where: {
-      userId: actor.userId,
-      deletedAt: null,
-      user: { status: "ACTIVE", deletionRequestedAt: null },
+      AND: [ownedReplyWhere(actor.userId)],
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
       ...(page.filter === "unmatched"
         ? { removalRequestId: null }
         : page.filter === "review"

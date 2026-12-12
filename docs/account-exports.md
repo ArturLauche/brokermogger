@@ -21,6 +21,13 @@ notice. The confirmation hash and time are stored with the queued export. Change
 missing or more-than-24-hour-old generation approval requires a new confirmation;
 an existing ready file keeps its own 24-hour download window.
 
+The `accessFindings` section contains one entry per retained decision.
+Its ID is the request event ID. The response ID links to the source date
+and the request ID links to the profile. A correction points to its earlier
+event. Compare `reviewRevision` with the reply’s `classificationRevision`
+before treating an entry as current. Only the sensitive copy includes the
+outcome. No reply text is duplicated in this section.
+
 File bytes are not embedded in either JSON copy. The evidence manifest gives
 metadata and authenticated download paths for available original files. Download
 these separately before their individual retention periods expire. Previously
