@@ -5,8 +5,6 @@ import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
 import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { listHousehold } from "@/lib/household/service";
-import { resolveHouseholdInvitationState } from "@/lib/household/status";
-import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { deleteProfileAction } from "../vault/actions";
 import { InvitationForm, MemberActions } from "./household-forms";
 export const metadata = { title: "Household profiles" };
@@ -40,15 +38,7 @@ export default async function HouseholdPage() {
             </div>
           )}
           {members.map((member) => {
-            const consent = member.consents[0];
-            const bound =
-              (consent?.scope as { profileDigest?: string } | undefined)
-                ?.profileDigest === profileIdentityDigest(member.profile);
-            const invitationState = resolveHouseholdInvitationState({
-              bound,
-              invitationExpired: member.invitationExpired,
-              consentStatus: consent?.status,
-            });
+            const { invitationState } = member;
             return (
               <article
                 key={member.id}

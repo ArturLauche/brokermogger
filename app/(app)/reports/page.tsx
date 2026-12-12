@@ -77,7 +77,7 @@ export default async function ReportsPage({
             format: "JSON",
             submissionKey: randomUUID(),
           }}
-          profiles={profiles}
+          profiles={profiles.map(({ id, displayName }) => ({ id, displayName }))}
           timeZone={timeZone}
         />
       </section>

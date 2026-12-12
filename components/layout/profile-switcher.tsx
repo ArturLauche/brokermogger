@@ -12,6 +12,7 @@ import type { ConsentStatus, ProfileKind } from "@prisma/client";
 import { ChevronsUpDownIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 
+import type { HouseholdInvitationUiState } from "@/lib/household/status";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export interface ProfileSummary {
   displayName: string;
   kind: ProfileKind;
   consentStatus: ConsentStatus;
+  invitation?: HouseholdInvitationUiState;
 }
 
 export interface ProfileSwitcherProps {
@@ -186,11 +188,19 @@ function ProfileEntry({ profile }: { profile: ProfileSummary }) {
           </span>
           <Badge variant="outline">{ownershipLabel(profile)}</Badge>
         </span>
-        <StatusBadge
-          kind="consent"
-          status={profile.consentStatus}
-          srPrefix="Consent status"
-        />
+        {profile.invitation ? (
+          <StatusBadge
+            kind="householdInvitation"
+            status={profile.invitation}
+            srPrefix="Invitation status"
+          />
+        ) : (
+          <StatusBadge
+            kind="consent"
+            status={profile.consentStatus}
+            srPrefix="Consent status"
+          />
+        )}
       </span>
     </DropdownMenuRadioItem>
   );

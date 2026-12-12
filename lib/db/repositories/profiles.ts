@@ -39,6 +39,16 @@ export async function listProfilesForActor(actor: ActorContext) {
       deletedAt: null,
       owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
     },
+    select: {
+      id: true,
+      displayName: true,
+      kind: true,
+      isPrimary: true,
+      consentStatus: true,
+      countryCode: true,
+      region: true,
+      residencyConfirmed: true,
+    },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
   });
 }

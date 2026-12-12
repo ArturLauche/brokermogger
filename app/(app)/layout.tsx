@@ -12,6 +12,8 @@ import { operatorNavigation } from "@/app/_lib/operator-navigation";
 import { APP_NAV_ITEMS } from "@/components/layout/navigation";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
 import { listProfilesForActor } from "@/lib/db/repositories/profiles";
+import { listHousehold } from "@/lib/household/service";
+import { pickActiveProfile } from "@/lib/profiles/resolveActive";
 import { ACTIVE_PROFILE_COOKIE } from "@/lib/profiles/active";
 import { maskEmail } from "@/lib/security/masking";
 
@@ -35,11 +37,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   }
 
   const cookieId = jar.get(ACTIVE_PROFILE_COOKIE)?.value;
-  const active =
-    profiles.find((profile) => profile.id === cookieId)?.id ??
-    profiles.find((profile) => profile.isPrimary)?.id ??
-    profiles[0]?.id ??
-    null;
+  const active = pickActiveProfile(profiles, cookieId)?.id ?? null;
+  const members = profiles.some((profile) => profile.kind === "HOUSEHOLD_ADULT")
+    ? await listHousehold(actor)
+    : [];
+  const invitations = new Map(
+    members.map((member) => [member.profileId, member.invitationState.kind])
+  );
   const maskedEmail = maskEmail(user.email);
 
   return (
@@ -54,6 +58,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         displayName: profile.displayName,
         kind: profile.kind,
         consentStatus: profile.consentStatus,
+        ...(profile.kind === "HOUSEHOLD_ADULT"
+          ? { invitation: invitations.get(profile.id) ?? "NEW_INVITATION_REQUIRED" }
+          : {}),
       }))}
       activeProfileId={active}
       navItems={[...APP_NAV_ITEMS, ...operatorNavigation(actor)]}

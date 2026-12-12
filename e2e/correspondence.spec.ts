@@ -371,7 +371,11 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.goto(`${requestUrl}/edit`);
   await expect(page.getByRole("button", { name: "Save and review" })).toHaveCount(0);
 
-  await page.goto("/reports");
+  const picker = await page.goto("/reports");
+  // The client-side profile picker has no need for encrypted fields or lookup indexes.
+  expect(await picker!.text()).not.toMatch(
+    /legalNameEnc|contactEmailEnc|legalNameBi|contactEmailBi|residencyNote/
+  );
   const originalStart = await page.getByLabel("From", { exact: true }).inputValue();
   const originalEnd = await page.getByLabel("To, inclusive").inputValue();
   await page.getByLabel("To, inclusive").fill("2020-01-01");

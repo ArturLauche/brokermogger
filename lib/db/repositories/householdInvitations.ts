@@ -13,6 +13,7 @@ import { encryptedProfileFields } from "@/lib/profiles/fields";
 import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { blindIndex, decryptField, encryptField, sha256Hex } from "@/lib/security/crypto";
 import { maskIdentifier } from "@/lib/security/masking";
+import { ownedHouseholdMemberWhere } from "./household";
 import { lockActiveAccount } from "./access";
 import { appendConsentRecordInTx } from "./consent";
 import { revokeProfileConsentInTx } from "./profileConsent";
@@ -147,28 +148,47 @@ export async function createAdultInvitation(
   });
 }
 
+async function lockManagedMember(
+  tx: PrismaTransaction,
+  actor: ActorContext,
+  memberId: string
+) {
+  const ref = await tx.householdMember.findFirst({
+    where: { id: memberId, deletedAt: null },
+    select: { ownerUserId: true },
+  });
+  if (!ref) throw new NotFoundError();
+  requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
+  await lockActiveAccount(tx, ref.ownerUserId);
+  const member = await tx.householdMember.findFirst({
+    where: { id: memberId, ...ownedHouseholdMemberWhere(ref.ownerUserId) },
+    select: { id: true, profileId: true, ownerUserId: true },
+  });
+  if (!member) throw new NotFoundError();
+  return member;
+}
+
 export async function resendAdultInvitation(
   actor: ActorContext,
   memberId: string,
   tokenHash: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const ref = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null },
-      select: { ownerUserId: true },
+    const member = await lockManagedMember(tx, actor, memberId);
+    const profile = await tx.userProfile.findFirst({
+      where: { id: member.profileId, ownerUserId: member.ownerUserId, deletedAt: null },
+      select: {
+        id: true,
+        contactEmailEnc: true,
+        legalNameEnc: true,
+        residencyConfirmed: true,
+        contactEmailBi: true,
+        legalNameBi: true,
+        countryCode: true,
+        region: true,
+      },
     });
-    if (!ref) throw new NotFoundError();
-    requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
-    await lockActiveAccount(tx, ref.ownerUserId);
-    const member = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null, profile: { deletedAt: null } },
-      include: { profile: true },
-    });
-    if (
-      !member?.profile.contactEmailEnc ||
-      !member.profile.legalNameEnc ||
-      !member.profile.residencyConfirmed
-    )
+    if (!profile?.contactEmailEnc || !profile.legalNameEnc || !profile.residencyConfirmed)
       throw new AppError({
         code: "CONFLICT",
         message:
@@ -180,24 +200,18 @@ export async function resendAdultInvitation(
       actor.userId,
       "A new household invitation replaced previous permission. New approval is required after acceptance."
     );
-    const email = decryptField(member.profile.contactEmailEnc, {
+    const email = decryptField(profile.contactEmailEnc, {
       table: "UserProfile",
       column: "contactEmailEnc",
       recordId: member.profileId,
     });
-    return createInvitationInTx(tx, actor, member.profile, member.id, email, tokenHash);
+    return createInvitationInTx(tx, actor, profile, member.id, email, tokenHash);
   });
 }
 
 export async function revokeAdultConsent(actor: ActorContext, memberId: string) {
   return prisma.$transaction(async (tx) => {
-    const ref = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null },
-      select: { ownerUserId: true, profileId: true },
-    });
-    if (!ref) throw new NotFoundError();
-    requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
-    await lockActiveAccount(tx, ref.ownerUserId);
+    const ref = await lockManagedMember(tx, actor, memberId);
     await revokeProfileConsentInTx(
       tx,
       ref.profileId,
@@ -205,6 +219,23 @@ export async function revokeAdultConsent(actor: ActorContext, memberId: string) 
       "The account holder withdrew household permission. New requests and queued sends are blocked."
     );
   });
+}
+
+// A consent is usable only for its recorded adult and the inviting account.
+function matchesInvitation(consent: {
+  requestedByUserId: string;
+  profileId: string;
+  profile: { ownerUserId: string; kind: string; deletedAt: Date | null };
+  householdMember: { ownerUserId: string; profileId: string; deletedAt: Date | null };
+}) {
+  return (
+    !consent.profile.deletedAt &&
+    !consent.householdMember.deletedAt &&
+    consent.profile.kind === "HOUSEHOLD_ADULT" &&
+    consent.profile.ownerUserId === consent.requestedByUserId &&
+    consent.householdMember.ownerUserId === consent.requestedByUserId &&
+    consent.householdMember.profileId === consent.profileId
+  );
 }
 
 export async function decideInvitationRecord(input: HouseholdDecisionInput) {
@@ -220,8 +251,7 @@ export async function decideInvitationRecord(input: HouseholdDecisionInput) {
       where: { tokenHash: sha256Hex(input.token) },
       include: { profile: true, householdMember: true },
     });
-    if (consent.profile.deletedAt || consent.householdMember.deletedAt)
-      throw new NotFoundError();
+    if (!matchesInvitation(consent)) throw new NotFoundError();
     const scope = consent.scope as { profileDigest?: string };
     if (input.decision === "revoke") {
       if (consent.status !== "VERIFIED")
@@ -315,10 +345,16 @@ export async function readPublicInvitation(tokenHash: string) {
       expiresAt: true,
       scope: true,
       requestedBy: { select: { status: true, deletionRequestedAt: true } },
-      householdMember: { select: { deletedAt: true } },
+      requestedByUserId: true,
+      profileId: true,
+      householdMember: {
+        select: { deletedAt: true, ownerUserId: true, profileId: true },
+      },
       profile: {
         select: {
           deletedAt: true,
+          ownerUserId: true,
+          kind: true,
           legalNameBi: true,
           contactEmailBi: true,
           countryCode: true,
@@ -332,8 +368,7 @@ export async function readPublicInvitation(tokenHash: string) {
     !consent ||
     consent.requestedBy.status !== "ACTIVE" ||
     consent.requestedBy.deletionRequestedAt ||
-    consent.profile.deletedAt ||
-    consent.householdMember.deletedAt
+    !matchesInvitation(consent)
   )
     return null;
   const matches =

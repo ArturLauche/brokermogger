@@ -265,6 +265,13 @@ test.describe("profile and household workflows", () => {
       ).toBeVisible();
       await page.reload();
       await expect(page.getByText("Permission granted", { exact: true })).toBeVisible();
+      const profiles = page.getByRole("button", { name: /^Active profile/ });
+      await profiles.press("Enter");
+      await expect(
+        page.getByRole("menuitemradio").filter({ hasText: "Permission granted" })
+      ).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(profiles).toBeFocused();
       const withdraw = page.getByRole("button", {
         name: "Withdraw permission",
         exact: true,
@@ -309,6 +316,11 @@ test.describe("profile and household workflows", () => {
       ).toBeVisible();
       await page.reload();
       await expect(page.getByText("Permission withdrawn", { exact: true })).toBeVisible();
+      await profiles.press("Enter");
+      await expect(
+        page.getByRole("menuitemradio").filter({ hasText: "Permission withdrawn" })
+      ).toHaveCount(1);
+      await page.keyboard.press("Escape");
     } finally {
       await context.close();
     }

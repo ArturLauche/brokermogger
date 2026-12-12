@@ -18,6 +18,7 @@ import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { readResponseContent } from "@/lib/responses/content";
 import { notificationPreferences } from "@/lib/notifications/preferences";
 import { lockActiveAccount } from "./access";
+import { ownedHouseholdMemberWhere } from "./household";
 import { ownedReportWhere } from "./reportScope";
 import { ownedReplyWhere } from "./responseScope";
 import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
@@ -246,7 +247,7 @@ async function readSection(
     }
     case "householdMembers": {
       const rows = await tx.householdMember.findMany({
-        where: { ownerUserId: userId, deletedAt: null, ...pageWhere },
+        where: { ...ownedHouseholdMemberWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
@@ -275,7 +276,12 @@ async function readSection(
     }
     case "householdConsents": {
       const rows = await tx.householdConsent.findMany({
-        where: { requestedByUserId: userId, ...pageWhere },
+        where: {
+          requestedByUserId: userId,
+          profile: ownedProfile,
+          householdMember: ownedHouseholdMemberWhere(userId),
+          ...pageWhere,
+        },
         ...paging,
         select: {
           id: true,
