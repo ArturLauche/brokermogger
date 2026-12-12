@@ -77,7 +77,7 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
       legalRuleVersion: true,
       templateVersion: { include: { template: { select: { requestType: true } } } },
       responses: {
-        where: { deletedAt: null },
+        where: { userId: ref.userId, deletedAt: null },
         orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
         take: 25,
         select: {
@@ -89,7 +89,9 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
           deletedAt: true,
         },
       },
-      _count: { select: { responses: { where: { deletedAt: null } } } },
+      _count: {
+        select: { responses: { where: { userId: ref.userId, deletedAt: null } } },
+      },
       outboundEmails: {
         where: {
           dispatchState: { in: UNCERTAIN_DISPATCH_STATES },
@@ -247,6 +249,7 @@ export interface RequestEventInput {
   actorUserId: string | null;
   message: string | null;
   payload?: Record<string, unknown>;
+  correctsEventId?: string;
 }
 
 async function lockRequestEventChain(
@@ -273,6 +276,10 @@ export async function appendRequestEventInTx(
   const createdAt = new Date(
     Math.max(Date.now(), (previous?.createdAt.getTime() ?? 0) + 1)
   );
+  // Include the correction link in the hashed payload, preserving older canonical rows.
+  const payload = input.correctsEventId
+    ? { ...input.payload, correctsEventId: input.correctsEventId }
+    : (input.payload ?? {});
   const canonical = canonicalJson({
     removalRequestId: input.removalRequestId,
     type: input.type,
@@ -281,7 +288,7 @@ export async function appendRequestEventInTx(
     actorType: input.actorType,
     actorUserId: input.actorUserId,
     message: input.message,
-    payload: input.payload ?? {},
+    payload,
     createdAt,
   });
   const hash = chainHash(previous?.hash ?? null, canonical);
@@ -295,7 +302,8 @@ export async function appendRequestEventInTx(
       actorType: input.actorType,
       actorUserId: input.actorUserId,
       message: input.message,
-      payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+      payload: payload as Prisma.InputJsonValue,
+      correctsEventId: input.correctsEventId ?? null,
       prevHash: previous?.hash ?? null,
       hash,
       createdAt,

@@ -8,6 +8,7 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { isCrossAccountAccess, requirePermission } from "@/lib/permissions/policy";
 import { recordAuditOrThrow } from "@/lib/audit/service";
+import { verificationReplyWhere } from "./responseScope";
 import { invalidateAccountExportsInTx } from "./accountExports";
 import { lockActiveAccount } from "./access";
 import { evidenceListSchema } from "@/lib/evidence/queries";
@@ -190,11 +191,7 @@ export async function hasPendingVerification(actor: ActorContext, requestId: str
         id: requestId,
         status: "BROKER_REQUESTED_VERIFICATION",
         responses: {
-          some: {
-            classification: "VERIFICATION_REQUESTED",
-            confirmedAt: { not: null },
-            deletedAt: null,
-          },
+          some: verificationReplyWhere(request.userId),
         },
       },
       select: { id: true },
@@ -271,11 +268,7 @@ export async function createPrivateFileIntent(
             deletedAt: null,
             status: "BROKER_REQUESTED_VERIFICATION",
             responses: {
-              some: {
-                classification: "VERIFICATION_REQUESTED",
-                confirmedAt: { not: null },
-                deletedAt: null,
-              },
+              some: verificationReplyWhere(input.userId),
             },
           },
           select: { profileId: true },

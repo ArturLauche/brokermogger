@@ -13,6 +13,8 @@ import { LetterPreview } from "@/components/common/letter-preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
+import { listRequestFindings } from "@/lib/db/repositories/accessFindings";
+import { FINDING_LABELS } from "@/lib/responses/findings";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import {
   getRequestAccessSummary,
@@ -149,6 +151,9 @@ export default async function RequestDetailPage({
     Promise.all([
       listRequestEvents(actor, request.id, { cursor: historyCursor }),
       listRequestSubmissions(actor, request.id, { cursor: submissionCursor }),
+      request.requestType === "ACCESS" && request._count.responses
+        ? listRequestFindings(actor, request.id)
+        : [],
     ])
   );
   if (!historyResult.ok)
@@ -158,7 +163,7 @@ export default async function RequestDetailPage({
         path={`/requests/${request.id}`}
       />
     );
-  const [history, submissions] = historyResult.value;
+  const [history, submissions, findings] = historyResult.value;
 
   const canManage = can(actor, "request:update", { ownerUserId: request.userId }).allowed;
   const receipt =
@@ -310,9 +315,71 @@ export default async function RequestDetailPage({
           </section>
         </div>
         <aside
-          aria-label="Dates and reminders"
+          aria-label={
+            request.requestType === "ACCESS" && !request.broker.isDemoData
+              ? "Data findings, dates and reminders"
+              : "Dates and reminders"
+          }
           className="min-w-0 space-y-5 border-t pt-4 @4xl:border-t-0 @4xl:border-l @4xl:pt-1 @4xl:pl-5 @5xl:pl-8"
         >
+          {request.requestType === "ACCESS" && !request.broker.isDemoData ? (
+            <section
+              aria-labelledby="access-results"
+              className="space-y-2 border-b pb-4 text-sm"
+            >
+              <h2 className="font-semibold" id="access-results">
+                Data findings
+              </h2>
+              {findings.length ? (
+                <>
+                  <ul className="divide-y">
+                    {findings.map(({ responseId, receivedAt, receivedOn, finding }) => (
+                      <li key={responseId} className="space-y-1 py-2">
+                        <p className="font-medium">
+                          {FINDING_LABELS[finding?.outcome ?? "UNCONFIRMED"]}
+                        </p>
+                        <Link
+                          className="underline underline-offset-4"
+                          href={`/responses/${responseId}#access-finding`}
+                        >
+                          Reply received{" "}
+                          {receivedOn
+                            ? formatIsoDate(receivedOn)
+                            : formatStamp(receivedAt)}
+                        </Link>
+                        <p className="text-muted-foreground">
+                          {finding
+                            ? `Recorded by you on ${formatStamp(finding.createdAt)}`
+                            : "Review changed. Check this reply again."}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  {findings.length === 3 ? (
+                    <Link className="text-sm underline" href="/responses">
+                      Latest three sources shown. Browse all replies
+                    </Link>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p>{FINDING_LABELS.UNCONFIRMED}</p>
+                  <p className="text-muted-foreground">
+                    Only a broker’s explicit reply can confirm what it holds. Record the
+                    answer when reviewing that reply.
+                  </p>
+                  {request.responses[0] ? (
+                    <Link
+                      className="inline-block py-1 underline"
+                      href={`/responses/${request.responses[0].id}`}
+                    >
+                      Review the latest reply
+                    </Link>
+                  ) : null}
+                </>
+              )}
+            </section>
+          ) : null}
           <section aria-labelledby="response-clock" className="space-y-2">
             <h2 id="response-clock" className="font-semibold tracking-tight">
               {responseTargetLabel(request.deadlineIsEstimate)}

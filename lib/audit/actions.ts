@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = [
   "request.manual_review_resolved",
   "broker_response.recorded",
   "broker_response.confirmed",
+  "broker_response.finding_recorded",
   "broker_response.matched",
   "broker_response.deleted",
 

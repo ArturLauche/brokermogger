@@ -1152,6 +1152,7 @@ model RemovalRequestEvent {
   payload     Json      @default("{}")
 
   correctsEventId String?
+  accessFinding   AccessFinding?
 
   prevHash String?
   hash     String
@@ -1261,10 +1262,30 @@ model BrokerResponse {
   removalRequest RemovalRequest? @relation(fields: [removalRequestId], references: [id], onDelete: Cascade)
   broker         Broker?         @relation(fields: [brokerId], references: [id])
   webhookEvents  EmailWebhookEvent[]
+  accessFindings AccessFinding[]
 
   @@index([removalRequestId, receivedAt])
   @@index([classification])
   @@index([userId, createdAt, id])
+}
+
+/// Private, erasable side of one hash-chained request event. A correction adds a row.
+/// The event id binds attribution and time. No copy of the message is stored.
+model AccessFinding {
+  id             String   @id
+  responseId     String
+  sourceFileId   String?
+  revision       Int
+  reviewRevision Int
+  outcomeEnc     String
+  createdAt      DateTime @default(now())
+
+  event      RemovalRequestEvent @relation(fields: [id], references: [id], onDelete: Cascade)
+  response   BrokerResponse      @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  sourceFile EvidenceFile?       @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+
+  @@unique([responseId, revision])
+  @@index([sourceFileId])
 }
 
 /// Random reply addresses belong to one account; message references never identify an owner.
@@ -1326,6 +1347,7 @@ model EvidenceFile {
   reports        Report[]
   exports        AccountExport[]
   manualSubmissions ManualSubmission[]
+  accessFindings AccessFinding[]
 
   @@index([userId, kind])
   @@index([removalRequestId])

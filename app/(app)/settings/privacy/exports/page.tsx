@@ -70,6 +70,10 @@ export default async function AccountExportsPage({
         >
           Create an export
         </h2>
+        <p className="text-sm leading-6 text-muted-foreground">
+          Masked copies include dates and links between access findings and replies. Only
+          a sensitive copy includes the recorded answers and corrections.
+        </p>
         <ExportForm
           key={query.queued ?? query.removed ?? "new"}
           submissionKey={randomUUID()}

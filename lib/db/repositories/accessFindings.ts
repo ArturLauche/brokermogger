@@ -1,0 +1,191 @@
+import { recordAuditOrThrow } from "@/lib/audit/service";
+import { assertCurrentProfileConsent } from "@/lib/consent/current";
+import { AppError, NotFoundError } from "@/lib/core/errors";
+import { prisma } from "@/lib/db/client";
+import type { ActorContext } from "@/lib/permissions/actor";
+import { readResponseContent } from "@/lib/responses/content";
+import { findingBlocker, findingSchema } from "@/lib/responses/findings";
+import { parseWithSchema } from "@/lib/validation/form";
+import { appendAuditLogInTransaction } from "./audit";
+import { requirePermission } from "@/lib/permissions/policy";
+import { entityIdSchema } from "@/lib/validation/ids";
+import {
+  findingSelect,
+  readFinding,
+  sealOutcome,
+  visibleFindingSource,
+} from "./findingSource";
+import { loadRequestForDecision } from "./requestDecision";
+import { appendRequestEventInTx } from "./requests";
+import { ownedResponseInTx } from "./responses";
+
+function conflict(message: string): never {
+  throw new AppError({ code: "CONFLICT", message });
+}
+
+/** Serialize review, correction, erasure and revocation on the existing account lock. */
+export async function recordAccessFinding(actor: ActorContext, raw: unknown) {
+  const input = parseWithSchema(findingSchema, raw);
+  return prisma.$transaction(async (tx) => {
+    const response = await ownedResponseInTx(
+      tx,
+      actor,
+      input.responseId,
+      "response:confirm"
+    );
+    if (response.removalRequestId !== input.requestId)
+      throw new NotFoundError("This reply does not belong to that request.");
+    const request = await loadRequestForDecision(
+      tx,
+      actor,
+      input.requestId,
+      "request:recordOutcome"
+    );
+    assertCurrentProfileConsent(request.profile);
+    if (response.classificationRevision !== input.expectedReviewRevision)
+      conflict(
+        "The reply review changed. Reload the reply and check the new classification."
+      );
+
+    const content = readResponseContent(response);
+    let sourceFileId: string | null = null;
+    if ((!content.body.trim() || content.previewOnly) && response.evidenceFileId) {
+      // A file purge must finish before this check or erase the finding after commit.
+      await tx.$executeRaw`SELECT 1 FROM "EvidenceFile" WHERE id = ${response.evidenceFileId} FOR SHARE`;
+      const file = await tx.evidenceFile.findFirst({
+        where: {
+          id: response.evidenceFileId,
+          userId: actor.userId,
+          removalRequestId: request.id,
+          kind: { not: "IDENTITY_DOCUMENT" },
+          storageState: "READY",
+          deletedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        select: { id: true },
+      });
+      sourceFileId = file?.id ?? null;
+    }
+    const blocker = findingBlocker(
+      request,
+      response,
+      Boolean((content.body.trim() && !content.previewOnly) || sourceFileId)
+    );
+    if (blocker) conflict(blocker);
+
+    const latest = await tx.accessFinding.findFirst({
+      where: { responseId: response.id },
+      orderBy: { revision: "desc" },
+      select: findingSelect,
+    });
+    const revision = (latest?.revision ?? 0) + 1;
+    const same =
+      latest &&
+      latest.reviewRevision === input.expectedReviewRevision &&
+      readFinding(latest).outcome === input.outcome;
+    if ((latest?.revision ?? 0) !== input.expectedFindingRevision) {
+      if (same && latest.revision === input.expectedFindingRevision + 1) return;
+      conflict("The finding changed. Reload the reply before making a correction.");
+    }
+    if (same) return;
+    if (
+      input.outcome === "UNCONFIRMED" &&
+      (!latest || latest.reviewRevision !== input.expectedReviewRevision)
+    )
+      conflict("This reply has no current finding to withdraw.");
+
+    const event = await appendRequestEventInTx(tx, {
+      removalRequestId: request.id,
+      type: latest ? "CORRECTION" : "NOTE",
+      fromStatus: request.status,
+      toStatus: request.status,
+      actorType: "USER",
+      actorUserId: actor.userId,
+      message: latest
+        ? "The account holder corrected an access finding."
+        : "The account holder recorded an access finding.",
+      payload: {
+        responseId: response.id,
+        revision,
+        reviewRevision: response.classificationRevision,
+      },
+      ...(latest ? { correctsEventId: latest.id } : {}),
+    });
+    await tx.accessFinding.create({
+      data: {
+        id: event.id,
+        responseId: response.id,
+        revision,
+        reviewRevision: response.classificationRevision,
+        sourceFileId,
+        outcomeEnc: sealOutcome(event.id, input.outcome),
+      },
+    });
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "broker_response.finding_recorded",
+        resourceType: "broker_response",
+        resourceId: response.id,
+        metadata: { revision, eventId: event.id },
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
+  });
+}
+
+/** Report each source independently. Different replies can give different answers. */
+export async function listRequestFindings(actor: ActorContext, rawId: string) {
+  requirePermission(actor, "response:read", { ownerUserId: actor.userId });
+  const requestId = parseWithSchema(entityIdSchema, rawId);
+  const scope = {
+    event: { removalRequestId: requestId, actorUserId: actor.userId },
+    ...visibleFindingSource(actor.userId),
+  };
+  const rows = await prisma.brokerResponse.findMany({
+    where: {
+      userId: actor.userId,
+      deletedAt: null,
+      removalRequestId: requestId,
+      removalRequest: {
+        userId: actor.userId,
+        requestType: "ACCESS",
+        deletedAt: null,
+        user: { status: "ACTIVE", deletedAt: null, deletionRequestedAt: null },
+        profile: { ownerUserId: actor.userId, deletedAt: null },
+      },
+      accessFindings: { some: scope },
+    },
+    select: {
+      id: true,
+      brokerId: true,
+      removalRequest: { select: { brokerId: true } },
+      classificationRevision: true,
+      receivedOn: true,
+      receivedAt: true,
+      accessFindings: {
+        where: scope,
+        select: findingSelect,
+        orderBy: { revision: "desc" },
+        take: 1,
+      },
+    },
+    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+    take: 3,
+  });
+  return rows.flatMap((row) => {
+    const latest = row.accessFindings[0];
+    if (!latest || row.brokerId !== row.removalRequest?.brokerId) return [];
+    return [
+      {
+        responseId: row.id,
+        receivedOn: row.receivedOn,
+        receivedAt: row.receivedAt,
+        finding:
+          latest.reviewRevision === row.classificationRevision
+            ? readFinding(latest)
+            : null,
+      },
+    ];
+  });
+}
