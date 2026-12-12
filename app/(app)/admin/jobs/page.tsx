@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/table";
 import { getAdminJobs, getAdminOperationalMetrics } from "@/lib/admin/service";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { JobStatus, JobType } from "@prisma/client";
 import { ListFilters } from "@/components/common/list-filters";
@@ -34,7 +34,7 @@ export default async function AdminJobsPage({
     error?: string;
   }>;
 }) {
-  const actor = await requireRole("INSTANCE_ADMIN");
+  const actor = await requireAdminPage("admin:job:read");
   const { formatStamp } = await getDateFormatter();
   const params = await searchParams;
   const result = await readListResult(

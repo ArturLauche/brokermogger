@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { isAppError } from "@/lib/core/errors";
 import { getTemplateAdministration } from "@/lib/db/repositories/adminTemplates";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
@@ -27,7 +27,7 @@ export default async function TemplateHistoryPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ saved?: string; cursor?: string }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:template:read");
   const filters = await searchParams;
   const parsedId = entityIdSchema.safeParse((await params).id);
   if (!parsedId.success) notFound();

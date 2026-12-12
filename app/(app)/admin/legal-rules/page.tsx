@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { listLegalRuleAdministration } from "@/lib/db/repositories/adminLegalRules";
 import { listActiveJurisdictions } from "@/lib/db/repositories/catalog";
 import { formatIsoDate } from "@/lib/format/datetime";
@@ -30,7 +30,7 @@ export default async function AdminLegalRulesPage({
     cursor?: string;
   }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:legalRule:read");
   const filters = await searchParams;
   const [result, jurisdictions] = await Promise.all([
     readListResult(listLegalRuleAdministration(actor, filters)),
