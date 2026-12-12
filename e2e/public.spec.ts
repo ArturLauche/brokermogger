@@ -264,7 +264,7 @@ test("narrow keyboard access to coverage and sign-in recovery without scripts", 
   baseURL,
 }) => {
   const context = await browser.newContext({
-    baseURL,
+    ...(baseURL ? { baseURL } : {}),
     javaScriptEnabled: false,
     viewport: { width: 320, height: 740 },
     colorScheme: "dark",
