@@ -3,11 +3,10 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/common/page-header";
 import { getSessionUser, requireActorOrRedirect } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
-import { getOwnedProfile } from "@/lib/db/repositories/profiles";
-import { requirePermission } from "@/lib/permissions/policy";
-import { decryptField } from "@/lib/security/crypto";
+import { getProfileEditorSummary } from "@/lib/db/repositories/profiles";
 import { maskEmail } from "@/lib/security/masking";
-import { EditProfileForm } from "./profile-form";
+import { StatusBadge } from "@/components/common/status-badge";
+import { ProfileEditor } from "./profile-form";
 export const metadata = { title: "Edit profile" };
 export default async function EditProfilePage({
   params,
@@ -15,50 +14,47 @@ export default async function EditProfilePage({
   params: Promise<{ id: string }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const profile = await getOwnedProfile(actor, (await params).id)
-    .then((row) => {
-      requirePermission(actor, "profile:update", { ownerUserId: row.ownerUserId });
-      return row;
-    })
-    .catch((error) => {
+  const profile = await getProfileEditorSummary(actor, (await params).id).catch(
+    (error) => {
       if (
         isAppError(error) &&
         ["NOT_FOUND", "FORBIDDEN", "VALIDATION_FAILED"].includes(error.code)
       )
         notFound();
       throw error;
-    });
+    }
+  );
   const user = profile.kind === "SELF" ? await getSessionUser() : null;
-  const read = (column: "legalNameEnc" | "contactEmailEnc") =>
-    profile[column]
-      ? decryptField(profile[column], {
-          table: "UserProfile",
-          column,
-          recordId: profile.id,
-        })
-      : "";
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <PageHeader
         title="Edit profile"
-        description="Review the details used in this profile’s requests. Sensitive fields are shown here for editing."
+        breadcrumb={
+          <Link href="/vault" className="underline underline-offset-4">
+            Back to data vault
+          </Link>
+        }
+        description={profile.displayName}
+        actions={<StatusBadge kind="consent" status={profile.consentStatus} />}
       />
-      <EditProfileForm
+      <div className="space-y-2 border-y py-4 text-sm">
+        <p className="font-medium">Matching and reply details</p>
+        <p className="[overflow-wrap:anywhere] text-muted-foreground">
+          Profile contact email · {profile.contactEmailMasked ?? "Not recorded"}
+        </p>
+        <p className="max-w-prose leading-6 text-muted-foreground">
+          Changes to matching details require a new review of affected drafts.
+          {profile.kind === "HOUSEHOLD_ADULT"
+            ? " Changing this adult’s name, contact address or residence also requires a new consent invitation."
+            : ""}
+        </p>
+      </div>
+      <ProfileEditor
+        key={profile.id}
+        profileId={profile.id}
         household={profile.kind === "HOUSEHOLD_ADULT"}
         maskedSignInEmail={user ? maskEmail(user.email) : undefined}
-        initial={{
-          profileId: profile.id,
-          displayName: profile.displayName,
-          legalName: read("legalNameEnc"),
-          contactEmail: read("contactEmailEnc"),
-          countryCode: profile.countryCode,
-          region: profile.region ?? "",
-          residencyConfirmed: profile.residencyConfirmed ? "true" : "false",
-        }}
       />
-      <Link href="/vault" className="text-sm underline underline-offset-4">
-        Back to data vault
-      </Link>
     </div>
   );
 }

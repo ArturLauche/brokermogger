@@ -6,7 +6,25 @@ import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { saveProfileAction, type EditProfileFields } from "./actions";
-export function EditProfileForm({
+import { PrivateEditor } from "@/components/profiles/private-editor";
+import { revealProfileForEditor } from "../../../editor-actions";
+
+export function ProfileEditor({
+  profileId,
+  ...settings
+}: {
+  profileId: string;
+  household: boolean;
+  maskedSignInEmail?: string | undefined;
+}) {
+  return (
+    <PrivateEditor id={profileId} load={revealProfileForEditor}>
+      {(values) => <EditProfileForm initial={values} {...settings} />}
+    </PrivateEditor>
+  );
+}
+
+function EditProfileForm({
   initial,
   household,
   maskedSignInEmail,

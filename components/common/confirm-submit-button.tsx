@@ -19,6 +19,7 @@ export function ConfirmSubmitButton({
   action,
   hidden,
   label,
+  triggerLabel,
   title,
   description,
   consequences,
@@ -28,6 +29,7 @@ export function ConfirmSubmitButton({
   action: (formData: FormData) => Promise<void>;
   hidden: Record<string, string>;
   label: string;
+  triggerLabel?: string;
   title: string;
   description: string;
   consequences?: readonly string[];
@@ -43,6 +45,8 @@ export function ConfirmSubmitButton({
     <>
       <Button
         ref={triggerRef}
+        aria-label={triggerLabel}
+        aria-haspopup="dialog"
         type="button"
         variant={destructive ? "destructive" : "outline"}
         disabled={pending}

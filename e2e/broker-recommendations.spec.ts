@@ -355,6 +355,7 @@ test("recommends only compatible routes and reconciles selections across request
     );
 
     await page.goto(`/vault/profiles/${draft.profileId}/edit`);
+    await page.getByRole("button", { name: "Reveal to edit" }).press("Enter");
     await page.getByLabel("Country of residence").selectOption("US");
     await page.getByLabel("State or District of Columbia").selectOption("CA");
     await page

@@ -29,7 +29,10 @@ test.describe("profile and household workflows", () => {
     );
     await expect(page.getByLabel("Country of residence")).toHaveValue("US");
     await expect(page.getByLabel("State or District of Columbia")).toHaveValue("CA");
-    await page.reload();
+    const resume = await page.reload();
+    expect(await resume!.text()).not.toContain("Alex Browser");
+    await expect(page.getByLabel("Full legal name")).toHaveCount(0);
+    await page.getByRole("button", { name: "Reveal saved details" }).press("Enter");
     await expect(page.getByLabel("Full legal name")).toHaveValue("Alex Browser");
     await page.goto("/requests/new");
     await expect(
@@ -37,12 +40,21 @@ test.describe("profile and household workflows", () => {
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Generate drafts" })).toHaveCount(0);
     await page.getByRole("link", { name: "Finish setup", exact: true }).click();
+    await page.getByRole("button", { name: "Reveal saved details" }).press("Enter");
     await expect(page.getByLabel("Full legal name")).toHaveValue("Alex Browser");
     await page.getByRole("button", { name: "Finish setup" }).click();
     await expect(page).toHaveURL(/\/dashboard/);
     await page.goto("/vault");
     await page.getByRole("link", { name: "Edit profile", exact: true }).click();
+    const revealEditor = page.getByRole("button", { name: "Reveal to edit" });
+    await expect(revealEditor).toBeVisible();
+    await expect(page.getByLabel("Full legal name")).toHaveCount(0);
+    await revealEditor.press("Enter");
     await page.getByLabel("Full legal name").fill("Alex Edited");
+    await page.getByText("Hide the editor", { exact: true }).click();
+    await expect(page.getByLabel("Full legal name")).toBeHidden();
+    await page.locator("summary").filter({ hasText: "Show the editor" }).press("Enter");
+    await expect(page.getByLabel("Full legal name")).toHaveValue("Alex Edited");
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page).toHaveURL(/\/vault\?saved=profile/);
     const extra = page
@@ -50,6 +62,9 @@ test.describe("profile and household workflows", () => {
       .filter({ has: page.getByRole("cell", { name: "No", exact: true }) })
       .first();
     await extra.getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(revealEditor).toBeVisible();
+    expect(await page.content()).not.toContain(`extra-${email}`);
+    await revealEditor.press("Enter");
     await page
       .getByLabel("Email address (required)", { exact: true })
       .fill(`changed-${email}`);
@@ -132,6 +147,20 @@ test.describe("profile and household workflows", () => {
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(deleteProfile).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 300 });
+    const deleteAccount = page.getByRole("button", {
+      name: "Delete my account",
+      exact: true,
+    });
+    await deleteAccount.press("Enter");
+    const modal = page.getByRole("alertdialog", { name: "Delete my account" });
+    const cancel = modal.getByRole("button", { name: "Cancel", exact: true });
+    await expect(cancel).toBeFocused();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(modal).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(deleteAccount).toBeFocused();
+    await page.setViewportSize({ width: 375, height: 1000 });
     await identifiersTab.click();
     const identifierTable = page.getByRole("region", {
       name: "Profile identifiers",
@@ -142,6 +171,23 @@ test.describe("profile and household workflows", () => {
     await expect
       .poll(() => identifierTable.evaluate((element) => element.scrollLeft))
       .toBeGreaterThan(0);
+    const removeIdentifier = extra.getByRole("button", { name: /^Delete / });
+    await removeIdentifier.press("Enter");
+    const erase = page.getByRole("alertdialog", { name: "Delete this identifier?" });
+    await expect(
+      erase.getByRole("button", { name: "Cancel", exact: true })
+    ).toBeFocused();
+    await expect(
+      erase.getByRole("button", { name: "Delete", exact: true })
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(removeIdentifier).toBeFocused();
+    const beforeCount = await identifierTable.getByRole("row").count();
+    await removeIdentifier.press("Enter");
+    await erase.getByLabel(/Type .* to confirm/).fill("DELETE");
+    await erase.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page).toHaveURL(/saved=removed/);
+    await expect(identifierTable.getByRole("row")).toHaveCount(beforeCount - 1);
     await page.getByRole("button", { name: /^Account menu/ }).click();
     await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
@@ -203,6 +249,18 @@ test.describe("profile and household workflows", () => {
         adult.getByRole("heading", { name: "Permission granted" })
       ).toBeVisible();
       await page.reload();
+      await expect(page.getByText("Permission granted", { exact: true })).toBeVisible();
+      const withdraw = page.getByRole("button", {
+        name: "Withdraw permission",
+        exact: true,
+      });
+      await withdraw.press("Enter");
+      const warning = page.getByRole("alertdialog", { name: "Withdraw permission?" });
+      await expect(
+        warning.getByRole("button", { name: "Keep permission" })
+      ).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(withdraw).toBeFocused();
       await expect(page.getByText("Permission granted", { exact: true })).toBeVisible();
       await page.goto("/notifications");
       await expect(

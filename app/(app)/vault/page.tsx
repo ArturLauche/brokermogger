@@ -2,7 +2,6 @@ import { LockIcon } from "lucide-react";
 import Link from "next/link";
 
 import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
-import { SubmitButton } from "@/components/common/submit-button";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -76,95 +75,116 @@ export default async function VaultPage({
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container flex min-w-0 flex-col gap-4">
       <PageHeader
         actions={
-          <Button asChild variant="outline">
-            <Link href={`/vault/profiles/${profile.id}/edit`}>Edit profile</Link>
-          </Button>
+          <>
+            <StatusBadge kind="consent" status={profile.consentStatus} />
+            <Button asChild variant="outline">
+              <Link href={`/vault/profiles/${profile.id}/edit`}>Edit profile</Link>
+            </Button>
+          </>
         }
         title="Data vault"
         description={`Stored identifiers for ${profile.displayName}. Values stay masked until you choose Show.`}
       />
-      {saved && (
+      {saved && ["profile", "address", "identifier", "removed"].includes(saved) && (
         <p
           role="status"
           className="rounded-md border border-success/30 bg-success/8 px-3.5 py-2.5 text-sm text-foreground"
         >
-          Changes saved. Regenerate any affected request drafts before approving them.
+          {saved === "removed"
+            ? "Identifier removed. Related requests and derived copies are no longer available."
+            : "Changes saved. Regenerate any affected request drafts before approving them."}
         </p>
       )}
-      <Tabs defaultValue="identifiers">
-        <TabsList aria-label="Data vault">
+      <Tabs
+        key={`${profile.id}:${saved ?? ""}`}
+        defaultValue={saved === "address" ? "addresses" : "identifiers"}
+      >
+        <TabsList
+          aria-label="Data vault"
+          className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit [&_[role=tab]]:px-2.5 [&_[role=tab]]:whitespace-normal sm:[&_[role=tab]]:flex-none"
+        >
           <TabsTrigger value="identifiers">Identifiers</TabsTrigger>
           <TabsTrigger value="addresses">Addresses</TabsTrigger>
           <TabsTrigger value="household">Household</TabsTrigger>
           <TabsTrigger value="consent">Consent</TabsTrigger>
-          <TabsTrigger value="export">Export and deletion</TabsTrigger>
+          <TabsTrigger value="export" className="col-span-2">
+            Export and deletion
+          </TabsTrigger>
         </TabsList>
-        <TabsContent value="identifiers" className="flex flex-col gap-4">
-          {other.length === 0 ? (
-            <EmptyState
-              icon={LockIcon}
-              title="No identifiers stored"
-              description="Add an identifier or finish onboarding."
-              action={
-                <Button asChild>
-                  <Link href="/onboarding">Set up your profile</Link>
-                </Button>
-              }
-            />
-          ) : (
-            <IdentifierTable rows={other} />
-          )}
-          <IdentifierForm
-            key={`${profile.id}:${other.length}`}
-            initial={{
-              profileId: profile.id,
-              identifierId: "",
-              type: "EMAIL",
-              value: "",
-              label: "",
-            }}
-          />
-        </TabsContent>
-        <TabsContent value="addresses" className="flex flex-col gap-4">
-          {addresses.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No addresses stored.</p>
-          ) : (
-            <IdentifierTable rows={addresses} />
-          )}
-          <IdentifierForm
-            key={`${profile.id}:${addresses.length}`}
-            address
-            initial={{
-              profileId: profile.id,
-              identifierId: "",
-              type: "POSTAL_ADDRESS",
-              value: "",
-              label: "",
-            }}
-          />
-        </TabsContent>
-        <TabsContent
-          value="household"
-          className="rounded-lg border border-border bg-card p-5"
-        >
-          <p className="text-sm leading-6 text-muted-foreground">
-            Household adults are managed on the{" "}
-            <Link
-              className="font-medium text-foreground underline underline-offset-4"
-              href="/household"
+        {(["identifiers", "addresses"] as const).map((view) => {
+          const address = view === "addresses";
+          const rows = address ? addresses : other;
+          return (
+            <TabsContent
+              key={view}
+              value={view}
+              className="grid min-w-0 items-start gap-5 @4xl:grid-cols-[minmax(0,1.8fr)_minmax(17rem,1fr)] @5xl:gap-8"
             >
-              household
-            </Link>{" "}
-            screen. Consent must be explicit before requests can be generated.
+              <section className="@container min-w-0 space-y-3">
+                <h2 className="text-base font-semibold">
+                  {address ? "Saved addresses" : "Matching details"}
+                </h2>
+                {rows.length ? (
+                  <>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      {address
+                        ? "Review the address a broker can use for matching before you select it for a letter."
+                        : "Each request shows which values will be shared. Revealing a value is recorded in the audit log."}
+                      <span className="mt-1 block @2xl:hidden">
+                        Scroll the table sideways to edit or delete a value.
+                      </span>
+                    </p>
+                    <IdentifierTable rows={rows} />
+                  </>
+                ) : (
+                  <EmptyState
+                    icon={LockIcon}
+                    title={address ? "No addresses stored" : "No identifiers stored"}
+                    description={
+                      address
+                        ? "Only add an address if you need it for a request."
+                        : "Add a matching detail when a broker needs it."
+                    }
+                  />
+                )}
+              </section>
+              <div className="min-w-0 border-t pt-5 @4xl:border-t-0 @4xl:border-l @4xl:pt-0 @4xl:pl-6">
+                <IdentifierForm
+                  key={`${profile.id}:${rows.length}`}
+                  address={address}
+                  initial={{
+                    profileId: profile.id,
+                    identifierId: "",
+                    type: address ? "POSTAL_ADDRESS" : "EMAIL",
+                    value: "",
+                    label: "",
+                  }}
+                />
+              </div>
+            </TabsContent>
+          );
+        })}
+        <TabsContent value="household" className="max-w-2xl space-y-3 border-t pt-4">
+          <h2 className="text-base font-semibold">Permission for another adult</h2>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Each adult must agree before you can prepare requests for them. Check the
+            invitation and permission status on the household page.
           </p>
+          <Button asChild variant="outline">
+            <Link href="/household">Manage household profiles</Link>
+          </Button>
         </TabsContent>
-        <TabsContent
-          value="consent"
-          className="rounded-lg border border-border bg-card p-5"
-        >
+        <TabsContent value="consent" className="space-y-4 border-t pt-4">
+          <h2 className="text-base font-semibold">
+            Consent history for {profile.displayName}
+          </h2>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            These entries show the permissions recorded at the time. Each new request
+            needs its own review.
+          </p>
           {consents.length === 0 ? (
             <p className="text-sm text-muted-foreground">No consent records yet.</p>
           ) : (
@@ -180,27 +200,38 @@ export default async function VaultPage({
             />
           )}
         </TabsContent>
-        <TabsContent value="export" className="flex flex-col gap-5">
-          <section className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-5">
+        <TabsContent
+          value="export"
+          className="grid min-w-0 items-start gap-6 border-t pt-5 @3xl:grid-cols-2"
+        >
+          <section className="flex min-w-0 flex-col items-start gap-3">
             <div className="space-y-1">
               <h2 className="font-heading text-[15px] font-semibold">Data export</h2>
               <p className="max-w-prose text-sm text-muted-foreground">
                 Download a masked JSON copy of your account records. For queued or
-                explicitly confirmed sensitive exports, use Privacy settings.
+                explicitly confirmed sensitive exports, use{" "}
+                <Link
+                  href="/settings/privacy/exports"
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  Privacy settings
+                </Link>
+                .
               </p>
             </div>
             <Button asChild variant="outline">
               <a href="/api/account/export">Download a copy of my data</a>
             </Button>
           </section>
-          <section className="flex flex-col items-start gap-4 rounded-lg border border-destructive/30 bg-card p-5">
+          <section className="flex min-w-0 flex-col items-start gap-4 border-t pt-5 @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-6">
             <div className="space-y-1">
               <h2 className="font-heading text-[15px] font-semibold text-destructive">
                 Delete data
               </h2>
               <p className="max-w-prose text-sm text-muted-foreground">
-                Erase this profile’s identifiers and related message content, or
-                permanently block and clean up the entire account.
+                Deleting {profile.displayName} erases its matching details and related
+                requests. Deleting your account affects every profile. Neither action can
+                be undone.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -209,7 +240,7 @@ export default async function VaultPage({
                 hidden={{ profileId: profile.id }}
                 label="Delete this profile"
                 title="Delete this profile"
-                description="Identifiers and related message content will be erased, and queued requests cancelled. Attached files and reports are scheduled for cleanup. Minimal consent and audit proof is retained."
+                description={`Erase ${profile.displayName}, its identifiers and related message content. Queued work is cancelled. Linked files, reports and exports are removed or scheduled for cleanup. Minimal consent and audit proof is retained.`}
                 consequences={["The profile can no longer be used for new requests."]}
                 confirmationPhrase="DELETE"
                 destructive
@@ -247,7 +278,7 @@ function IdentifierTable({
   }[];
 }) {
   return (
-    <Table scrollLabel="Profile identifiers">
+    <Table scrollLabel="Profile identifiers" className="min-w-[34rem]">
       <TableHeader>
         <TableRow>
           <TableHead>Type</TableHead>
@@ -260,7 +291,7 @@ function IdentifierTable({
         {rows.map((row) => (
           <TableRow key={row.id}>
             <TableCell>{IDENTIFIER_TYPE_LABELS[row.type]}</TableCell>
-            <TableCell>
+            <TableCell className="max-w-60 [overflow-wrap:anywhere] whitespace-normal">
               <VaultMaskedIdentifier
                 identifierId={row.id}
                 maskedValue={row.maskedPreview}
@@ -273,16 +304,24 @@ function IdentifierTable({
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/vault/identifiers/${row.id}/edit`}>Edit</Link>
                 </Button>
-                <form action={deleteIdentifierAction}>
-                  <input type="hidden" name="identifierId" value={row.id} />
-                  <SubmitButton variant="ghost" size="sm" pendingText="Deleting…">
-                    Delete
-                    <span className="sr-only">
-                      {" "}
-                      {IDENTIFIER_TYPE_LABELS[row.type].toLowerCase()} {row.maskedPreview}
-                    </span>
-                  </SubmitButton>
-                </form>
+                <ConfirmSubmitButton
+                  action={deleteIdentifierAction}
+                  hidden={{ identifierId: row.id }}
+                  label="Delete"
+                  triggerLabel={`Delete ${IDENTIFIER_TYPE_LABELS[row.type].toLowerCase()} ${row.maskedPreview}`}
+                  title="Delete this identifier?"
+                  description={`Deleting ${row.maskedPreview} also erases requests that used this value, including their letters and replies. This cannot be undone.`}
+                  consequences={[
+                    ...(["FULL_NAME", "EMAIL"].includes(row.type)
+                      ? [
+                          "If this matches the profile’s name or contact email, all its requests are erased. Household permission may need to be renewed.",
+                        ]
+                      : []),
+                    "Related work is cancelled. Linked files, reports and export copies are removed or scheduled for cleanup.",
+                  ]}
+                  confirmationPhrase="DELETE"
+                  destructive
+                />
               </div>
             </TableCell>
           </TableRow>

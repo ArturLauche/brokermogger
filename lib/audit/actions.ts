@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS = [
   // Profiles, identifiers, consent
   "profile.created",
   "profile.updated",
+  "profile.revealed",
   "profile.deleted",
   "identifier.created",
   "identifier.updated",
