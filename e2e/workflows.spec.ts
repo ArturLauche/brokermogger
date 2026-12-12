@@ -74,10 +74,24 @@ test.describe("profile and household workflows", () => {
     await page.getByLabel("Timezone", { exact: true }).fill("Not/AZone");
     await page.getByRole("button", { name: "Save account" }).click();
     await expect(page.getByText(/Enter a valid timezone/)).toBeVisible();
+    await expect(page.getByLabel("Timezone", { exact: true })).toBeFocused();
+    await expect(
+      page.getByLabel("Timezone", { exact: true })
+    ).toHaveAccessibleDescription(/Enter a valid timezone/);
     await expect(page.getByLabel("Timezone", { exact: true })).toHaveValue("Not/AZone");
     await page.getByLabel("Timezone", { exact: true }).fill("America/New_York");
     await page.getByRole("button", { name: "Save account" }).click();
     await expect(page).toHaveURL(/saved=1/);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Account updated." })
+    ).toBeVisible();
+    await expect(page.getByText("Current session", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign out here" })).toBeVisible();
+    await page.getByRole("link", { name: "Privacy and exports" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Retention schedule" })).toBeVisible();
+    await expect(page.getByText("Background job logs", { exact: true })).toBeVisible();
+    await expect(page.getByText("Email delivery logs", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Erasing its only source/)).toBeVisible();
     await page.goto("/evidence");
     await page.getByLabel("Kind", { exact: true }).selectOption("BROKER_RESPONSE");
     await page.getByLabel("File", { exact: true }).setInputFiles({
@@ -288,12 +302,19 @@ test.describe("profile and household workflows", () => {
       await expect(
         page.getByRole("heading", { name: "Household invitation accepted" })
       ).toBeVisible();
-      await page.getByRole("button", { name: "Mark read", exact: true }).click();
+      await page.getByRole("button", { name: "Mark read", exact: true }).press("Enter");
+      await expect(
+        page.getByRole("status").filter({ hasText: "Showing 0 unread notifications" })
+      ).toBeVisible();
       await expect(
         page.getByRole("heading", { name: "You have no unread notifications" })
       ).toBeVisible();
       await page.getByLabel("Show", { exact: true }).selectOption("all");
       await page.getByRole("button", { name: "Apply filter" }).click();
+      await page.getByRole("button", { name: "Mark unread", exact: true }).press("Enter");
+      await expect(
+        page.getByRole("button", { name: "Mark read", exact: true })
+      ).toBeVisible();
       await page.getByRole("button", { name: "Dismiss", exact: true }).click();
       await page.getByLabel("Show", { exact: true }).selectOption("dismissed");
       await page.getByRole("button", { name: "Apply filter" }).click();

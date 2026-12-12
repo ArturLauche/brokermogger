@@ -384,10 +384,19 @@ test("edits and approves a manual request, records submission, then confirms a r
     page.getByText("The end date must be on or after the start date.")
   ).toBeVisible();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(originalStart);
+  await expect(page.getByLabel("To, inclusive")).toBeFocused();
   await page.getByLabel("To, inclusive").fill(originalEnd);
   await page.getByRole("button", { name: "Generate report", exact: true }).click();
   await expect(page).toHaveURL(/\/reports\?queued=/);
   const reportId = new URL(page.url()).searchParams.get("queued")!;
+  const queuedReport = page.locator(`#report-${reportId}`);
+  await queuedReport.getByRole("button", { name: "Cancel generation" }).press("Enter");
+  await expect(queuedReport.getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(queuedReport.getByRole("link", { name: "Download JSON" })).toHaveCount(0);
+  await queuedReport.getByRole("button", { name: "Generate again" }).press("Enter");
+  await expect(
+    queuedReport.getByRole("button", { name: "Cancel generation" })
+  ).toBeVisible();
   await processReport(reportId);
   await page.getByRole("button", { name: "Refresh status" }).click();
   await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
@@ -409,9 +418,16 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByText("Confirm that you want a copy containing unmasked personal data.")
   ).toBeVisible();
-  await page
-    .getByLabel("I confirm that I want an export containing unmasked personal data.")
-    .check();
+  const acceptance = page.getByLabel(
+    "I confirm that I want an export containing unmasked personal data."
+  );
+  await expect(acceptance).toBeFocused();
+  await acceptance.check();
+  await page.getByRole("radio", { name: /Masked account export/ }).check();
+  await expect(acceptance).toHaveCount(0);
+  await page.getByRole("radio", { name: /Sensitive account export/ }).check();
+  await expect(acceptance).not.toBeChecked();
+  await acceptance.check();
   await page.getByRole("button", { name: "Create export", exact: true }).click();
   await expect(page).toHaveURL(/exports\?queued=/);
   const exportId = new URL(page.url()).searchParams.get("queued")!;
@@ -433,7 +449,15 @@ test("edits and approves a manual request, records submission, then confirms a r
   const maskedText = await masked.text();
   expect(maskedText).not.toContain("Alex Correspondence");
   expect(maskedText).not.toContain("We have deleted your data.");
-  await page.getByRole("button", { name: "Delete copy", exact: true }).click();
+  const remove = page.getByRole("button", { name: "Delete copy", exact: true });
+  await remove.click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete this copy?" });
+  await expect(dialog.getByRole("button", { name: "Keep copy" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await expect(page.getByRole("link", { name: "Download sensitive JSON" })).toBeVisible();
+  await remove.press("Enter");
+  await dialog.getByRole("button", { name: "Delete copy", exact: true }).click();
   await expect(
     page.getByText(
       "Download access is disabled. Any stored copy is scheduled for cleanup."
