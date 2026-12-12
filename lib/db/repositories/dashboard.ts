@@ -17,6 +17,7 @@ import {
   NEEDS_USER_ACTION_STATUSES,
   WAITING_STATUSES,
 } from "@/lib/requests/stateMachine";
+import { pendingOutcome } from "./followUpGuard";
 import { dashboardSubmissionEvidence, listDashboardActivity } from "./dashboardActivity";
 import { findCurrentApprovalProofInTx } from "./requestApprovedMessage";
 import {
@@ -185,7 +186,16 @@ export async function getOwnedDashboard(
       const pendingReply: Prisma.BrokerResponseWhereInput = {
         userId: actor.userId,
         deletedAt: null,
-        confirmedAt: null,
+        OR: [
+          { confirmedAt: null },
+          {
+            ...pendingOutcome,
+            removalRequest: {
+              sentAt: { not: null },
+              status: { notIn: ["COMPLETED", "CLOSED"] },
+            },
+          },
+        ],
       };
       const waiting = { status: { in: [...WAITING_STATUSES] } };
       const submittedWaiting = { ...where, ...waiting, ...evidence.sentRequest };

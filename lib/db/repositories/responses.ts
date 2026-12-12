@@ -1,3 +1,4 @@
+import { pauseFollowUpsInTx } from "./requestCancellation";
 import { createNotificationInTx } from "./notifications";
 import { invalidateAccountExportsInTx } from "./accountExports";
 import { randomUUID } from "node:crypto";
@@ -392,6 +393,12 @@ export async function confirmOwnedResponse(
           ],
         });
     }
+    if (
+      request &&
+      RESPONSE_STATUS[input.classification] &&
+      (!target || target === request.status)
+    )
+      await pauseFollowUpsInTx(tx, request);
     await tx.brokerResponse.update({
       where: { id: response.id },
       data: {
@@ -458,6 +465,12 @@ export async function linkOwnedResponse(actor: ActorContext, input: LinkResponse
         message:
           "This message was already matched or reviewed. Reload before assigning it.",
       });
+    if (
+      response.confirmedAt &&
+      response.classification &&
+      RESPONSE_STATUS[response.classification]
+    )
+      await pauseFollowUpsInTx(tx, request);
     await tx.brokerResponse.update({
       where: { id: response.id },
       data: {

@@ -73,13 +73,13 @@ export function requestStatusGuidance(input: StatusGuidanceInput): string {
       case "FOLLOW_UP_SENT":
         return "A follow-up is recorded as sent for this request. Wait for a reply to the original request or the follow-up, and see the timeline for recorded submissions or delivery reports.";
       case "NO_RESPONSE":
-        return "The expected reply date has passed and no reply is recorded yet. You can prepare a follow-up or an escalation summary, or close the request.";
+        return "The response target passed without a confirmed outcome. Check for a reply or a corrected receipt date before taking another step.";
       case "COMPLETED":
         return "A completed outcome is recorded. That does not guarantee all data was removed — brokers may keep data they are allowed by law to keep.";
       case "PARTIALLY_COMPLETED":
-        return "Only part of the request is recorded as done. Check what remains, then follow up, prepare an escalation summary, or close the request.";
+        return "Only part of the request is recorded as done. Check what remains before deciding whether to take another step.";
       case "REJECTED":
-        return "The broker refused the request, or a refusal was recorded. You can prepare a follow-up or an escalation summary, or close the request.";
+        return "A refusal is recorded. Check the reply for the reason and review your escalation options before closing the request.";
       case "ESCALATION_RECOMMENDED":
         return "No satisfactory reply is recorded. You can prepare a summary to take to the relevant authority yourself. Nothing has been filed for you.";
       default:
@@ -150,4 +150,53 @@ export function manualSubmissionRecordedText(isDemoBroker: boolean): string {
   return isDemoBroker
     ? "Practice submission recorded. Nothing was sent to a real broker."
     : "Submission recorded. The dates you entered are not confirmation of receipt or removal — wait for a reply, or record one when it arrives.";
+}
+
+/** Describe only actions that the caller has actually made available. */
+export function requestNextStep({
+  status,
+  followUpCount,
+  uncertain,
+  held,
+  manual,
+  review,
+  followUp,
+  awaitingReceipt,
+}: {
+  status: RequestStatus;
+  followUpCount: number;
+  uncertain: boolean;
+  held: boolean;
+  manual: boolean;
+  review: boolean;
+  followUp: boolean;
+  awaitingReceipt: boolean;
+}): string {
+  if (uncertain) return "Check the delivery outcome";
+  if (status === "CLOSED" || status === "COMPLETED") return "No follow-up needed";
+  if (held) return "Sending stopped";
+  if (manual) return "Ready for you to submit";
+  if (review) return followUpCount ? "Review your follow-up draft" : "Review your draft";
+  switch (status) {
+    case "DRAFT":
+      return "Finish your draft";
+    case "APPROVED":
+      return "Check the sending status";
+    case "BROKER_REQUESTED_VERIFICATION":
+      return "Review the verification request";
+    case "ESCALATION_RECOMMENDED":
+    case "REJECTED":
+      return "Review the outcome";
+    case "PARTIALLY_COMPLETED":
+      return "Check what remains";
+    case "NO_RESPONSE":
+      return followUp ? "Ready to follow up" : "Check the response target";
+    case "SENT":
+    case "DELIVERED":
+    case "WAITING_FOR_BROKER":
+    case "FOLLOW_UP_SENT":
+      return awaitingReceipt ? "Waiting for receipt or reply" : "Waiting for a reply";
+    default:
+      return "Check the message";
+  }
 }

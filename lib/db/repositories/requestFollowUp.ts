@@ -22,11 +22,14 @@ import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDe
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
+import { assertFollowUpCurrentInTx, pendingOutcomeInTx } from "./followUpGuard";
+
 type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
 const scheduleSchema = z.object({
   requestId: entityIdSchema,
   maxFollowUps: z.number().int().min(0).max(5),
   kind: followUpKindSchema.optional(),
+  expectedSnapshotId: entityIdSchema.optional(),
 });
 
 export async function evaluateRequestManualReviewInTx(
@@ -141,11 +144,11 @@ async function assertReminderPrerequisites(
 async function lockReminderLease(
   tx: PrismaTransaction,
   job: JobLease,
-  requestId: string,
+  request: Decision,
   followUpNumber: number,
-  kind: FollowUpKind,
-  deadlineAt: Date | null
+  kind: FollowUpKind
 ) {
+  const { id: requestId, deadlineAt } = request;
   if (
     !(await lockJobLeaseInTx(tx, job, "PREPARE_FOLLOW_UP", {
       removalRequestId: requestId,
@@ -155,8 +158,10 @@ async function lockReminderLease(
     return false;
   const stored = await tx.backgroundJob.findUniqueOrThrow({
     where: { id: job.id },
-    select: { payloadJson: true },
+    select: { payloadJson: true, relatedRequestId: true, relatedUserId: true },
   });
+  if (stored.relatedUserId !== request.userId || stored.relatedRequestId !== requestId)
+    return false;
   const payload = parseJobPayload("PREPARE_FOLLOW_UP", stored.payloadJson);
   return (
     (payload.kind ?? "FOLLOW_UP") === kind &&
@@ -177,6 +182,7 @@ export async function queueFollowUpInTx(
   requestedKind?: FollowUpKind,
   automaticTarget?: Date
 ) {
+  await assertFollowUpCurrentInTx(tx, request);
   const followUpNumber = request.followUpCount + 1;
   const idempotencyKey = `follow-up:${request.id}:${followUpNumber}`;
   await tx.$executeRaw`
@@ -309,9 +315,15 @@ export async function scheduleRequestFollowUp(
   actor: ActorContext,
   requestId: string,
   maxFollowUps: number,
-  kind?: FollowUpKind
+  kind?: FollowUpKind,
+  expectedSnapshotId?: string
 ) {
-  const input = parseWithSchema(scheduleSchema, { requestId, maxFollowUps, kind });
+  const input = parseWithSchema(scheduleSchema, {
+    requestId,
+    maxFollowUps,
+    kind,
+    expectedSnapshotId,
+  });
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(
       tx,
@@ -320,6 +332,15 @@ export async function scheduleRequestFollowUp(
       "request:update"
     );
     assertCurrentProfileConsent(request.profile);
+    if (
+      input.expectedSnapshotId &&
+      request.currentSnapshotId !== input.expectedSnapshotId
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "Another message has been prepared. Check the latest submission before following up.",
+      });
     return queueFollowUpInTx(
       tx,
       actor,
@@ -342,20 +363,11 @@ export async function canPrepareFollowUp(
 ) {
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(tx, actor, requestId, "request:update");
-    if (
-      !(await lockReminderLease(
-        tx,
-        job,
-        requestId,
-        followUpNumber,
-        kind,
-        request.deadlineAt
-      ))
-    )
-      return false;
+    if (!(await lockReminderLease(tx, job, request, followUpNumber, kind))) return false;
     if (
       request.status !== "FOLLOW_UP_SCHEDULED" ||
-      request.followUpCount + 1 !== followUpNumber
+      request.followUpCount + 1 !== followUpNumber ||
+      (await pendingOutcomeInTx(tx, request))
     )
       return false;
     assertCurrentProfileConsent(request.profile);
@@ -422,16 +434,16 @@ export async function commitFollowUpDraft(
       !(await lockReminderLease(
         tx,
         input.job,
-        request.id,
+        request,
         input.followUpNumber,
-        input.kind ?? "FOLLOW_UP",
-        request.deadlineAt
+        input.kind ?? "FOLLOW_UP"
       ))
     )
       return { created: false };
     if (
       request.followUpCount >= input.followUpNumber ||
-      request.status !== "FOLLOW_UP_SCHEDULED"
+      request.status !== "FOLLOW_UP_SCHEDULED" ||
+      (await pendingOutcomeInTx(tx, request))
     )
       return { created: false };
     assertCurrentProfileConsent(request.profile);

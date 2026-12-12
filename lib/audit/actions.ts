@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   "request.receipt_recorded",
   "request.send_blocked",
   "request.follow_up_prepared",
+  "request.reminder_recorded",
   "request.closed",
   "request.manual_review_flagged",
   "request.manual_review_resolved",

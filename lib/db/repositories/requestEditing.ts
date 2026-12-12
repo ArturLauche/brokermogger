@@ -18,6 +18,8 @@ import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./re
 import { assertCurrentRecipient } from "./requestRoute";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
+import { assertFollowUpCurrentInTx } from "./followUpGuard";
+
 async function assertCurrentMessageNotSubmitted(
   tx: PrismaTransaction,
   request: { id: string; currentSnapshotId: string | null }
@@ -96,6 +98,7 @@ export async function replaceRequestDraft(
         "request:update"
       );
       assertCurrentProfileConsent(request.profile);
+      if (request.followUpCount > 0) await assertFollowUpCurrentInTx(tx, request);
       if (request.currentSnapshotId !== input.previousSnapshotId)
         throw new AppError({
           code: "CONFLICT",

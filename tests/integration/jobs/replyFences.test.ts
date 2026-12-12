@@ -1,0 +1,113 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
+import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
+import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
+import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
+import { createJobHandlers } from "@/lib/jobs/handlers";
+import { dispatchNotificationEmail } from "@/lib/notifications/service";
+import { prepareFollowUp } from "@/lib/requests/lifecycle";
+import { testPrisma as db } from "../../helpers/db";
+import { submittedRequest, takeJob } from "../../helpers/submitted";
+
+afterEach(clearMockOutbox);
+const handlers = createJobHandlers();
+
+describe("replies received after submission", () => {
+  it("keeps a classification-only outcome out of delivery status but stops leased preparation", async () => {
+    const f = await submittedRequest();
+    await prepareFollowUp(f.actor, f.id);
+    const work = await takeJob("PREPARE_FOLLOW_UP");
+    const replyId = await f.reply("CONFIRMED_COMPLETED");
+    await handlers.PREPARE_FOLLOW_UP!(work);
+    expect((await getOwnedDashboard(f.actor, null)).attention).toContainEqual(
+      expect.objectContaining({
+        id: f.id,
+        action: { label: "Review reply", href: `/responses/${replyId}` },
+      })
+    );
+    expect((await f.current()).status).toBe("FOLLOW_UP_SCHEDULED");
+    expect(await db.requestSnapshot.count()).toBe(1);
+    expect(await db.notification.count({ where: { type: "APPROVAL_NEEDED" } })).toBe(0);
+    await expect(prepareFollowUp(f.actor, f.id)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("blocks stale approval even when the owner leaves status unchanged", async () => {
+    const f = await submittedRequest();
+    await prepareFollowUp(f.actor, f.id);
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    await f.reply("VERIFICATION_REQUESTED");
+    await expect(f.approve()).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("withdraws a postal follow-up from use after a rejection", async () => {
+    const f = await submittedRequest();
+    await prepareFollowUp(f.actor, f.id);
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    await f.approve();
+    await f.reply("REJECTED");
+    await expect(getApprovedManualMessage(f.actor, f.id)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("does not deliver an approval notification leased before a substantive reply", async () => {
+    const f = await submittedRequest();
+    await db.user.update({
+      where: { id: f.user.id },
+      data: { emailVerified: new Date() },
+    });
+    await updateNotificationPreferences(f.actor, { emailEnabled: true });
+    await prepareFollowUp(f.actor, f.id);
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    const work = await takeJob("DISPATCH_NOTIFICATION");
+    await f.reply("CONFIRMED_COMPLETED", true);
+    await dispatchNotificationEmail(work);
+    expect(getMockOutbox()).toHaveLength(0);
+  });
+
+  it("does not send an already leased follow-up after a substantive classification", async () => {
+    const f = await submittedRequest("EMAIL");
+    clearMockOutbox();
+    await prepareFollowUp(f.actor, f.id);
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    await f.approve();
+    const send = await takeJob("SEND_REQUEST");
+    await f.reply("CONFIRMED_COMPLETED");
+    await handlers.SEND_REQUEST!(send);
+    expect(getMockOutbox()).toHaveLength(0);
+  });
+
+  it("distinguishes an acknowledgement from an outcome and keeps a second intentional follow-up possible", async () => {
+    const f = await submittedRequest();
+    const first = await f.current();
+    await prepareFollowUp(f.actor, f.id);
+    const work = await takeJob("PREPARE_FOLLOW_UP");
+    await f.reply("AUTO_ACKNOWLEDGEMENT");
+    await handlers.PREPARE_FOLLOW_UP!(work);
+    await handlers.PREPARE_FOLLOW_UP!(work);
+    expect(await db.requestSnapshot.count()).toBe(2);
+    expect(await db.notification.count({ where: { type: "APPROVAL_NEEDED" } })).toBe(1);
+    await f.approve();
+    await f.submit();
+    await f.reply("PARTIALLY_COMPLETED", true);
+    await expect(
+      prepareFollowUp(f.actor, f.id, "FOLLOW_UP", first.currentSnapshotId!)
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await prepareFollowUp(
+      f.actor,
+      f.id,
+      "FOLLOW_UP",
+      (await f.current()).currentSnapshotId!
+    );
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    expect(await db.requestSnapshot.count()).toBe(3);
+    expect(await f.current()).toMatchObject({
+      followUpCount: 2,
+      deadlineAt: first.deadlineAt,
+      deadlineBasis: first.deadlineBasis,
+      deadlineSnapshotId: first.deadlineSnapshotId,
+    });
+  });
+});

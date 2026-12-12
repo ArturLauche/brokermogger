@@ -1,4 +1,11 @@
-import { prisma } from "@/lib/db/client";
+import type { Notification } from "@prisma/client";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
+import { hasCurrentProfileConsent } from "@/lib/consent/current";
+import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
+import { isRecheckReminderApplicable, reminderNoticeKey } from "@/lib/requests/reminders";
+import { currentProfileConsentSelect } from "./requestDecision";
+import { pendingOutcomeInTx } from "./followUpGuard";
+import { readPersonalReminderInTx } from "./requestReminders";
 import { env } from "@/lib/config/env";
 import type { SendResult } from "@/lib/email/types";
 import type { ClaimedJob } from "@/lib/jobs/types";
@@ -9,13 +16,58 @@ import { readAccountEmail } from "@/lib/security/accountEmail";
 import { lockJobLeaseInTx } from "./jobLease";
 
 type NotificationJob = ClaimedJob<"DISPATCH_NOTIFICATION">;
-const reminderStates = new Set([
-  ...WAITING_STATUSES,
-  "NO_RESPONSE",
-  "FOLLOW_UP_SCHEDULED",
-  "ESCALATION_RECOMMENDED",
-  "PARTIALLY_COMPLETED",
-]);
+
+/** A queued generic email still needs a current action in the owner's inbox. */
+async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notification) {
+  const followUp = notification.dedupeKey?.startsWith("follow-up-approval:");
+  if (
+    !followUp &&
+    notification.type !== "DEADLINE_APPROACHING" &&
+    notification.type !== "RECHECK_RECOMMENDED"
+  )
+    return true;
+  if (!notification.removalRequestId) return false;
+  const request = await tx.removalRequest.findFirst({
+    where: {
+      id: notification.removalRequestId,
+      userId: notification.userId,
+      deletedAt: null,
+      profile: { ownerUserId: notification.userId, deletedAt: null },
+      ...(notification.profileId ? { profileId: notification.profileId } : {}),
+    },
+    select: {
+      id: true,
+      userId: true,
+      currentSnapshotId: true,
+      followUpCount: true,
+      status: true,
+      profile: { select: currentProfileConsentSelect },
+    },
+  });
+  if (
+    !request ||
+    !hasCurrentProfileConsent(request.profile) ||
+    (await pendingOutcomeInTx(tx, request))
+  )
+    return false;
+  if (followUp)
+    return (
+      isAwaitingDraftReview(request.status) &&
+      notification.dedupeKey ===
+        `follow-up-approval:${request.id}:${request.followUpCount}`
+    );
+  if (notification.type === "DEADLINE_APPROACHING")
+    return WAITING_STATUSES.includes(request.status);
+  if (!isRecheckReminderApplicable(request.status)) return false;
+  if (!notification.dedupeKey?.startsWith("personal-notice:")) return true;
+  const reminder = await readPersonalReminderInTx(tx, request);
+  return (
+    reminder &&
+    reminder.status !== "CANCELLED" &&
+    reminder.snapshotId === request.currentSnapshotId &&
+    notification.dedupeKey === reminderNoticeKey(request.id, reminder.occurrenceId)
+  );
+}
 
 /** The account lock orders opt-out/deletion against dispatch; the lease fences stale workers. */
 export async function beginNotificationEmail(job: NotificationJob) {
@@ -33,7 +85,12 @@ export async function beginNotificationEmail(job: NotificationJob) {
     )
       return null;
     const user = await tx.user.findFirst({
-      where: { id: ref.userId, status: "ACTIVE", deletionRequestedAt: null },
+      where: {
+        id: ref.userId,
+        status: "ACTIVE",
+        deletedAt: null,
+        deletionRequestedAt: null,
+      },
       select: {
         id: true,
         email: true,
@@ -44,15 +101,9 @@ export async function beginNotificationEmail(job: NotificationJob) {
     });
     const notification = await tx.notification.findUnique({
       where: { id: job.payload.notificationId },
-      include: { removalRequest: { select: { status: true, deletedAt: true } } },
     });
     if (!user || !notification || notification.emailedAt) return null;
     const prefs = notificationPreferences(user.preferences);
-    const staleReminder =
-      ["DEADLINE_APPROACHING", "RECHECK_RECOMMENDED"].includes(notification.type) &&
-      (!notification.removalRequest ||
-        notification.removalRequest.deletedAt ||
-        !reminderStates.has(notification.removalRequest.status));
     if (
       !user.emailVerified ||
       !prefs?.emailEnabled ||
@@ -61,7 +112,7 @@ export async function beginNotificationEmail(job: NotificationJob) {
       notification.channel !== "EMAIL" ||
       notification.readAt ||
       notification.dismissedAt ||
-      staleReminder
+      !(await isCurrentActionInTx(tx, notification))
     ) {
       await tx.notification.update({
         where: { id: notification.id },
@@ -132,7 +183,12 @@ export async function finishNotificationEmail(
     )
       return false;
     const active = await tx.user.findFirst({
-      where: { id: ref.userId, status: "ACTIVE", deletionRequestedAt: null },
+      where: {
+        id: ref.userId,
+        status: "ACTIVE",
+        deletedAt: null,
+        deletionRequestedAt: null,
+      },
       select: { id: true },
     });
     if (!active) return false;

@@ -10,3 +10,11 @@ const RECHECK_REMINDER_STATUSES = new Set<RequestStatus>([
 export function isRecheckReminderApplicable(status: RequestStatus): boolean {
   return RECHECK_REMINDER_STATUSES.has(status);
 }
+
+export function personalReminderKey(requestId: string) {
+  return `personal-recheck:${requestId}`;
+}
+
+export function reminderNoticeKey(requestId: string, occurrenceId: string) {
+  return `personal-notice:${requestId}:${occurrenceId}`;
+}

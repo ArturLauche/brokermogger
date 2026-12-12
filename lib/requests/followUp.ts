@@ -51,13 +51,15 @@ import {
 export async function prepareFollowUp(
   actor: ActorContext,
   requestId: string,
-  kind?: FollowUpKind
+  kind?: FollowUpKind,
+  expectedSnapshotId?: string
 ) {
   const result = await scheduleRequestFollowUp(
     actor,
     requestId,
     await getSetting("followUpMaxAttempts"),
-    kind
+    kind,
+    expectedSnapshotId
   );
   await recordAudit({
     actor,
