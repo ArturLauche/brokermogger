@@ -291,7 +291,10 @@ function IdentifierTable({
         {rows.map((row) => (
           <TableRow key={row.id}>
             <TableCell>{IDENTIFIER_TYPE_LABELS[row.type]}</TableCell>
-            <TableCell className="max-w-60 [overflow-wrap:anywhere] whitespace-normal">
+            <TableCell
+              id={`value-${row.id}`}
+              className="max-w-60 [overflow-wrap:anywhere] whitespace-normal"
+            >
               <VaultMaskedIdentifier
                 identifierId={row.id}
                 maskedValue={row.maskedPreview}
@@ -302,7 +305,12 @@ function IdentifierTable({
             <TableCell>
               <div className="flex items-center gap-2">
                 <Button asChild variant="ghost" size="sm">
-                  <Link href={`/vault/identifiers/${row.id}/edit`}>Edit</Link>
+                  <Link
+                    href={`/vault/identifiers/${row.id}/edit`}
+                    aria-describedby={`value-${row.id}`}
+                  >
+                    Edit
+                  </Link>
                 </Button>
                 <ConfirmSubmitButton
                   action={deleteIdentifierAction}

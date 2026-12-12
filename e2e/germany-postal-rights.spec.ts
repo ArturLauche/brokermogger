@@ -68,7 +68,18 @@ async function saveIdentifier(
     .fill(value);
   await page.getByLabel("Label (optional)").fill(label);
   await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-  await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+  if (type === "POSTAL_ADDRESS") {
+    await expect(page).toHaveURL(/\/vault\?saved=address$/);
+    await expect(page.getByRole("tab", { name: "Addresses" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  } else {
+    await expect(page).toHaveURL(/\/vault\?saved=identifier$/);
+    await expect(
+      page.getByRole("tab", { name: "Identifiers", exact: true })
+    ).toHaveAttribute("aria-selected", "true");
+  }
 }
 
 for (const scenario of cases) {

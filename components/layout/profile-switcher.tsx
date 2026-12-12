@@ -86,20 +86,29 @@ export function ProfileSwitcher({
               pending || error || profiles.length === 0 ? hintId : undefined
             }
             className={cn(
-              "h-11 max-w-60 min-w-0 justify-between gap-2.5 px-2.5 py-0.5 text-[13px] md:h-8",
+              "max-w-60 min-w-0 justify-between gap-1 px-2 py-1 text-[13px] sm:gap-2.5 sm:px-2.5 md:py-0.5",
               className
             )}
           >
             {active && isSelfProfile(active) ? (
-              <UserIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <UserIcon
+                aria-hidden="true"
+                className="hidden size-3.5 text-muted-foreground sm:block"
+              />
             ) : (
-              <UsersIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <UsersIcon
+                aria-hidden="true"
+                className="hidden size-3.5 text-muted-foreground sm:block"
+              />
             )}
             <span
               aria-hidden="true"
-              className="flex min-w-0 flex-1 items-center gap-1.5 leading-none"
+              className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left leading-tight min-[420px]:flex-row min-[420px]:items-center min-[420px]:gap-1.5"
             >
-              <span className="max-w-full truncate font-medium">
+              <span
+                title={active?.displayName}
+                className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]"
+              >
                 {pending
                   ? "Changing profile…"
                   : active
@@ -107,7 +116,7 @@ export function ProfileSwitcher({
                     : "No profile selected"}
               </span>
               {active ? (
-                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                <span className="shrink-0 rounded text-[11px] font-normal text-muted-foreground min-[420px]:bg-muted min-[420px]:px-1.5 min-[420px]:py-0.5">
                   {ownershipLabel(active)}
                 </span>
               ) : null}
@@ -172,7 +181,9 @@ function ProfileEntry({ profile }: { profile: ProfileSummary }) {
     <DropdownMenuRadioItem value={profile.id} className="items-start gap-2 py-2">
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate font-medium">{profile.displayName}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere] whitespace-normal">
+            {profile.displayName}
+          </span>
           <Badge variant="outline">{ownershipLabel(profile)}</Badge>
         </span>
         <StatusBadge

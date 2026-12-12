@@ -108,7 +108,12 @@ async function exercisePostalPilot(
     const address = "1 Fixture Street, 00000 Example Town, Germany";
     await page.getByLabel("Value (required)").fill(address);
     await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-    await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+    await expect(page).toHaveURL(/\/vault\?saved=address$/);
+    await expect(page.getByRole("tab", { name: "Addresses" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(page.getByRole("heading", { name: "Saved addresses" })).toBeVisible();
     // Even an address marked primary in legacy data needs an explicit choice here.
     await db.profileIdentifier.updateMany({
       where: { type: "POSTAL_ADDRESS", profile: { ownerUserId: user.id } },
