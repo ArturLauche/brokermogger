@@ -418,16 +418,16 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByText("Confirm that you want a copy containing unmasked personal data.")
   ).toBeVisible();
-  const acceptance = page.getByLabel(
+  const exportConfirmation = page.getByLabel(
     "I confirm that I want an export containing unmasked personal data."
   );
-  await expect(acceptance).toBeFocused();
-  await acceptance.check();
+  await expect(exportConfirmation).toBeFocused();
+  await exportConfirmation.check();
   await page.getByRole("radio", { name: /Masked account export/ }).check();
-  await expect(acceptance).toHaveCount(0);
+  await expect(exportConfirmation).toHaveCount(0);
   await page.getByRole("radio", { name: /Sensitive account export/ }).check();
-  await expect(acceptance).not.toBeChecked();
-  await acceptance.check();
+  await expect(exportConfirmation).not.toBeChecked();
+  await exportConfirmation.check();
   await page.getByRole("button", { name: "Create export", exact: true }).click();
   await expect(page).toHaveURL(/exports\?queued=/);
   const exportId = new URL(page.url()).searchParams.get("queued")!;
