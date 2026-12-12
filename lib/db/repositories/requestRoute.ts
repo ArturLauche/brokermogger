@@ -10,7 +10,11 @@ import { selectRequestDelivery, type RequestDelivery } from "@/lib/brokers/senda
 import { AppError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { recipientDigest } from "@/lib/requests/rendering";
-import { templateScopeKey, templateScopes } from "@/lib/templates/scopes";
+import {
+  hasOperatorPublication,
+  templateScopeKey,
+  templateScopes,
+} from "@/lib/templates/scopes";
 import { findPublishedTemplate } from "./catalog";
 import { BROKER_READINESS_SELECT } from "./brokerReadiness";
 
@@ -129,7 +133,7 @@ export async function assertCurrentTemplateInTx(
     input.approvedManual &&
     selection.germanyPostalSuppressionPilot &&
     effective?.template.key === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY &&
-    !effective.template.updatedById &&
+    !hasOperatorPublication(effective.template) &&
     !effective.version.createdById
   ) {
     const stock = await findPublishedTemplate(

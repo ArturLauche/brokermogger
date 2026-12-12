@@ -101,7 +101,13 @@ export function unmodifiedPostalFallback(keys: readonly string[]) {
   return {
     key: { in: [...keys] },
     createdById: null,
-    updatedById: null,
+    // Mirror hasOperatorPublication for the reviewed-import query.
+    OR: [
+      // This condition is negated by the importer. Exclude null explicitly
+      // so SQL three-valued logic cannot drop a legacy override.
+      { hasOperatorPublication: { equals: false, not: null } },
+      { hasOperatorPublication: null, updatedById: null },
+    ],
     versions: { none: { status: "PUBLISHED", createdById: { not: null } } },
   } satisfies Prisma.RequestTemplateWhereInput;
 }

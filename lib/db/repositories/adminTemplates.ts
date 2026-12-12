@@ -1,4 +1,4 @@
-import { templateScopeKey } from "@/lib/templates/scopes";
+import { hasOperatorPublication, templateScopeKey } from "@/lib/templates/scopes";
 import type { Prisma, RequestTemplate } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -155,6 +155,7 @@ async function touchTemplate(
     where: { id: template.id },
     data: {
       ...data,
+      hasOperatorPublication: data.isActive === true || hasOperatorPublication(template),
       updatedById: actor.userId,
       updatedAt: nextCatalogueRevision(template.updatedAt),
     },
@@ -204,6 +205,7 @@ export async function createTemplateRecord(actor: ActorContext, raw: unknown) {
           channel: command.channel,
           jurisdictionId: command.jurisdictionId || null,
           isActive: false,
+          hasOperatorPublication: false,
           createdById: actor.userId,
           updatedById: actor.userId,
         },

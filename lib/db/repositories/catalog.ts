@@ -7,7 +7,11 @@
  * Directory searches are not cached: the key would be unbounded free text.
  */
 import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
-import { templateChannels, templateScopes } from "@/lib/templates/scopes";
+import {
+  hasOperatorPublication,
+  templateChannels,
+  templateScopes,
+} from "@/lib/templates/scopes";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
@@ -200,7 +204,7 @@ export async function findPublishedTemplate(
       deliveryChannel !== "EMAIL" ||
       selected.template.key !== "generic.suppression" ||
       selected.template.createdById ||
-      selected.template.updatedById ||
+      hasOperatorPublication(selected.template) ||
       selected.version.createdById
     )
       return selected;

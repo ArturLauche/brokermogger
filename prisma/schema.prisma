@@ -997,6 +997,10 @@ model RequestTemplate {
   jurisdictionId String?
   isActive       Boolean        @default(true)
 
+  /// Null preserves the earlier selection policy for existing operator choices.
+  /// Draft or label edits alone must never displace a published regional letter.
+  hasOperatorPublication Boolean?
+
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
