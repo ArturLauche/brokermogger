@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { ErrorState } from "@/components/common/error-state";
 import { InstancePublicFooter } from "@/components/layout/instance-public-footer";
 import { PublicHeader } from "@/components/layout/public-header";
 import { Button } from "@/components/ui/button";
@@ -14,24 +13,30 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <>
-      <PublicHeader />
+      <PublicHeader authMode="single" />
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-16 focus:outline-none"
+        className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-4 px-4 py-12 focus:outline-none"
       >
-        <ErrorState
-          className="w-full"
-          headingLevel={1}
-          title="This page does not exist"
-          description="The address is wrong, or the page has been removed. If you followed a link inside the product, the item may have been deleted."
-          errorCode="NOT_FOUND"
-          action={
-            <Button asChild>
-              <Link href="/">Go to the start page</Link>
-            </Button>
-          }
-        />
+        <p className="font-mono text-sm text-muted-foreground">404</p>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">
+          This page does not exist
+        </h1>
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+          Check the address. The page may have moved, or the item may be unavailable to
+          this account.
+        </p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Button asChild>
+            <Link href="/">Go to the start page</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/dashboard" prefetch={false}>
+              Open dashboard
+            </Link>
+          </Button>
+        </div>
       </main>
       <InstancePublicFooter />
     </>
