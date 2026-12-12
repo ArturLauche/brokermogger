@@ -49,7 +49,7 @@ export default async function EscalationPage({
             href={`/requests/${encodeURIComponent(id)}`}
             className="underline underline-offset-4"
           >
-            Back to request
+            Return to request
           </Link>
         }
         title="Prepare your next step"

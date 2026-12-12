@@ -513,7 +513,7 @@ export default async function RequestDetailPage({
       <Tabs defaultValue={submissionCursor ? "evidence" : "timeline"}>
         <TabsList
           aria-label="Request details"
-          className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit [&_[role=tab]]:px-2.5 [&_[role=tab]]:whitespace-normal"
+          className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit [&_[role=tab]]:px-2.5 [&_[role=tab]]:whitespace-normal sm:[&_[role=tab]]:flex-none"
         >
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="snapshot">Message text</TabsTrigger>
