@@ -128,6 +128,21 @@ test.describe("profile and household workflows", () => {
     await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(navigation).toBeFocused();
+    for (const name of [/^Active profile/, /^Account menu/]) {
+      const trigger = page.getByRole("button", { name });
+      await trigger.press("Enter");
+      const menu = page.getByRole("menu");
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.locator(":focus")).toHaveCount(1);
+      expect(
+        await page
+          .locator("main")
+          .evaluate((node) => node.closest('[aria-hidden="true"]') === null)
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
     const identifiersTab = page.getByRole("tab", { name: "Identifiers", exact: true });
     await identifiersTab.focus();
     await page.keyboard.press("ArrowRight");

@@ -40,7 +40,7 @@ export interface UserMenuProps {
 
 export function UserMenu({ displayName, maskedEmail, role, className }: UserMenuProps) {
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"

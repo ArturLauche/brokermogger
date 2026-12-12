@@ -75,7 +75,7 @@ export function ProfileSwitcher({
 
   return (
     <div className="relative min-w-0">
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
