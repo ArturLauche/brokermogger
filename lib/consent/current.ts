@@ -1,3 +1,4 @@
+import { isAppError } from "@/lib/core/errors";
 import type { ConsentStatus, HouseholdConsentStatus, ProfileKind } from "@prisma/client";
 import { AppError } from "@/lib/core/errors";
 import { profileIdentityDigest, type ProfileIdentity } from "@/lib/requests/envelope";
@@ -60,4 +61,18 @@ export function assertCurrentProfileConsent(
       profile.kind === "SELF" ? new Date() : (consent?.verifiedAt ?? null),
   });
   return consent;
+}
+
+/** A revoked profile is expected when a queued notification is picked up late. */
+export function hasCurrentProfileConsent(
+  profile: Parameters<typeof assertCurrentProfileConsent>[0]
+) {
+  try {
+    assertCurrentProfileConsent(profile);
+    return true;
+  } catch (error) {
+    if (isAppError(error) && ["CONSENT_INVALID", "CONSENT_REQUIRED"].includes(error.code))
+      return false;
+    throw error;
+  }
 }

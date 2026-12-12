@@ -6,7 +6,12 @@ import { maskIdentifier } from "../lib/security/masking";
 import { importGermanyPostalRightsCatalogue } from "../prisma/catalogue/germany";
 import { PrismaClient } from "./db";
 import { expect, test } from "./fixtures";
-import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
+import {
+  fillProfile,
+  resetBrowserAuthenticationLimit,
+  runRequestJob,
+  signIn,
+} from "./helpers";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
@@ -373,6 +378,56 @@ for (const scenario of cases) {
         })
       ).toBe(0);
       expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(1);
+      if (scenario.type === "ACCESS") {
+        await expect(
+          page.getByRole("heading", { name: "Waiting for a reply" })
+        ).toBeVisible();
+        const original = await db.removalRequest.findUniqueOrThrow({ where: { id } });
+        await page
+          .getByRole("button", { name: "Prepare follow-up", exact: true })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Follow-up being prepared" })
+        ).toBeVisible();
+        await runRequestJob(db, id, "PREPARE_FOLLOW_UP");
+        await page.reload();
+        await page.getByRole("link", { name: "Review", exact: true }).click();
+        await expect(summary).toContainText(scenario.destination);
+        await expect(summary).toContainText("Post — you send it yourself");
+        await replyToggle.click();
+        await expect(revealed).toHaveText(replyValue);
+        await preview
+          .getByText("Reveal the exact message (contains personal data)")
+          .click();
+        await expect(preview).toContainText(scenario.matching);
+        await expect(preview).toContainText(replyValue);
+        await expect(preview).not.toContainText(scenario.wrongReply);
+        const approve = page.getByRole("button", {
+          name: "Approve for manual submission",
+        });
+        await expect(approve).toBeDisabled();
+        await page.getByRole("checkbox").check();
+        await approve.click();
+        await expect(
+          page.getByRole("link", { name: "Submit manually", exact: true })
+        ).toBeVisible();
+        expect(
+          await db.removalRequest.findUniqueOrThrow({ where: { id } })
+        ).toMatchObject({
+          deadlineAt: original.deadlineAt,
+          deadlineSnapshotId: original.deadlineSnapshotId,
+          deadlineBasis: "RECORDED_RECEIPT",
+          followUpCount: 1,
+        });
+        expect(await db.manualSubmission.count({ where: { removalRequestId: id } })).toBe(
+          1
+        );
+        expect(
+          await db.backgroundJob.count({
+            where: { relatedRequestId: id, type: "SEND_REQUEST" },
+          })
+        ).toBe(0);
+      }
     } finally {
       try {
         await db.broker.updateMany({

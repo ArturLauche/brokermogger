@@ -55,6 +55,16 @@ export function MessageChanged({
 }: {
   reason: NonNullable<Awaited<ReturnType<typeof messageUseBlocker>>>;
 }) {
+  if (reason === "PENDING_REPLY")
+    return (
+      <Alert className="border-warning/40 bg-warning/5">
+        <AlertTitle>Follow-up paused</AlertTitle>
+        <AlertDescription>
+          You confirmed a reply without changing the request status. Return to the request
+          to apply or correct the outcome before using this follow-up.
+        </AlertDescription>
+      </Alert>
+    );
   const consent = reason === "CONSENT_INVALID" || reason === "CONSENT_REQUIRED";
   return (
     <Alert className="border-warning/40 bg-warning/5">

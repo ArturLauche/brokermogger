@@ -36,7 +36,18 @@ export interface JobPayloadMap {
   };
   PURGE_TEMP_ID_FILES: { olderThanIso?: string | undefined };
   DEADLINE_WATCH: { windowDays: number; progress?: DeadlineWatchProgress | undefined };
-  RECHECK_REMINDER: { removalRequestId: string };
+  RECHECK_REMINDER: {
+    removalRequestId: string;
+    personal?:
+      | {
+          occurrenceId: string;
+          snapshotId: string;
+          day: string;
+          timeZone: string;
+          dueAt: string;
+        }
+      | undefined;
+  };
   RETENTION_SWEEP: { dryRun: boolean };
   VERIFY_AUDIT_CHAIN: Record<string, never>;
 }

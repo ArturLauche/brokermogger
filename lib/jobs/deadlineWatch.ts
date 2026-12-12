@@ -5,7 +5,7 @@
  *  - notifies the account holder that a response date is near,
  *  - marks waiting requests as `NO_RESPONSE` after the date,
  *  - queues a follow-up draft that still requires approval,
- *  - reminds the user to re-check a broker listing themselves (no scraping).
+ *  - records an owner-selected reminder when its separate job is due.
  *
  * State, queued preparation and notification commit together under a lease.
  * Reminders recheck the current state inside their publication transaction.
@@ -173,10 +173,9 @@ export async function runRecheckReminder(
     };
   await recordAudit({
     actor,
-    action: "request.status_changed",
+    action: "request.reminder_recorded",
     resourceType: "removal_request",
     resourceId: removalRequestId,
-    metadata: { reminder: "recheck" },
   });
   return { message: "Recheck reminder recorded." };
 }

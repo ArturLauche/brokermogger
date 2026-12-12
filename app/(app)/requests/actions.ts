@@ -95,7 +95,11 @@ export async function prepareFollowUpAction(formData: FormData): Promise<void> {
     requestId = parseWithSchema(requestIdSchema, { requestId: rawId }).requestId;
     const rawKind = formString(formData, "kind");
     const kind = rawKind ? parseWithSchema(followUpKindSchema, rawKind) : undefined;
-    await prepareFollowUp(actor, requestId, kind);
+    const snapshotId = parseWithSchema(
+      entityIdSchema,
+      formString(formData, "snapshotId")
+    );
+    await prepareFollowUp(actor, requestId, kind, snapshotId);
   } catch (error) {
     bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }

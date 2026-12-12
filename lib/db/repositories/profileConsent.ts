@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { PrismaTransaction } from "@/lib/db/client";
+import { dismissNotificationsInTx } from "./notifications";
 import { appendConsentRecordInTx } from "./consent";
 import { applyRequestStatusInTx } from "./requests";
 
@@ -94,6 +95,7 @@ export async function invalidateProfileApprovalsInTx(
       },
     });
   }
+  return ids;
 }
 
 export async function revokeProfileConsentInTx(
@@ -119,7 +121,28 @@ export async function revokeProfileConsentInTx(
     where: { id: profileId },
     data: { consentStatus: "NOT_ALLOWED" },
   });
-  await invalidateProfileApprovalsInTx(tx, profileId, reason);
+  const ids = await invalidateProfileApprovalsInTx(tx, profileId, reason);
+  await tx.backgroundJob.updateMany({
+    where: {
+      type: "RECHECK_REMINDER",
+      relatedUserId: ownerUserId,
+      relatedRequestId: { in: ids },
+      status: { in: ["PENDING", "RUNNING", "RETRYABLE"] },
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: new Date(),
+      lockedAt: null,
+      lockedBy: null,
+      lockExpiresAt: null,
+      leaseToken: null,
+    },
+  });
+  await dismissNotificationsInTx(tx, {
+    userId: ownerUserId,
+    profileId,
+    type: { in: ["RECHECK_RECOMMENDED", "DEADLINE_APPROACHING", "APPROVAL_NEEDED"] },
+  });
   if (current)
     await appendConsentRecordInTx(tx, {
       profileId,

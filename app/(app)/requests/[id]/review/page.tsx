@@ -96,6 +96,15 @@ export default async function ReviewRequestPage({
         description={`${request.broker.legalName} · ${REQUEST_TYPE_LABELS[request.requestType]} · ${request.jurisdiction.name}`}
         actions={<StatusBadge kind="request" status={request.status} />}
       />
+      {request.followUpCount > 0 ? (
+        <p className="text-sm leading-6">
+          Follow-up {request.followUpCount} for{" "}
+          <Link href={`/requests/${id}`} className="underline underline-offset-2">
+            the original request
+          </Link>
+          . This draft needs its own approval. It does not restart the response clock.
+        </p>
+      ) : null}
       {blocker ? <MessageChanged reason={blocker} /> : null}
       {saved === "1" ? (
         <Alert role="status" className="border-success/30 bg-success/8">

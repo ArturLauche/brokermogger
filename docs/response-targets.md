@@ -57,6 +57,34 @@ can be processed. Explicitly requested reminder preparation survives the
 correction. A future corrected target can return an overdue request to waiting;
 approved text and previously submitted messages remain unchanged.
 
+## Personal reminders and follow-ups
+
+A personal reminder is off until the owner sets a future calendar date on
+a submitted request. The job is due at the start of that day in the account
+time zone shown when saving. A later time zone change does not move it.
+Moving or cancelling the reminder invalidates the previous worker lease.
+The request keeps its original receipt and response target. Correcting a
+receipt does not replace a date the owner picked.
+
+The existing deadline watch still warns and prepares eligible drafts.
+It no longer creates a second recheck at draft preparation time. Pending
+legacy rechecks can finish under the same ownership and consent checks.
+An explicit date supersedes them. A new reviewable draft, confirmed outcome,
+closure or loss of access stops the old reminder. An acknowledgement alone
+leaves it in place. A reply classified without applying its substantive
+outcome pauses follow-up work until the owner applies or corrects it.
+
+Each occurrence has one inbox entry. Optional generic email uses the
+existing notification preference. Nothing here contacts a broker. A separate
+approval binds each draft to its reviewed recipient, content and method.
+Once a provider has begun accepting mail, cancellation cannot recall it.
+
+Deploy the matching app and worker together. The existing job table and
+`RECHECK_REMINDER` payload accept legacy rows without a personal date.
+Before rolling back, pause the worker and cancel any pending personal
+reminders so an older worker cannot interpret them as listing rechecks.
+No destructive database rollback is needed.
+
 ## Upgrade
 
 1. Keep external sending disabled. Pause app and worker writes and take the

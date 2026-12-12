@@ -24,7 +24,13 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
-import { UNCERTAIN_DISPATCH_STATES } from "@/lib/requests/actionAvailability";
+import { cancelRequestWorkInTx } from "./requestCancellation";
+import { dismissNotificationsInTx } from "./notifications";
+import { isRecheckReminderApplicable } from "@/lib/requests/reminders";
+import {
+  isAwaitingDraftReview,
+  UNCERTAIN_DISPATCH_STATES,
+} from "@/lib/requests/actionAvailability";
 import { assertTransition, type TransitionActor } from "@/lib/requests/stateMachine";
 import { canonicalJson, chainHash, sha256Hex } from "@/lib/security/crypto";
 import { sendingIdentityInTx } from "./inboundMailboxes";
@@ -63,7 +69,9 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
     },
     include: {
       broker: { include: messageBrokerInclude },
-      profile: { select: { displayName: true, consentStatus: true, region: true } },
+      profile: {
+        select: { displayName: true, kind: true, consentStatus: true, region: true },
+      },
       jurisdiction: true,
       snapshots: { orderBy: { version: "desc" }, take: 1 },
       legalRuleVersion: true,
@@ -492,6 +500,8 @@ export async function applyRequestStatusInTx(
     extra.approvedSnapshotId = null;
     extra.approvedEnvelopeHash = null;
   }
+  if (input.cancelPendingJobTypes?.includes("PREPARE_FOLLOW_UP"))
+    extra.nextFollowUpAt = null;
   if (input.to === "CLOSED") extra.closedAt = new Date();
   if (input.to === "COMPLETED") extra.completedAt = new Date();
   if (input.to === "DELIVERED") extra.deliveredAt = new Date();
@@ -521,40 +531,15 @@ export async function applyRequestStatusInTx(
     message: input.message,
   });
 
-  if (input.cancelPendingJobTypes && input.cancelPendingJobTypes.length > 0) {
-    await tx.backgroundJob.updateMany({
-      where: {
-        relatedRequestId: input.requestId,
-        type: { in: [...input.cancelPendingJobTypes] },
-        status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
-      },
-      data: {
-        status: "CANCELLED",
-        cancelledAt: new Date(),
-        lastError: "Cancelled because the request left a waiting state.",
-        lockedAt: null,
-        lockedBy: null,
-        lockExpiresAt: null,
-        leaseToken: null,
-      },
+  const cancel = new Set(input.cancelPendingJobTypes);
+  if (isRecheckReminderApplicable(input.from) && !isRecheckReminderApplicable(input.to))
+    cancel.add("RECHECK_REMINDER");
+  if (cancel.size) await cancelRequestWorkInTx(tx, input.requestId, [...cancel]);
+  if (isAwaitingDraftReview(input.from) && !isAwaitingDraftReview(input.to))
+    await dismissNotificationsInTx(tx, {
+      removalRequestId: input.requestId,
+      dedupeKey: { startsWith: "follow-up-approval:" },
     });
-    await tx.outboundEmail.updateMany({
-      where: { removalRequestId: input.requestId, dispatchState: "PREPARED" },
-      data: { dispatchState: "CANCELLED", dispatchToken: null },
-    });
-    await tx.outboundEmail.updateMany({
-      where: {
-        removalRequestId: input.requestId,
-        dispatchState: { in: ["DISPATCHING", "AMBIGUOUS"] },
-      },
-      data: {
-        dispatchState: "RECONCILIATION_REQUIRED",
-        dispatchToken: null,
-        lastError:
-          "The request was closed after dispatch began. The provider may still deliver the message; accepted email cannot be recalled.",
-      },
-    });
-  }
 }
 
 export async function countOpenRequests(userId: string, since: Date): Promise<number> {

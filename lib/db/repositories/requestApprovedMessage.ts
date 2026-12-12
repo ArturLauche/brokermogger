@@ -19,6 +19,8 @@ import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 import { assertPostalReplyInTx } from "./requestPostalReply";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 
+import { assertFollowUpCurrentInTx } from "./followUpGuard";
+
 type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
 
 /** The caller holds account, profile, request and broker locks. Only recording an
@@ -50,6 +52,7 @@ export async function readReviewedMessageInTx(
   );
   const household = assertCurrentProfileConsent(request.profile);
   if (purpose !== "history") {
+    if (request.followUpCount > 0) await assertFollowUpCurrentInTx(tx, request);
     await assertCurrentLegalBasisInTx(tx, request);
     assertCurrentRecipient(request, snapshot.variables);
     await assertPostalReplyInTx(tx, request, envelope.postalReply);
@@ -155,6 +158,8 @@ export async function messageUseBlocker(
     return null;
   } catch (error) {
     if (!isAppError(error)) throw error;
+    if (error.code === "CONFLICT" && error.details?.reason === "pending_reply")
+      return "PENDING_REPLY" as const;
     switch (error.code) {
       case "CONSENT_INVALID":
       case "CONSENT_REQUIRED":
