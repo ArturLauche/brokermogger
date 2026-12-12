@@ -14,6 +14,38 @@ test.describe("profile and household workflows", () => {
     expect(["localhost", "127.0.0.1", "[::1]"]).toContain(new URL(baseURL!).hostname);
   });
 
+  test("revokes a second sign-in while keeping this device active", async ({
+    browser,
+    page,
+    baseURL,
+  }) => {
+    const email = `sessions-${randomUUID()}@example.org`;
+    await signIn(page, email);
+    const second = await browser.newContext({
+      baseURL: baseURL!,
+      viewport: { width: 375, height: 812 },
+    });
+    try {
+      const other = await second.newPage();
+      await signIn(other, email);
+      await page.goto("/settings/account");
+      const active = page.getByRole("region", { name: "Active sessions" });
+      await expect(active.getByText("Current session", { exact: true })).toBeVisible();
+      await active
+        .getByRole("button", { name: /^Revoke session started/ })
+        .press("Enter");
+      await expect(
+        page.getByRole("status").filter({ hasText: "Session revoked." })
+      ).toBeVisible();
+      await expect(active.getByText("Another session", { exact: true })).toHaveCount(0);
+      await expect(active.getByRole("button", { name: "Sign out here" })).toBeVisible();
+      await other.goto("/settings/account");
+      await expect(other).toHaveURL(/\/login/);
+    } finally {
+      await second.close();
+    }
+  });
+
   test("signs in, resumes onboarding, edits the vault and signs out", async ({
     page,
   }) => {

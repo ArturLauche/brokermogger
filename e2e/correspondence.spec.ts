@@ -391,7 +391,9 @@ test("edits and approves a manual request, records submission, then confirms a r
   const reportId = new URL(page.url()).searchParams.get("queued")!;
   const queuedReport = page.locator(`#report-${reportId}`);
   await queuedReport.getByRole("button", { name: "Cancel generation" }).press("Enter");
-  await expect(queuedReport.getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(
+    queuedReport.getByRole("status").filter({ hasText: /: Cancelled$/ })
+  ).toHaveText(originalStart + " to " + originalEnd + ": Cancelled");
   await expect(queuedReport.getByRole("link", { name: "Download JSON" })).toHaveCount(0);
   await queuedReport.getByRole("button", { name: "Generate again" }).press("Enter");
   await expect(
