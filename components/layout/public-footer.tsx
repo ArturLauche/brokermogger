@@ -47,16 +47,22 @@ export function PublicFooter({
   return (
     <footer className={cn("border-t border-border bg-card", className)}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:gap-6 lg:grid-cols-[1.4fr_1.2fr_1fr_0.8fr]">
-          <div className="col-span-2 flex min-w-0 flex-col gap-2 lg:col-span-1">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:gap-6 lg:grid-cols-[1.5fr_1fr_1fr] pointer-coarse:[&_li_a]:inline-block pointer-coarse:[&_li_a]:py-2">
+          <div className="col-span-2 flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere] lg:col-span-1">
             <p className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
-              <BrandMark className="size-4" />
+              <BrandMark className="size-4 shrink-0" />
               {instanceName}
             </p>
             <p className="text-[13.5px] leading-6 text-muted-foreground">
               Free and open source software for preparing, approving and tracking your own
               privacy requests. You can run your own instance.
             </p>
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 hover:text-muted-foreground pointer-fine:min-h-8"
+            >
+              Sign in or create an account
+            </Link>
           </div>
 
           <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
@@ -69,7 +75,7 @@ export function PublicFooter({
                 <ExternalLink href={repositoryUrl}>Source code</ExternalLink>
               </li>
               <li>
-                Licence:{" "}
+                Licence{" "}
                 <span className="font-mono text-xs text-foreground">{licenseName}</span>
               </li>
             </ul>
@@ -83,7 +89,7 @@ export function PublicFooter({
             <h2 className="text-[13px] font-semibold text-foreground">Security</h2>
             <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
-                Report a vulnerability:{" "}
+                Report a vulnerability through{" "}
                 {securityIsPlaceholder ? (
                   <ExternalLink href={DEFAULT_SECURITY_ADVISORIES_URL}>
                     GitHub security advisories
@@ -107,34 +113,12 @@ export function PublicFooter({
               </li>
             </ul>
           </div>
-
-          <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
-            <h2 className="text-[13px] font-semibold text-foreground">Account</h2>
-            <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
-              <li>
-                <Link
-                  href="/login"
-                  className="underline underline-offset-4 transition-colors hover:text-foreground"
-                >
-                  Log in
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/login"
-                  className="underline underline-offset-4 transition-colors hover:text-foreground"
-                >
-                  Create an account
-                </Link>
-              </li>
-            </ul>
-          </div>
         </div>
 
-        <p className="border-t border-border pt-6 text-xs leading-5 text-muted-foreground">
+        <p className="border-t border-border pt-5 text-xs leading-5 [overflow-wrap:anywhere] text-muted-foreground">
           {instanceName} is not a law firm and does not give legal advice. The information
-          in this interface describes what the software does, not what the law requires in
-          your situation.
+          here describes how the software works. Check which rules apply to your
+          situation.
         </p>
       </div>
     </footer>

@@ -30,12 +30,12 @@ export function Hero() {
               Sign in with email <ArrowRightIcon aria-hidden="true" />
             </Link>
           </Button>
-          <a
+          <Link
             href="/#how-it-works"
             className="inline-flex min-h-11 items-center text-sm font-medium underline decoration-muted-foreground/60 underline-offset-4 hover:decoration-foreground"
           >
             See how it works
-          </a>
+          </Link>
         </div>
         <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
           Free and open source. One email link for new and returning users.
