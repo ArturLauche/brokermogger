@@ -175,9 +175,7 @@ for (const scenario of cases) {
       await expect(page.locator("#preview")).toContainText(scenario.matchingLabel);
 
       await page.goto(`/admin/brokers/${broker.id}`);
-      await page
-        .getByLabel("Active in the directory", { exact: true })
-        .selectOption("true");
+      await page.getByRole("radio", { name: "List in directory", exact: true }).check();
       activatedId = broker.id;
       await page
         .locator("#details")

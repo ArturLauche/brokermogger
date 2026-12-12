@@ -43,6 +43,7 @@ test("curates a broker with verified contacts and coverage, then edits operation
       exact: true,
     })
   ).toBeVisible();
+  await expect(page.getByLabel("Company website", { exact: true })).toBeFocused();
   await expect(page.getByLabel("Legal name", { exact: true })).toHaveValue(name);
   await page.getByLabel("Company website", { exact: true }).fill("https://example.org");
   await page
@@ -57,17 +58,21 @@ test("curates a broker with verified contacts and coverage, then edits operation
   await page.getByRole("button", { name: "Create broker", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/brokers\/[^/?]+\?saved=details/);
   const sending = page.locator("#sending");
-  await sending.getByLabel("Allow sending to this broker").selectOption("true");
+  await sending.getByRole("radio", { name: "Enabled after verification" }).check();
   await sending.getByRole("button", { name: "Save sending choice" }).click();
   await expect(sending.getByRole("alert")).toContainText("No verified contact method");
+  await expect(sending.getByRole("alert")).toBeFocused();
+  await expect(
+    page.getByRole("complementary", { name: "Saved broker configuration" })
+  ).toContainText("No active contact");
   await page.getByText("Add contact method", { exact: true }).click();
   const contact = page
     .locator("details")
     .filter({ has: page.getByText("Add contact method", { exact: true }) });
   await contact.getByLabel("Destination", { exact: true }).fill("privacy@example.org");
   await contact
-    .getByLabel("I verified this destination against the source below", { exact: true })
-    .selectOption("true");
+    .getByRole("radio", { name: "I verified this destination against the source below" })
+    .check();
   await contact
     .getByLabel("Verified on", { exact: true })
     .fill(new Date().toISOString().slice(0, 10));
@@ -93,11 +98,14 @@ test("curates a broker with verified contacts and coverage, then edits operation
     .fill("Synthetic scope from https://example.org/privacy; this is browser test data.");
   await coverage.getByRole("button", { name: "Save coverage", exact: true }).click();
   await expect(page).toHaveURL(/saved=coverage/);
-  await sending.getByLabel("Allow sending to this broker").selectOption("true");
+  const saved = page.getByRole("complementary", { name: "Saved broker configuration" });
+  await expect(saved).toContainText("privacy@example.org");
+  await expect(saved).toContainText("Disabled");
+  await sending.getByRole("radio", { name: "Enabled after verification" }).check();
   await sending.getByRole("button", { name: "Save sending choice" }).click();
   await expect(page.getByRole("status")).toContainText("Broker sending is enabled");
   // No real transport is configured; turn the synthetic catalogue switch off again.
-  await sending.getByLabel("Allow sending to this broker").selectOption("false");
+  await sending.getByRole("radio", { name: "Disabled" }).check();
   await sending.getByRole("button", { name: "Save sending choice" }).click();
   await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
   await page.goto("/admin/brokers");

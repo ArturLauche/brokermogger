@@ -73,9 +73,7 @@ async function exercisePostalPilot(
     });
     const adminUrl = `/admin/brokers/${broker.id}`;
     await page.goto(adminUrl);
-    await page
-      .getByLabel("Active in the directory", { exact: true })
-      .selectOption("true");
+    await page.getByRole("radio", { name: "List in directory", exact: true }).check();
     activatedBrokerId = broker.id;
     await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
@@ -204,9 +202,7 @@ async function exercisePostalPilot(
     expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
 
     await page.goto(adminUrl);
-    await page
-      .getByLabel("Active in the directory", { exact: true })
-      .selectOption("false");
+    await page.getByRole("radio", { name: "Keep inactive", exact: true }).check();
     await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
     await page.goto(`/requests/new?brokers=${broker.id}&type=SUPPRESSION`);

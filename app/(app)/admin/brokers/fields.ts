@@ -68,6 +68,7 @@ export const brokerFields: EditorField[] = [
   },
   {
     name: "dataCategories",
+    section: "Source and verification",
     label: "Reported data categories",
     kind: "checkboxes",
     options: options(Object.values(DataCategory)),
@@ -96,10 +97,20 @@ export const brokerFields: EditorField[] = [
     name: "confidenceScore",
     label: "Catalogue confidence (0–100)",
     kind: "number",
-    description:
-      "Confidence in this entry’s sourced information; this is not a removal probability.",
+    description: "Rate how well the public sources support this entry.",
   },
-  boolean("isActive", "Active in the directory"),
+  {
+    name: "isActive",
+    label: "Active in the directory",
+    section: "Directory and safety",
+    kind: "radio",
+    options: [
+      { value: "false", label: "Keep inactive" },
+      { value: "true", label: "List in directory" },
+    ],
+    description:
+      "Listing a broker does not by itself make a request available or enable sending.",
+  },
   boolean(
     "isDemoData",
     "Fictional demo data",
@@ -123,11 +134,12 @@ export const brokerFields: EditorField[] = [
   boolean(
     "accountRequired",
     "Method requires a broker account",
-    "Users complete any login themselves; Brokermogger never bypasses it."
+    "Users sign in directly with the broker."
   ),
   boolean("notarisationRequired", "Source mentions notarisation"),
   {
     name: "verificationInstructions",
+    section: "Manual review",
     label: "Verification and manual steps",
     kind: "textarea",
     maxLength: 4000,
@@ -221,11 +233,17 @@ export const contactFields: EditorField[] = [
     kind: "number",
     description: "Lower numbers come first among otherwise equivalent methods.",
   },
-  boolean(
-    "isVerified",
-    "I verified this destination against the source below",
-    "Saving an edit requires this confirmation again; otherwise the method becomes unverified."
-  ),
+  {
+    name: "isVerified",
+    kind: "radio",
+    label: "Destination verification",
+    description:
+      "Confirm each time you save. Without confirmation, the method becomes unverified.",
+    options: [
+      { value: "false", label: "Save as unverified" },
+      { value: "true", label: "I verified this destination against the source below" },
+    ],
+  },
   { name: "verifiedAt", label: "Verified on", kind: "date" },
   { name: "sourceUrl", label: "Verification source URL" },
   {

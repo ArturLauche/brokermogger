@@ -2,6 +2,7 @@
 
 import { Fragment, useActionState, useId, useState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { useActionForm } from "@/components/common/use-action-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,7 @@ export interface EditorField {
   name: string;
   label: string;
   section?: string;
-  kind?: "text" | "number" | "date" | "textarea" | "select" | "checkboxes";
+  kind?: "text" | "number" | "date" | "textarea" | "select" | "checkboxes" | "radio";
   description?: string;
   required?: boolean;
   maxLength?: number;
@@ -46,6 +47,7 @@ export function EditorForm({
     action,
     initialActionState(initialValues)
   );
+  const { ref } = useActionForm(state);
   const visible = new Set(fields.map((field) => field.name));
   function renderField(field: EditorField) {
     const id = `${prefix}-${field.name}`;
@@ -54,12 +56,14 @@ export function EditorForm({
       Object.entries(state.fieldErrors).find(([key]) =>
         key.startsWith(`${field.name}.`)
       )?.[1];
-    if (field.kind === "checkboxes") {
+    if (field.kind === "checkboxes" || field.kind === "radio") {
+      const radio = field.kind === "radio";
       const selected = (values[field.name] ?? "").split(",").filter(Boolean);
       return (
         <fieldset
           key={field.name}
-          className="space-y-2"
+          tabIndex={error ? -1 : undefined}
+          className="col-span-full min-w-0 space-y-2 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
           aria-describedby={`${id}-help ${id}-error`}
           aria-invalid={!!error}
         >
@@ -71,19 +75,28 @@ export function EditorForm({
           >
             {field.description}
           </p>
-          <input type="hidden" name={field.name} value={selected.join(",")} />
-          <div className="grid gap-x-6 sm:grid-cols-2">
+          {radio ? null : (
+            <input type="hidden" name={field.name} value={selected.join(",")} />
+          )}
+          <div className="grid gap-x-5 gap-y-1 @md:grid-cols-2">
             {field.options?.map((option) => (
               <label
                 key={option.value}
-                className="flex min-h-11 items-center gap-3 text-sm"
+                className={
+                  radio
+                    ? "flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-foreground has-checked:bg-muted"
+                    : "flex min-h-11 cursor-pointer items-center gap-2 text-sm pointer-fine:min-h-8"
+                }
               >
                 <input
-                  type="checkbox"
+                  type={radio ? "radio" : "checkbox"}
+                  name={radio ? field.name : undefined}
+                  value={option.value}
                   disabled={pending}
                   checked={selected.includes(option.value)}
                   onChange={(event) =>
                     setValues((current) => {
+                      if (radio) return { ...current, [field.name]: option.value };
                       const prev = (current[field.name] ?? "").split(",").filter(Boolean);
                       const next = event.target.checked
                         ? prev.includes(option.value)
@@ -96,7 +109,7 @@ export function EditorForm({
                       };
                     })
                   }
-                  className="size-4 accent-primary"
+                  className="size-4 shrink-0 accent-primary"
                 />
                 {option.label}
               </label>
@@ -121,7 +134,14 @@ export function EditorForm({
       ) => setValues((current) => ({ ...current, [field.name]: event.target.value })),
     };
     return (
-      <div key={field.name} className="space-y-1.5">
+      <div
+        key={field.name}
+        className={
+          field.kind === "textarea" || fields.length === 1
+            ? "col-span-full min-w-0 space-y-1.5"
+            : "flex min-w-0 flex-col gap-1.5"
+        }
+      >
         <Label htmlFor={id}>{field.label}</Label>
         <p
           id={`${id}-help`}
@@ -133,7 +153,7 @@ export function EditorForm({
         {field.kind === "select" ? (
           <select
             {...props}
-            className="h-11 w-full rounded-md border border-input bg-card px-3 text-base transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:text-sm pointer-fine:md:h-9"
+            className="mt-auto h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-base transition-[border-color,box-shadow] duration-150 outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:text-sm pointer-fine:md:h-9"
           >
             {field.options?.map((option) => (
               <option key={option.value} value={option.value}>
@@ -148,7 +168,7 @@ export function EditorForm({
             {...props}
             type={field.kind ?? "text"}
             maxLength={field.maxLength}
-            className="h-11 md:h-9"
+            className="mt-auto min-w-0"
           />
         )}
         <FieldError id={`${id}-error`} message={error} />
@@ -157,8 +177,9 @@ export function EditorForm({
   }
   return (
     <form
+      ref={ref}
       action={submit}
-      className="min-w-0 space-y-5 [overflow-wrap:anywhere]"
+      className="@container min-w-0 space-y-4 [overflow-wrap:anywhere]"
       aria-busy={pending}
     >
       {Object.entries(values)
@@ -166,23 +187,25 @@ export function EditorForm({
         .map(([key, value]) => (
           <input key={key} type="hidden" name={key} value={value} />
         ))}
-      <FormFeedback state={state} />
-      {fields.map((field) => (
-        <Fragment key={field.name}>
-          {field.section ? (
-            sectionHeadingLevel === 2 ? (
-              <h2 className="border-t border-border pt-5 font-heading text-base font-semibold tracking-[-0.01em]">
-                {field.section}
-              </h2>
-            ) : (
-              <h3 className="border-t border-border pt-5 font-heading text-[15px] font-semibold tracking-[-0.01em]">
-                {field.section}
-              </h3>
-            )
-          ) : null}
-          {renderField(field)}
-        </Fragment>
-      ))}
+      <FormFeedback state={state} focusableError />
+      <div className="grid min-w-0 gap-x-5 gap-y-4 @2xl:grid-cols-2">
+        {fields.map((field) => (
+          <Fragment key={field.name}>
+            {field.section ? (
+              sectionHeadingLevel === 2 ? (
+                <h2 className="col-span-full mt-2 border-t border-border pt-4 font-heading text-base font-semibold tracking-[-0.01em]">
+                  {field.section}
+                </h2>
+              ) : (
+                <h3 className="col-span-full mt-2 border-t border-border pt-4 font-heading text-[15px] font-semibold tracking-[-0.01em]">
+                  {field.section}
+                </h3>
+              )
+            ) : null}
+            {renderField(field)}
+          </Fragment>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" name="intent" value="save" disabled={pending}>
           {pending ? "Saving…" : submitLabel}
