@@ -5,6 +5,7 @@
  * brokers that can actually be contacted on an instance. Every entry states
  * what is prepared alongside what remains outside the software's reach.
  */
+import { ChevronDownIcon } from "lucide-react";
 import { Section } from "@/components/marketing/section";
 
 interface Coverage {
@@ -29,7 +30,7 @@ const COVERAGE: readonly Coverage[] = [
     prepares:
       "Explicit state privacy packs where enacted, and clearly labelled voluntary opt-out or suppression requests elsewhere.",
     limit:
-      "Many states provide no broker deletion right; voluntary requests may be ignored.",
+      "Many states provide no broker deletion right. Voluntary requests may be ignored.",
   },
   {
     code: "EU / EEA",
@@ -44,7 +45,7 @@ const COVERAGE: readonly Coverage[] = [
     place: "United Kingdom",
     prepares:
       "Erasure requests and objections referencing the UK GDPR and Data Protection Act 2018.",
-    limit: "Does not contact the ICO on your behalf; escalation stays a manual decision.",
+    limit: "Does not contact the ICO on your behalf. Escalation stays a manual decision.",
   },
   {
     code: "CA",
@@ -58,7 +59,7 @@ const COVERAGE: readonly Coverage[] = [
     place: "Brazil",
     prepares: "Deletion and access templates referencing the LGPD.",
     limit:
-      "Shipped rules carry a legal-review flag; recipient scope and procedure must be checked before use.",
+      "Shipped rules carry a legal-review flag. Recipient scope and procedure must be checked before use.",
   },
   {
     code: "IN",
@@ -66,7 +67,7 @@ const COVERAGE: readonly Coverage[] = [
     prepares:
       "Voluntary requests today, and sourced DPDP statutory packs scheduled to take effect from May 13, 2027.",
     limit:
-      "Grievance windows differ from initial deadlines; recipient coverage still needs review.",
+      "Grievance windows differ from initial deadlines. Recipient coverage still needs review.",
   },
   {
     code: "AU",
@@ -74,14 +75,14 @@ const COVERAGE: readonly Coverage[] = [
     prepares:
       "Correction requests and direct-marketing objections under the Privacy Act and APPs.",
     limit:
-      "Australian law provides no general erasure right; deletion asks are voluntary.",
+      "Australian law provides no general erasure right. Deletion asks are voluntary.",
   },
   {
     code: "SG",
     place: "Singapore",
     prepares: "Consent withdrawal, correction, and access requests under the PDPA.",
     limit:
-      "No general right to be forgotten; deletion depends on each broker's retention policy.",
+      "No general right to be forgotten. Deletion depends on each broker's retention policy.",
   },
 ];
 
@@ -89,55 +90,49 @@ export function CountryCoverage() {
   return (
     <Section
       id="coverage"
-      title="Where it works, and how far"
-      description="Supporting a jurisdiction's legal templates is separate from which brokers an instance can actually contact."
-      flush
+      title="Where it works"
+      description="The rules for your location and the methods offered by a particular broker are two separate checks."
     >
-      <div className="grid gap-px bg-border md:grid-cols-2">
-        <div className="flex flex-col gap-1.5 bg-muted/35 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-          <h3 className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
-            Rules and templates supported
-          </h3>
-          <p className="text-sm leading-6 text-pretty text-muted-foreground">
-            Each legal rule version carries its source URL, confidence level, and last
-            review date. Uncertain or evolving rules are flagged for legal review before
-            you approve a draft.
+      <div className="grid gap-5 pb-5 sm:grid-cols-2 sm:gap-8">
+        <div className="space-y-1">
+          <h3 className="font-medium tracking-tight">Rules and templates supported</h3>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Each rule has a source, a review date and a confidence level. The letter
+            review flags areas that need legal review.
           </p>
         </div>
-        <div className="flex flex-col gap-1.5 bg-muted/35 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-          <h3 className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
-            Brokers you can actually contact
-          </h3>
-          <p className="text-sm leading-6 text-pretty text-muted-foreground">
-            The shipped catalogue includes fictional practice brokers, reviewed manual
-            web-form or postal routes you submit yourself, and inactive source drafts.
-            Real email sending stays off until an operator verifies a broker and enables
-            both instance sending switches.
+        <div className="space-y-1">
+          <h3 className="font-medium tracking-tight">Brokers you can actually contact</h3>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Available routes depend on this instance. Its catalogue can also contain
+            inactive entries and fictional brokers for practice.
           </p>
         </div>
       </div>
-
-      <ul className="grid gap-px border-t border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="divide-y border-y">
         {COVERAGE.map((entry) => (
-          <li
-            key={entry.place}
-            className="flex flex-col gap-2 bg-background px-4 py-5 sm:px-6 lg:px-7 lg:py-6"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-                {entry.place}
-              </h3>
-              <span className="shrink-0 rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
-                {entry.code}
-              </span>
-            </div>
-            <p className="text-sm leading-6 text-pretty text-muted-foreground">
-              {entry.prepares}
-            </p>
-            <p className="mt-auto pt-1 text-[13px] leading-5 text-pretty text-muted-foreground">
-              <span className="font-medium text-foreground">Limit: </span>
-              {entry.limit}
-            </p>
+          <li key={entry.code}>
+            <details className="group">
+              <summary className="cursor-pointer list-none rounded-sm hover:bg-muted/70 [&::-webkit-details-marker]:hidden">
+                <h3 className="flex min-h-12 items-center gap-3 py-2 text-[15px] font-medium">
+                  <span>{entry.place}</span>
+                  <span
+                    aria-hidden="true"
+                    className="ml-auto shrink-0 font-mono text-xs text-muted-foreground"
+                  >
+                    {entry.code}
+                  </span>
+                  <ChevronDownIcon
+                    aria-hidden="true"
+                    className="mr-1 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+                  />
+                </h3>
+              </summary>
+              <div className="max-w-prose space-y-2 pb-5 text-sm leading-6">
+                <p>{entry.prepares}</p>
+                <p className="text-muted-foreground">{entry.limit}</p>
+              </div>
+            </details>
           </li>
         ))}
       </ul>

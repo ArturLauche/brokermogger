@@ -5,32 +5,32 @@
  * must never claim guaranteed removal or a legal right that a jurisdiction
  * does not clearly provide. Keep every claim this defensive.
  */
-import { Section } from "@/components/marketing/section";
+import { Explanations, Section } from "@/components/marketing/section";
 
 const LIMITATIONS = [
   {
     title: "A broker can refuse",
-    body: "A privacy request is a request. A broker may reject it, ask for identity verification first, answer only in part, or not answer at all. Brokermogger records what happened; it cannot compel a decision.",
+    body: "A broker may ask you to verify your identity, answer in part, decline or stay silent. You decide whether to follow up.",
   },
   {
     title: "Some jurisdictions provide no deletion right",
-    body: "Not every country or state grants a right to have your data erased. Where that right does not exist, a request is a voluntary ask that a broker is free to ignore.",
+    body: "A broker can ignore a voluntary request. Check the source and any review notes on your letter.",
   },
   {
     title: "This is not legal advice",
-    body: "Brokermogger is not a law firm. The texts it prepares describe what the software does and which rule it applied. They are not advice about your situation, and using them is your decision.",
+    body: "Brokermogger is not a law firm. The letter shows the rule the software applied. You decide whether it fits your situation.",
   },
   {
     title: "Success is not guaranteed",
-    body: "There is no promise that your data will disappear, and no claim about how many requests succeed. Removal from one broker also does not stop another broker from holding the same data.",
+    body: "A deletion at one broker doesn’t tell you what another broker holds.",
   },
   {
     title: "The shipped broker list is demo data",
-    body: "Shipped demonstration data and unverified source drafts cannot be emailed automatically. Entries stay marked as unverified until an operator checks contact details against the broker's published information.",
+    body: "The demonstration data is for practice. Operators can separately import reviewed entries and choose which routes to offer. An inactive entry cannot receive a request.",
   },
   {
-    title: "No automation that breaks the rules",
-    body: "The software does not scrape websites, bypass CAPTCHAs, or log into broker portals for you. Where a step cannot be automated safely, it becomes a manual task for you instead.",
+    title: "You handle manual steps",
+    body: "Brokermogger never signs into broker portals, scrapes websites or bypasses CAPTCHAs.",
   },
 ] as const;
 
@@ -38,27 +38,11 @@ export function Limitations() {
   return (
     <Section
       id="limitations"
-      layout="split"
-      flush
       title="What this product cannot do"
-      description="These limits are built into the product. Know them before you start, not after a broker replies."
       className="bg-card"
+      description="Use the record to see what you approved, what you submitted and what the broker actually reported."
     >
-      <ul className="grid gap-px bg-border sm:grid-cols-2">
-        {LIMITATIONS.map((limitation) => (
-          <li
-            key={limitation.title}
-            className="flex flex-col gap-1.5 bg-card px-4 py-5 sm:px-6 lg:px-7 lg:py-6"
-          >
-            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-              {limitation.title}
-            </h3>
-            <p className="text-sm leading-6 text-pretty text-muted-foreground">
-              {limitation.body}
-            </p>
-          </li>
-        ))}
-      </ul>
+      <Explanations items={LIMITATIONS} />
     </Section>
   );
 }

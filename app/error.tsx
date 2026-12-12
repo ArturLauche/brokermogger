@@ -24,7 +24,7 @@ export default function GlobalRouteError({
   return (
     <>
       <meta name="robots" content="noindex, nofollow" />
-      <PublicHeader links={[]} />
+      <PublicHeader links={[]} authMode="single" />
       <main
         id="main-content"
         tabIndex={-1}
@@ -34,12 +34,14 @@ export default function GlobalRouteError({
           headingLevel={1}
           className="w-full"
           title="This screen could not be loaded"
-          description="Try loading the page again. Do not assume that a request was or was not sent — check your request history first if you were in the middle of an action. If the problem continues, copy the error code below and pass it to the instance operator."
+          description="If you were sending a request, check its history before trying again. Otherwise, reload this page. If the problem continues, give the error code below to the instance operator."
           errorCode={error.digest ?? "UNKNOWN"}
           onRetry={reset}
           action={
             <Button asChild variant="outline">
-              <Link href="/">Go to the start page</Link>
+              <Link href="/requests" prefetch={false}>
+                Check request history
+              </Link>
             </Button>
           }
         />

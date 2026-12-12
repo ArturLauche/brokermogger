@@ -46,9 +46,9 @@ export function PublicFooter({
   const securityIsPlaceholder = isPlaceholderSecurityContact(securityContactEmail);
   return (
     <footer className={cn("border-t border-border bg-card", className)}>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-12 sm:px-6">
-        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex flex-col gap-2.5">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:gap-6 lg:grid-cols-[1.4fr_1.2fr_1fr_0.8fr]">
+          <div className="col-span-2 flex min-w-0 flex-col gap-2 lg:col-span-1">
             <p className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
               <BrandMark className="size-4" />
               {instanceName}
@@ -59,7 +59,7 @@ export function PublicFooter({
             </p>
           </div>
 
-          <div className="flex flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
             <h2 className="text-[13px] font-semibold text-foreground">Project</h2>
             <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
@@ -79,7 +79,7 @@ export function PublicFooter({
             </p>
           </div>
 
-          <div className="flex flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
             <h2 className="text-[13px] font-semibold text-foreground">Security</h2>
             <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>
@@ -108,7 +108,7 @@ export function PublicFooter({
             </ul>
           </div>
 
-          <div className="flex flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
             <h2 className="text-[13px] font-semibold text-foreground">Account</h2>
             <ul className="flex flex-col gap-2 text-[13.5px] text-muted-foreground">
               <li>

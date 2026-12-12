@@ -2,32 +2,32 @@
  * Security properties of the implementation, stated as verifiable facts about
  * the codebase rather than marketing reassurance.
  */
-import { Section } from "@/components/marketing/section";
+import { Explanations, Section } from "@/components/marketing/section";
 
 const PRINCIPLES = [
   {
-    title: "Identifiers encrypted at rest",
-    body: "Names, addresses, email addresses, and phone numbers are encrypted before storage. Equality lookups use keyed blind indexes so matching works without storing plaintext.",
+    title: "Encrypted identifiers",
+    body: "Names, addresses, email and phone numbers are encrypted before storage. Keyed indexes let the instance match values without storing those identifiers in plain text.",
   },
   {
-    title: "Masked by default",
-    body: "Stored identifiers render as masked previews. Revealing a value writes an audit entry, and full request letters or broker replies stay closed until you explicitly reveal them.",
+    title: "Masked previews",
+    body: "You choose when to reveal saved identifiers, the full letter or a broker’s reply. The desk records identifier reveals.",
   },
   {
-    title: "Append-only proof trail",
-    body: "Database triggers protect audit logs, request events, approved snapshots, and consent records from silent edits. Corrections are recorded as new rows.",
+    title: "Approval history",
+    body: "The database protects consent records, request events, audit entries and snapshots against edits. Corrections add a new entry.",
   },
   {
-    title: "Outbound sending checks",
-    body: "An outgoing broker email requires an approved snapshot, a valid consent record, an eligible broker marked as sendable by the operator, and both instance sending switches enabled.",
+    title: "Sending controls",
+    body: "A broker email needs an approved snapshot, valid consent, an eligible recipient and both instance sending switches enabled.",
   },
   {
-    title: "Sanitised outgoing messages",
-    body: "Every string that can reach an outbound email is sanitised first: no header line breaks, no unescaped HTML, and no invisible control characters.",
+    title: "Message checks",
+    body: "Before sending, the desk checks for unsafe header breaks, unescaped HTML and invisible control characters.",
   },
   {
-    title: "Administrator boundary",
-    body: "An instance administrator cannot read your decrypted identifiers or download your evidence files. Emergency account inspection requires an explicit, time-limited, audited grant.",
+    title: "Administrator access",
+    body: "Operators cannot download your evidence or reveal your saved identifiers. Emergency inspection is limited, time-bound and audited.",
   },
 ] as const;
 
@@ -35,26 +35,10 @@ export function SecurityPrinciples() {
   return (
     <Section
       id="security"
-      layout="split"
-      flush
       title="How your data is handled"
-      description="Brokermogger does not send request details to data brokers without your explicit approval. Sign-in links and optional account emails use the instance's configured mail provider. Every safeguard here is enforced in the open-source code."
+      description="Sign-in links and optional account emails use this instance’s configured mail provider. Broker requests have their own approval step."
     >
-      <dl className="divide-y divide-border">
-        {PRINCIPLES.map((principle) => (
-          <div
-            key={principle.title}
-            className="grid gap-1.5 px-4 py-4.5 sm:grid-cols-[13.5rem_minmax(0,1fr)] sm:items-baseline sm:gap-6 sm:px-6 lg:px-8"
-          >
-            <dt className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
-              {principle.title}
-            </dt>
-            <dd className="text-sm leading-6 text-pretty text-muted-foreground">
-              {principle.body}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <Explanations items={PRINCIPLES} />
     </Section>
   );
 }

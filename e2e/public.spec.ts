@@ -258,3 +258,45 @@ test.describe("public screens", () => {
     expect(await sitemap.text()).not.toContain("<lastmod>");
   });
 });
+
+test("narrow keyboard access to coverage and sign-in recovery without scripts", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: { width: 320, height: 740 },
+    colorScheme: "dark",
+    locale: "de-DE",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/#coverage");
+    const coverage = page
+      .locator("#coverage summary")
+      .filter({ hasText: "European Union" });
+    await coverage.press("Enter");
+    await expect(coverage).toBeFocused();
+    await expect(page.getByText(/GDPR requests across 27 EU states/)).toBeVisible();
+    await coverage.press("Space");
+    await expect(page.getByText(/GDPR requests across 27 EU states/)).toBeHidden();
+    await page.goto("/login?next=%2Frequests");
+    await page.getByLabel("Your email address").fill("invalid");
+    await page.getByRole("button", { name: "Send me a sign in link" }).press("Enter");
+    await expect(page.locator("#email-error")).toBeVisible();
+    await expect(page.locator("#email")).toHaveAccessibleDescription(/name@example.org/);
+    await expect(page.locator('input[name="next"]')).toHaveValue("/requests");
+    await page.goto("/login/error?error=Verification");
+    await page.getByRole("link", { name: "Request a new link" }).press("Enter");
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto("/login/error?error=AccessDenied");
+    await expect(page.getByText(/contact the operator of this instance/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Request a new link" })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Back to the start page" })
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

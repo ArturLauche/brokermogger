@@ -13,9 +13,9 @@ export function ClosingCta() {
     <section
       id="get-started"
       aria-labelledby="get-started-heading"
-      className="scroll-mt-16 border-t border-border bg-muted/40"
+      className="scroll-mt-16 border-t border-border bg-card"
     >
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-12 sm:px-6 md:flex-row md:items-center md:justify-between md:py-14 lg:border-x lg:border-border lg:px-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-9 sm:px-6 md:flex-row md:items-center md:justify-between md:py-10">
         <div className="flex max-w-xl flex-col gap-2">
           <h2
             id="get-started-heading"
@@ -24,9 +24,8 @@ export function ClosingCta() {
             Start with one request
           </h2>
           <p className="text-sm leading-6 text-pretty text-muted-foreground">
-            Sign in with a one-time email link, prepare a draft for a single broker, and
-            read every word before deciding whether to submit it. You can stop or delete
-            your data at any point.
+            Choose one broker, check what the letter includes and decide whether to submit
+            it.
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
@@ -34,7 +33,7 @@ export function ClosingCta() {
             <Link href="/login">Sign in with email</Link>
           </Button>
           <p className="text-xs text-muted-foreground">
-            Same one-time email link for new and returning users. No password or payment.
+            One-time link. No password needed.
           </p>
         </div>
       </div>
