@@ -63,7 +63,7 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
     },
     include: {
       broker: { include: messageBrokerInclude },
-      profile: { select: { displayName: true, consentStatus: true } },
+      profile: { select: { displayName: true, consentStatus: true, region: true } },
       jurisdiction: true,
       snapshots: { orderBy: { version: "desc" }, take: 1 },
       legalRuleVersion: true,

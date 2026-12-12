@@ -127,7 +127,9 @@ export function RecordResponseForm({
         <FieldError id="body-error" message={state.fieldErrors.body} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="evidenceFileId">Reply evidence (optional)</Label>
+        <Label id="evidenceFileId-label" htmlFor="evidenceFileId">
+          Reply evidence (optional)
+        </Label>
         <EvidencePicker
           requestId={initial.requestId}
           id="evidenceFileId"

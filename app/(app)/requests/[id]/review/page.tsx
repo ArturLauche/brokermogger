@@ -1,5 +1,9 @@
 import { germanyPostalRight } from "@/lib/brokers/requirements";
 import Link from "next/link";
+import { ChevronDownIcon } from "lucide-react";
+import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
+import { extractPlaceholders } from "@/lib/templates/variables";
+import { Destination, MessageChanged } from "../delivery";
 
 import { DefinitionList } from "@/components/common/definition-list";
 import { ExternalLink } from "@/components/common/external-link";
@@ -16,7 +20,7 @@ import { responseTargetLabel } from "@/lib/jurisdiction/deadlines";
 import { can } from "@/lib/permissions/policy";
 import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
-import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
+import { IDENTIFIER_TYPE_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { maskEmail, maskIdentifier } from "@/lib/security/masking";
 
@@ -51,7 +55,7 @@ export default async function ReviewRequestPage({
   const postalReply = envelope?.postalReply;
   const legacyPostal = germanyPostalRight(request.broker) && !postalReply;
   const replyTo = legacyPostal ? undefined : (postalReply?.value ?? envelope?.replyTo);
-  const canApprove =
+  const awaitingApproval =
     can(actor, "request:approve", { ownerUserId: request.userId }).allowed &&
     isAwaitingDraftReview(request.status);
   const canEdit =
@@ -59,24 +63,40 @@ export default async function ReviewRequestPage({
     canTransition(request.status, "DRAFT", "USER") &&
     !request.outboundEmails.length &&
     !request.currentSnapshotSubmitted;
+  const blocker =
+    awaitingApproval && snapshot?.envelopeHash
+      ? await messageUseBlocker(actor, id, snapshot.id, "approval")
+      : null;
+  const canApprove = awaitingApproval && !blocker;
   const identifiers = Array.isArray(request.includedIdentifiers)
-    ? (request.includedIdentifiers as { type?: string; masked?: string }[])
-        .map((item) => item.masked ?? item.type ?? "")
-        .filter(Boolean)
-        .join(", ")
-    : "—";
-
+    ? request.includedIdentifiers.flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const type =
+          typeof item.type === "string" &&
+          Object.hasOwn(IDENTIFIER_TYPE_LABELS, item.type)
+            ? IDENTIFIER_TYPE_LABELS[item.type as keyof typeof IDENTIFIER_TYPE_LABELS]
+            : "Identifier";
+        return [{ type, masked: typeof item.masked === "string" ? item.masked : "" }];
+      })
+    : [];
+  const template = request.templateVersion;
+  const fields = template
+    ? extractPlaceholders([template.subjectTemplate, template.bodyTemplate].join("\n"))
+    : [];
+  const profileFields = [
+    fields.includes("profile.fullName") && "Full name",
+    fields.includes("profile.country") && "Country",
+    fields.includes("profile.region") && request.profile.region && "Region",
+    fields.includes("profile.email") && !postalReply && "Contact email",
+  ].filter(Boolean);
   return (
-    <div className="flex w-full max-w-4xl min-w-0 flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
         title="Review this request"
-        description={
-          canApprove
-            ? "Check where the message will go, which details are included, and the exact wording. If anything is wrong, go back to the draft instead of approving."
-            : "Here you can read the saved message and its current status. Any new message needs a fresh draft and a new approval."
-        }
+        description={`${request.broker.legalName} · ${REQUEST_TYPE_LABELS[request.requestType]} · ${request.jurisdiction.name}`}
         actions={<StatusBadge kind="request" status={request.status} />}
       />
+      {blocker ? <MessageChanged reason={blocker} /> : null}
       {saved === "1" ? (
         <Alert role="status" className="border-success/30 bg-success/8">
           <AlertTitle>
@@ -99,192 +119,224 @@ export default async function ReviewRequestPage({
           </AlertDescription>
         </Alert>
       ) : null}
-      {canApprove &&
-      request.manualReviewRequired &&
-      request.manualReviewReasons.length ? (
-        <Alert className="border-warning/35 bg-warning/5">
-          <AlertTitle className="text-warning">
-            Please check these points before you approve
-          </AlertTitle>
-          <AlertDescription>
-            <p className="text-foreground/90">
-              This draft was flagged for a safety check. Nothing has been sent. Check each
-              point below, and only approve if the message is correct:
-            </p>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-foreground/90">
-              {request.manualReviewReasons.map((reason) => (
-                <li key={reason}>{reason}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <section
-        aria-labelledby="request-summary"
-        className="space-y-4 rounded-lg border border-border bg-card p-5"
-      >
-        <h2
-          id="request-summary"
-          className="font-heading text-base font-semibold tracking-[-0.01em]"
-        >
-          Message summary
-        </h2>
-        <DefinitionList
-          layout="inline"
-          items={[
-            { term: "Profile", description: request.profile.displayName },
-            { term: "Broker", description: request.broker.legalName },
-            { term: "Jurisdiction", description: request.jurisdiction.name },
-            {
-              term: "Request type",
-              description: request.requestType.toLowerCase().replaceAll("_", " "),
-            },
-            { term: "Data included", description: identifiers || "—" },
-            {
-              term: "Destination",
-              description:
-                envelope?.destination ??
-                request.destinationValue ??
-                "No verified destination recorded",
-            },
-            {
-              term: "How this will be sent",
-              description: REQUEST_CHANNEL_LABELS[envelope?.channel ?? request.channel],
-            },
-            {
-              term:
-                postalReply || legacyPostal ? "Letter reply contact" : "Reply address",
-              description: replyTo ? (
-                <MaskedValue
-                  maskedValue={
-                    postalReply
-                      ? maskIdentifier(postalReply.type, replyTo)
-                      : maskEmail(replyTo)
-                  }
-                  value={replyTo}
-                  label={postalReply ? "letter reply contact" : "reply address"}
-                />
-              ) : legacyPostal ? (
-                "Check the exact letter for reply instructions"
-              ) : (
-                "Not recorded on this message"
-              ),
-            },
-            {
-              term: responseTargetLabel(request.deadlineIsEstimate),
-              description: request.deadlineOn
-                ? formatIsoDate(request.deadlineOn)
-                : "Counts from when you submit the request or record that the broker received it",
-            },
-          ]}
-        />
-        <details
-          open={canApprove}
-          className="group rounded-md border border-border bg-background/60"
-        >
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
-            <span>Legal basis, limits and checks</span>
-            <span
-              aria-hidden="true"
-              className="text-xs text-muted-foreground transition-transform duration-150 group-open:rotate-180"
-            >
-              ▾
-            </span>
-          </summary>
-          <div className="border-t border-border px-4 py-4">
-            <div className="max-w-prose space-y-3.5 text-sm leading-6 [overflow-wrap:anywhere]">
-              <p>{request.legalBasisText}</p>
-              {legalVersion ? (
-                <>
-                  <p>
-                    <strong>Applicability and limits.</strong> {legalVersion.riskNotes}
-                  </p>
-                  {verificationNote ? (
-                    <p>
-                      <strong>Identity verification.</strong> {verificationNote}
-                    </p>
-                  ) : null}
-                  <p className="text-xs text-muted-foreground">
-                    <ExternalLink href={legalVersion.sourceUrl}>
-                      {legalVersion.sourceTitle}
-                    </ExternalLink>
-                    {" · "}Version {legalVersion.version}, reviewed{" "}
-                    {formatIsoDate(legalVersion.lastReviewedAt)}. Confidence:{" "}
-                    {legalVersion.confidence.toLowerCase()}.
-                    {legalVersion.requiresLegalReview
-                      ? " Legal review is still required."
-                      : ""}
-                  </p>
-                </>
-              ) : (
-                <p className="text-muted-foreground">
-                  This older message is not linked to a current legal rule. Create a new
-                  draft from the current catalogue before approving anything new.
-                </p>
-              )}
-            </div>
-          </div>
-        </details>
-      </section>
-      <section aria-labelledby="message-text" className="space-y-3">
-        <h2
-          id="message-text"
-          className="font-heading text-base font-semibold tracking-[-0.01em]"
-        >
-          Exact message
-        </h2>
-        {snapshot ? (
-          <LetterPreview
-            subject={snapshot.subject}
-            body={snapshot.body}
-            label="Reveal the exact message (contains personal data)"
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            There is no saved message text for this draft yet. Go back to the draft and
-            save a new version.
-          </p>
-        )}
-      </section>
-      {canApprove && snapshot?.envelopeHash ? (
-        <section
-          aria-labelledby="approve-title"
-          className="space-y-4 rounded-lg border border-foreground/20 bg-card p-5"
-        >
-          <h2
-            id="approve-title"
-            className="font-heading text-base font-semibold tracking-[-0.01em]"
+      <div className="grid min-w-0 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(19rem,31%)] @5xl:gap-9">
+        <div className="min-w-0 space-y-5">
+          <section
+            aria-labelledby="request-summary"
+            className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
           >
-            Approve this message
-          </h2>
-          <ReviewApprovalForm
-            requestId={request.id}
-            envelopeHash={snapshot.envelopeHash}
-            manual={request.channel !== "EMAIL"}
-          />
-        </section>
-      ) : (
-        <p className="rounded-lg border border-border bg-card p-4 text-sm leading-6 text-muted-foreground">
-          {canApprove
-            ? "This message cannot be approved as it stands because some approval details are missing. Create a new draft and review that instead."
-            : "This request is not waiting for your approval, so it cannot be approved from here. Open the request page to see its history and the next steps available."}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-4">
-        {canEdit ? (
-          <form action={returnToDraftAction}>
-            <input type="hidden" name="requestId" value={request.id} />
-            <SubmitButton variant="outline" pendingText="Opening draft…">
-              Back to draft
-            </SubmitButton>
-          </form>
-        ) : null}
-        <Link
-          href={`/requests/${id}`}
-          className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground md:min-h-9"
-        >
-          Return to request
-        </Link>
+            <div className="flex flex-wrap items-baseline justify-between gap-1">
+              <h2 id="request-summary" className="font-semibold tracking-tight">
+                Message summary
+              </h2>
+              {snapshot ? (
+                <p className="font-mono text-xs text-muted-foreground">
+                  Version {snapshot.version}
+                </p>
+              ) : null}
+            </div>
+            <Destination
+              channel={envelope?.channel ?? request.channel}
+              address={envelope?.destination ?? request.destinationValue}
+            />
+            <DefinitionList
+              layout="inline"
+              items={[
+                {
+                  term: "Profile",
+                  description: (
+                    <span>
+                      {request.profile.displayName} ·{" "}
+                      <StatusBadge
+                        kind="consent"
+                        status={request.profile.consentStatus}
+                      />
+                    </span>
+                  ),
+                },
+                {
+                  term: "Profile fields",
+                  description:
+                    profileFields.join(", ") || "Check the exact message below",
+                },
+                {
+                  term: "Matching details",
+                  description: identifiers.length ? (
+                    <ul className="space-y-1">
+                      {identifiers.map((item, index) => (
+                        <li key={index} className="flex flex-wrap items-baseline gap-x-2">
+                          <span>{item.type}</span>
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {item.masked}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    "No matching details recorded"
+                  ),
+                },
+                {
+                  term:
+                    postalReply || legacyPostal
+                      ? "Letter reply contact"
+                      : "Reply address",
+                  description: replyTo ? (
+                    <MaskedValue
+                      maskedValue={
+                        postalReply
+                          ? maskIdentifier(postalReply.type, replyTo)
+                          : maskEmail(replyTo)
+                      }
+                      value={replyTo}
+                      label={postalReply ? "letter reply contact" : "reply address"}
+                    />
+                  ) : legacyPostal ? (
+                    "Check the exact letter for reply instructions"
+                  ) : (
+                    "Not recorded on this message"
+                  ),
+                },
+                {
+                  term: responseTargetLabel(request.deadlineIsEstimate),
+                  description: request.deadlineOn
+                    ? formatIsoDate(request.deadlineOn)
+                    : "Calculated after submission or confirmed receipt",
+                },
+              ]}
+            />
+          </section>
+          <section aria-labelledby="message-text" className="space-y-2">
+            <h2
+              id="message-text"
+              className="font-heading text-base font-semibold tracking-[-0.01em]"
+            >
+              Exact message
+            </h2>
+            {snapshot ? (
+              <LetterPreview
+                subject={snapshot.subject}
+                body={snapshot.body}
+                label="Reveal the exact message (contains personal data)"
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                There is no saved message text for this draft yet. Go back to the draft
+                and save a new version.
+              </p>
+            )}
+          </section>
+          <p className="text-[13px] leading-5 text-muted-foreground">
+            Check the saved subject and body for edits or extra personal details.
+          </p>
+          <details className="group border-t">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+              <span>
+                Legal basis, limits and checks
+                {legalVersion ? (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    Rule v{legalVersion.version} ·{" "}
+                    {formatIsoDate(legalVersion.lastReviewedAt)}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDownIcon
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+              />
+            </summary>
+            <div className="pb-4">
+              <div className="max-w-prose space-y-3.5 text-sm leading-6 [overflow-wrap:anywhere]">
+                <p>{request.legalBasisText}</p>
+                {legalVersion ? (
+                  <>
+                    <p>
+                      <strong>Applicability and limits.</strong> {legalVersion.riskNotes}
+                    </p>
+                    {verificationNote ? (
+                      <p>
+                        <strong>Identity verification.</strong> {verificationNote}
+                      </p>
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                      <ExternalLink href={legalVersion.sourceUrl}>
+                        {legalVersion.sourceTitle}
+                      </ExternalLink>
+                      {" · "}Version {legalVersion.version}, reviewed{" "}
+                      {formatIsoDate(legalVersion.lastReviewedAt)}. Confidence:{" "}
+                      {legalVersion.confidence.toLowerCase()}.
+                      {legalVersion.requiresLegalReview
+                        ? " Legal review is still required."
+                        : ""}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">
+                    This older message is not linked to a current legal rule. Create a new
+                    draft from the current catalogue before approving anything new.
+                  </p>
+                )}
+              </div>
+            </div>
+          </details>
+        </div>
+        <div className="min-w-0 space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+          {canApprove &&
+          request.manualReviewRequired &&
+          request.manualReviewReasons.length ? (
+            <Alert className="border-warning/35 bg-warning/5">
+              <AlertTitle className="text-warning">Check before approval</AlertTitle>
+              <AlertDescription>
+                <p className="text-foreground/90">
+                  Nothing has been sent. Review these points before continuing.
+                </p>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-foreground/90">
+                  {request.manualReviewReasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {canApprove && snapshot?.envelopeHash ? (
+            <section aria-labelledby="approve-title" className="space-y-3">
+              <h2
+                id="approve-title"
+                className="font-heading text-base font-semibold tracking-[-0.01em]"
+              >
+                Approve this message
+              </h2>
+              <ReviewApprovalForm
+                key={snapshot.envelopeHash}
+                requestId={request.id}
+                envelopeHash={snapshot.envelopeHash}
+                manual={request.channel !== "EMAIL"}
+              />
+            </section>
+          ) : blocker ? null : (
+            <p className="text-sm leading-6 text-muted-foreground">
+              {canApprove
+                ? "This message cannot be approved as it stands because some approval details are missing. Create a new draft and review that instead."
+                : "This request is not waiting for your approval, so it cannot be approved from here. Open the request page to see its history and the next steps available."}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-3 border-t pt-3">
+            {canEdit ? (
+              <form action={returnToDraftAction}>
+                <input type="hidden" name="requestId" value={request.id} />
+                <SubmitButton variant="outline" pendingText="Opening draft…">
+                  Back to draft
+                </SubmitButton>
+              </form>
+            ) : null}
+            <Link
+              href={`/requests/${id}`}
+              className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground md:min-h-9"
+            >
+              Return to request
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
   );
