@@ -10,6 +10,7 @@ import {
   CardSkeleton,
   ListSkeleton,
   LoadingState,
+  PageLoading,
   TableSkeleton,
 } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
@@ -117,6 +118,18 @@ describe("ErrorState", () => {
 });
 
 describe("loading placeholders", () => {
+  it.each([true, false])(
+    "keeps a visible title and one progress announcement for a page (table %s)",
+    (table) => {
+      render(
+        <PageLoading title="Brokers" label="Loading broker review work…" table={table} />
+      );
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Brokers");
+      expect(screen.getByRole("status")).toHaveTextContent("Loading broker review work…");
+      expect(screen.getByText("Loading broker review work…")).not.toHaveClass("sr-only");
+    }
+  );
+
   it("announce a specific loading text through role=status", () => {
     render(
       <>

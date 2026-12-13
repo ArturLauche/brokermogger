@@ -157,6 +157,32 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
         where: { removalRequestId: id, provider: "MOCK", dispatchState: "ACCEPTED" },
       })
     ).toBe(2);
+
+    await page.reload();
+    const close = page.getByRole("button", { name: "Close", exact: true });
+    await close.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Close this request" });
+    await expect(
+      dialog.getByRole("button", { name: "Cancel", exact: true })
+    ).toBeFocused();
+    await expect(dialog).toContainText("Accepted email cannot be recalled");
+    await page.keyboard.press("Escape");
+    await expect(close).toBeFocused();
+    expect((await request()).status).toBe("WAITING_FOR_BROKER");
+    await close.press("Enter");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "No follow-up needed" })
+    ).toBeVisible();
+    await expect(close).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Set reminder" })).toHaveCount(0);
+    expect(await request()).toMatchObject({
+      status: "CLOSED",
+      deadlineBasis: original.deadlineBasis,
+      deadlineAt: original.deadlineAt,
+      followUpCount: 1,
+    });
+    expect(await sendCount()).toBe(2);
   } finally {
     await db.$disconnect();
   }

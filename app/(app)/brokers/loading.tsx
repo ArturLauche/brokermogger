@@ -1,9 +1,7 @@
-import { PageHeader } from "@/components/common/page-header";
+import { PageLoading } from "@/components/common/loading-state";
+
 export default function Loading() {
   return (
-    <div className="space-y-6">
-      <PageHeader title="Brokers" />
-      <p role="status">Loading broker readiness and sources…</p>
-    </div>
+    <PageLoading title="Brokers" label="Loading broker readiness and sources…" table />
   );
 }

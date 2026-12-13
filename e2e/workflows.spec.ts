@@ -14,6 +14,56 @@ test.describe("profile and household workflows", () => {
     expect(["localhost", "127.0.0.1", "[::1]"]).toContain(new URL(baseURL!).hostname);
   });
 
+  test("switches the active profile and keeps the pending adult out of request generation", async ({
+    page,
+  }) => {
+    const email = "profile-switch-" + randomUUID() + "@example.org";
+    const invited = "pending-" + randomUUID() + "@example.org";
+    await signIn(page, email);
+    await page.goto("/onboarding");
+    await fillProfile(page, email, "Alex Local");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await page.goto("/household");
+    await fillProfile(page, invited, "Morgan Local");
+    await page.getByLabel("Profile label").fill("Managed adult");
+    await page.getByLabel(/I confirm this person is an adult/).check();
+    await page.getByRole("button", { name: "Save profile and send invitation" }).click();
+    await expect(page.getByRole("status")).toContainText("Email delivery is simulated");
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto("/requests/new");
+    const switcher = page.getByRole("button", { name: /^Active profile/ });
+    await expect(switcher).toHaveAccessibleName(/Personal profile/);
+    await switcher.press("Enter");
+    await page
+      .getByRole("menuitemradio")
+      .filter({ hasText: "Managed adult" })
+      .press("Enter");
+    await expect(switcher).toHaveAccessibleName(/Managed adult/);
+    await expect(
+      page.getByText("Complete profile consent", { exact: true })
+    ).toBeVisible();
+    await page.reload();
+    await expect(switcher).toHaveAccessibleName(/Managed adult/);
+    await expect(page.getByRole("button", { name: "Generate drafts" })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Review household consent" })
+    ).toBeVisible();
+    await switcher.press("Enter");
+    await page
+      .getByRole("menuitemradio")
+      .filter({ hasText: "Personal profile" })
+      .press("Enter");
+    await expect(switcher).toHaveAccessibleName(/Personal profile/);
+    await expect(page.getByText("Complete profile consent", { exact: true })).toHaveCount(
+      0
+    );
+    await expect(
+      page.getByRole("heading", { name: "Start a privacy request", exact: true })
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
   test("revokes a second sign-in while keeping this device active", async ({
     browser,
     page,
