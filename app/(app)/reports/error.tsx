@@ -1,19 +1,24 @@
 "use client";
+
+import Link from "next/link";
+
+import { RouteError, type RouteErrorProps } from "@/components/common/route-error";
 import { Button } from "@/components/ui/button";
-export default function ReportsError({ reset }: { reset: () => void }) {
+
+export default function ReportsError({ error }: RouteErrorProps) {
   return (
-    <div className="max-w-2xl space-y-4">
-      <h1 className="text-2xl font-semibold">Reports could not be loaded</h1>
-      <p>
-        Try again to see report progress and downloads. Reports already queued continue in
-        the background.
-      </p>
-      <Button onClick={reset}>Try again</Button>
-      <p>
-        <a className="underline" href="/reports">
-          Open the first page
-        </a>
-      </p>
-    </div>
+    <RouteError
+      error={error}
+      fallbackCode="REPORTS_LOAD_FAILED"
+      title="Reports could not be loaded"
+      description="Check the report list before creating another report. Queued reports can still finish in the background."
+      action={
+        <Button asChild variant="outline">
+          <Link href="/reports" prefetch={false}>
+            Open the first page
+          </Link>
+        </Button>
+      }
+    />
   );
 }

@@ -2,33 +2,36 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ErrorState } from "@/components/common/error-state";
+
+import { RouteError, type RouteErrorProps } from "@/components/common/route-error";
 import { Button } from "@/components/ui/button";
 
-export default function WorkspaceError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function WorkspaceError({ error }: RouteErrorProps) {
   const path = usePathname();
   return (
-    <ErrorState
-      headingLevel={1}
+    <RouteError
+      error={error}
+      fallbackCode="WORKSPACE_LOAD_FAILED"
       title="This screen could not be loaded"
-      description="Try loading it again. Do not assume that a request was or was not sent — check your request history first if you were in the middle of an action. If the problem continues, copy the error code below and pass it to the instance operator."
-      errorCode={error.digest ?? "WORKSPACE_LOAD_FAILED"}
-      onRetry={reset}
+      description="If you were sending a request, check its history before trying again. If the problem continues, give the error code below to the instance operator."
       action={
-        <div className="flex flex-wrap gap-3">
+        <>
           <Button asChild variant="outline">
-            <Link href={path}>Open without filters</Link>
+            <Link href="/requests" prefetch={false}>
+              Check request history
+            </Link>
           </Button>
           <Button asChild variant="outline">
-            <Link href="/dashboard">Return to dashboard</Link>
+            <Link href={path} prefetch={false}>
+              Open without filters
+            </Link>
           </Button>
-        </div>
+          <Button asChild variant="outline">
+            <Link href="/dashboard" prefetch={false}>
+              Return to dashboard
+            </Link>
+          </Button>
+        </>
       }
     />
   );
