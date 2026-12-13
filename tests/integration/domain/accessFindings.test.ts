@@ -20,9 +20,16 @@ import {
   generateAccountExport,
   downloadAccountExport,
 } from "@/lib/exports/service";
+import { clearMockOutbox } from "@/lib/email/providers/mock";
+import { createJobHandlers } from "@/lib/jobs/handlers";
 import { runClaimedJob } from "@/lib/jobs/queue";
 import { systemActor } from "@/lib/permissions/actor";
-import { approveRequest, generateRequests, closeRequest } from "@/lib/requests/lifecycle";
+import {
+  approveRequest,
+  generateRequests,
+  closeRequest,
+  prepareFollowUp,
+} from "@/lib/requests/lifecycle";
 import { recordManualSubmission } from "@/lib/requests/manual";
 import { confirmResponse, recordResponse, deleteResponse } from "@/lib/responses/service";
 import { clearMemoryStorage } from "@/lib/storage";
@@ -33,6 +40,7 @@ import { takeJob, submittedRequest } from "../../helpers/submitted";
 import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
 
 afterEach(clearMemoryStorage);
+afterEach(clearMockOutbox);
 
 async function fixture(submit = true) {
   const f = await workflowFixture({ brokerCount: 0 });
@@ -282,6 +290,93 @@ describe("access findings belong to individual replies", () => {
       code: "CONFLICT",
     });
     expect(await db.accessFinding.count()).toBe(0);
+  });
+
+  it("keeps a portal submission on its recorded calendar day after switching to email", async () => {
+    const f = await fixture();
+    const first = await f.request();
+    await db.user.update({
+      where: { id: f.user.id },
+      data: { timezone: "America/Los_Angeles" },
+    });
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: f.broker.id },
+      data: { type: "EMAIL", value: "privacy@example.org" },
+    });
+    await prepareFollowUp(f.actor, f.requestId);
+    await createJobHandlers().PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    expect(await f.request()).toMatchObject({
+      channel: "EMAIL",
+      followUpCount: 1,
+      deadlineSnapshotId: first.deadlineSnapshotId,
+    });
+    const earlier = new Date(first.sentAt!.getTime() - 86400_000)
+      .toISOString()
+      .slice(0, 10);
+    const old = await f.reply("CONFIRMED_COMPLETED", "Older record", null, earlier);
+    expect.soft((await old.view()).finding?.blocker).toMatch(/predates/);
+    await expect(recordAccessFinding(f.actor, old.input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await db.accessFinding.count()).toBe(0);
+  });
+
+  it("keeps the first dispatch instant after switching to a portal and retiring email logs", async () => {
+    const f = await submittedRequest("EMAIL");
+    const initial = await f.current();
+    // Import synthetic delivery metadata only. The test transport remains the local mock.
+    const sentAt = new Date("2025-03-04T15:00:00.000Z");
+    await db.outboundEmail.updateMany({
+      where: { removalRequestId: f.id },
+      data: { provider: "RESEND", sentAt },
+    });
+    await db.removalRequest.update({
+      where: { id: f.id },
+      data: { sentAt, deadlineBasis: "DISPATCH_ESTIMATE", deadlineTimezone: "UTC" },
+    });
+    const broker = f.brokers[0]!;
+    const { contactMethods, jurisdictionCoverage, ...details } = accessBroker(
+      initial.jurisdictionId
+    );
+    await db.broker.update({ where: { id: broker.id }, data: details });
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: broker.id },
+      data: contactMethods.create,
+    });
+    await db.brokerJurisdictionCoverage.updateMany({
+      where: { brokerId: broker.id },
+      data: jurisdictionCoverage.create,
+    });
+    await prepareFollowUp(f.actor, f.id);
+    await createJobHandlers().PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    expect(await f.current()).toMatchObject({
+      channel: "WEB_FORM",
+      followUpCount: 1,
+      deadlineSnapshotId: initial.deadlineSnapshotId,
+    });
+    await db.outboundEmail.deleteMany({ where: { removalRequestId: f.id } });
+    const responseId = await f.reply("CONFIRMED_COMPLETED");
+    await db.brokerResponse.update({
+      where: { id: responseId },
+      data: { receivedOn: null, receivedAt: new Date("2025-03-04T10:00:00.000Z") },
+    });
+    const input = {
+      requestId: f.id,
+      responseId,
+      expectedReviewRevision: 1,
+      expectedFindingRevision: 0,
+      outcome: "NO_RECORD",
+      confirmationAccepted: true,
+    };
+    expect
+      .soft((await getOwnedResponse(f.actor, responseId)).finding?.blocker)
+      .toMatch(/predates/);
+    await expect(recordAccessFinding(f.actor, input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    const later = await f.reply("CONFIRMED_COMPLETED");
+    await recordAccessFinding(f.actor, { ...input, responseId: later });
+    expect(await db.accessFinding.count()).toBe(1);
   });
 
   it("requires a submitted access request and full source material", async () => {

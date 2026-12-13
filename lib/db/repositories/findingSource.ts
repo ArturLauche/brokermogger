@@ -1,7 +1,34 @@
 import { availableProof, ownedEvidenceLinks } from "./evidenceScope";
 import type { Prisma } from "@prisma/client";
 import { decryptField, encryptField } from "@/lib/security/crypto";
-import { findingOutcome, type FindingOutcome } from "@/lib/responses/findings";
+import type { PrismaTransaction } from "@/lib/db/client";
+import { originalManualSubmission, type SubmissionReference } from "./responseTargets";
+import {
+  findingBlocker,
+  findingOutcome,
+  type FindingOutcome,
+  type SubmittedRequest,
+  type FindingSource,
+} from "@/lib/responses/findings";
+
+/** Use the same submission proof for the review screen and the locked write. */
+export async function accessFindingBlocker(
+  db: Pick<PrismaTransaction, "manualSubmission">,
+  request: SubmittedRequest & SubmissionReference,
+  response: FindingSource,
+  hasSource: boolean
+) {
+  const manual = request.sentAt ? await originalManualSubmission(db, request) : null;
+  // Before deadline snapshots were recorded a later manual submission can
+  // coexist with an earlier email. Only use a manual day matching the first send.
+  const manualDay =
+    manual &&
+    (request.deadlineSnapshotId ||
+      manual.submittedOn.getTime() === request.sentAt?.getTime())
+      ? manual.submittedOn
+      : null;
+  return findingBlocker(request, response, hasSource, manualDay);
+}
 
 /** Metadata selectors keep private letter contents out of summaries and exports. */
 export const findingSelect = {

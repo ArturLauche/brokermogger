@@ -24,7 +24,7 @@ export const findingSchema = z
   })
   .strict();
 
-type Source = Pick<
+export type FindingSource = Pick<
   BrokerResponse,
   | "brokerId"
   | "userId"
@@ -34,9 +34,9 @@ type Source = Pick<
   | "receivedOn"
   | "receivedAt"
 >;
-type SubmittedRequest = Pick<
+export type SubmittedRequest = Pick<
   RemovalRequest,
-  "brokerId" | "requestType" | "deadlineBasis" | "sentAt" | "channel"
+  "brokerId" | "requestType" | "deadlineBasis" | "sentAt" | "deadlineTimezone"
 > & {
   broker: { isDemoData: boolean };
   user: { timezone: string };
@@ -45,22 +45,27 @@ type SubmittedRequest = Pick<
 /** A user must explicitly attest to the answer, even after confirming the classification. */
 export function findingBlocker(
   request: SubmittedRequest,
-  response: Source,
-  hasSource: boolean
+  response: FindingSource,
+  hasSource: boolean,
+  manualSubmissionDay: Date | null
 ) {
   if (request.requestType !== "ACCESS" || request.brokerId !== response.brokerId)
     return "A finding needs a reply from the broker on this access request.";
   if (request.broker.isDemoData || request.deadlineBasis === "SIMULATED_DISPATCH")
     return "Practice requests and simulated deliveries cannot establish a finding.";
   if (!request.sentAt) return "Record submission before recording a finding.";
-  const email = request.channel === "EMAIL";
-  const day = (date: Date) => dateInTimeZone(date, request.user.timezone);
-  const sentOn = email ? day(request.sentAt) : formatIsoDate(request.sentAt);
+  // A postal or portal day has no time of day. A dispatch stays an exact
+  // instant even after its provider log has expired or a later draft changes route.
+  const day = (date: Date) =>
+    dateInTimeZone(date, request.deadlineTimezone ?? request.user.timezone);
+  const sentOn = manualSubmissionDay
+    ? formatIsoDate(manualSubmissionDay)
+    : day(request.sentAt);
   const receivedOn = response.receivedOn
     ? formatIsoDate(response.receivedOn)
     : day(response.receivedAt);
   if (
-    email && !response.receivedOn
+    !manualSubmissionDay && !response.receivedOn
       ? response.receivedAt < request.sentAt
       : receivedOn < sentOn
   )

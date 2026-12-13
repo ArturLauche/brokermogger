@@ -5,12 +5,13 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { readResponseContent } from "@/lib/responses/content";
-import { findingBlocker, findingSchema } from "@/lib/responses/findings";
+import { findingSchema } from "@/lib/responses/findings";
 import { parseWithSchema } from "@/lib/validation/form";
 import { appendAuditLogInTransaction } from "./audit";
 import { requirePermission } from "@/lib/permissions/policy";
 import { entityIdSchema } from "@/lib/validation/ids";
 import {
+  accessFindingBlocker,
   findingSelect,
   readFinding,
   sealOutcome,
@@ -54,7 +55,8 @@ export async function recordAccessFinding(actor: ActorContext, raw: unknown) {
       const file = await lockRequestProof(tx, request, response.evidenceFileId);
       sourceFileId = file?.id ?? null;
     }
-    const blocker = findingBlocker(
+    const blocker = await accessFindingBlocker(
+      tx,
       request,
       response,
       Boolean((content.body.trim() && !content.previewOnly) || sourceFileId)

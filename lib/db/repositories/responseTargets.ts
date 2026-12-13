@@ -2,6 +2,29 @@ import type { PrismaTransaction } from "@/lib/db/client";
 import { NotFoundError } from "@/lib/core/errors";
 import { responseTarget } from "@/lib/jurisdiction/deadlines";
 
+export type SubmissionReference = {
+  id: string;
+  userId: string;
+  deadlineSnapshotId: string | null;
+};
+
+/** The current channel can belong to a later draft. Use the original
+ * snapshot when available, with the historical receipt lookup for legacy rows. */
+export function originalManualSubmission(
+  db: Pick<PrismaTransaction, "manualSubmission">,
+  request: SubmissionReference
+) {
+  return db.manualSubmission.findFirst({
+    where: {
+      removalRequestId: request.id,
+      recordedByUserId: request.userId,
+      ...(request.deadlineSnapshotId ? { snapshotId: request.deadlineSnapshotId } : {}),
+    },
+    orderBy: [{ submittedOn: "asc" }, { id: "asc" }],
+    select: { snapshotId: true, submittedOn: true },
+  });
+}
+
 /** Calculate from the submitted snapshot's immutable legal version, never today's catalogue. */
 export async function calculateResponseTargetInTx(
   tx: PrismaTransaction,

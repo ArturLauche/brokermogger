@@ -1,7 +1,11 @@
 import { lockRequestProof, requestProofWhere } from "./evidenceScope";
 import { ownedReplyWhere } from "./responseScope";
-import { findingBlocker } from "@/lib/responses/findings";
-import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
+import {
+  accessFindingBlocker,
+  findingSelect,
+  readFinding,
+  visibleFindingSource,
+} from "./findingSource";
 import { pauseFollowUpsInTx } from "./requestCancellation";
 import { createNotificationInTx } from "./notifications";
 import { invalidateAccountExportsInTx } from "./accountExports";
@@ -180,7 +184,8 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           brokerId: true,
           broker: { select: { isDemoData: true } },
           requestType: true,
-          channel: true,
+          deadlineSnapshotId: true,
+          deadlineTimezone: true,
           deadlineBasis: true,
           sentAt: true,
           deletedAt: true,
@@ -211,7 +216,8 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
   const finding =
     request?.requestType === "ACCESS" && request.brokerId === row.brokerId
       ? {
-          blocker: findingBlocker(
+          blocker: await accessFindingBlocker(
+            prisma,
             request,
             row,
             Boolean((content.body.trim() && !content.previewOnly) || evidence)

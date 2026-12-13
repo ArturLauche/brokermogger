@@ -5,26 +5,21 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import type { RequestReceiptCommand } from "@/lib/requests/receipt";
 import { loadRequestForDecision } from "./requestDecision";
-import { calculateResponseTargetInTx } from "./responseTargets";
+import {
+  calculateResponseTargetInTx,
+  originalManualSubmission,
+  type SubmissionReference,
+} from "./responseTargets";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
 
 async function originalSubmission(
   tx: PrismaTransaction,
-  request: {
-    id: string;
-    userId: string;
-    deadlineSnapshotId: string | null;
-    deadlineTimezone: string | null;
-  },
+  request: SubmissionReference & { deadlineTimezone: string | null },
   timeZone: string
 ) {
   const snapshotId = request.deadlineSnapshotId;
-  const manual = await tx.manualSubmission.findFirst({
-    where: { removalRequestId: request.id, ...(snapshotId ? { snapshotId } : {}) },
-    orderBy: [{ submittedOn: "asc" }, { id: "asc" }],
-    select: { snapshotId: true, submittedOn: true },
-  });
+  const manual = await originalManualSubmission(tx, request);
   const email = await tx.outboundEmail.findFirst({
     where: {
       removalRequestId: request.id,
