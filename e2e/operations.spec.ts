@@ -208,12 +208,12 @@ test("reviews temporary access and revokes it without echoing the justification"
     ).toBeVisible();
     await expect(revoke).toHaveCount(0);
     await page.goto("/admin/audit?search=admin.break_glass");
-    await expect(
-      page.getByText("admin.break_glass_granted", { exact: true }).first()
-    ).toBeVisible();
-    await expect(
-      page.getByText("admin.break_glass_revoked", { exact: true }).first()
-    ).toBeVisible();
+    const entries = page.getByRole("row").filter({ hasText: target.id.slice(0, 8) });
+    for (const name of ["admin.break_glass_granted", "admin.break_glass_revoked"]) {
+      await expect(
+        entries.getByRole("cell", { name, exact: true }).first()
+      ).toBeVisible();
+    }
   } finally {
     await db.$disconnect();
   }
