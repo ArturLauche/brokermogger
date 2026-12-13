@@ -7,7 +7,7 @@ export function LetterPreview({
 }: {
   subject: string;
   body: string;
-  locale?: string;
+  locale: string | undefined;
   label?: string;
 }) {
   return (

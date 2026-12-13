@@ -15,7 +15,7 @@ export function DraftForm({
   regenerateOnly = false,
 }: {
   initial: DraftFields;
-  locale?: string;
+  locale: string | undefined;
   regenerateOnly?: boolean;
 }) {
   const [state, action, pending] = useActionState(

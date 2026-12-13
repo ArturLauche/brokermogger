@@ -20,6 +20,12 @@ it("keeps English disclosure labels separate from the language of a sealed lette
   expect(screen.getByText(subject)).toHaveAttribute("lang", "fr-FR");
   expect(screen.getByText(body)).toHaveAttribute("lang", "fr-FR");
   expect(screen.getByText("Subject:").closest("[lang]")).toHaveAttribute("lang", "en");
-  rerender(<LetterPreview subject="Content erased" body="The content was erased." />);
+  rerender(
+    <LetterPreview
+      subject="Content erased"
+      body="The content was erased."
+      locale={undefined}
+    />
+  );
   expect(screen.getByText("The content was erased.")).not.toHaveAttribute("lang");
 });
