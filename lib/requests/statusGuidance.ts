@@ -1,4 +1,5 @@
 import type { DeadlineBasis, RequestStatus } from "@prisma/client";
+import { WAITING_STATUSES } from "./stateMachine";
 
 /**
  * Guidance sentence for a request status, kept at request level.
@@ -22,6 +23,7 @@ export interface StatusGuidanceInput {
   manualSubmissionCount: number;
   sentAt: boolean;
   followUpCount: number;
+  replyToReview?: boolean;
 }
 
 const SENT_FAMILY: readonly RequestStatus[] = [
@@ -56,6 +58,10 @@ export function requestStatusGuidance(input: StatusGuidanceInput): string {
 
   if (simulatedRecordedDispatch && SENT_FAMILY.includes(status)) {
     return "The recorded dispatch for this request was simulated (captured locally or in a test mailbox), so no real broker reply is expected from that dispatch. See the timeline for recorded submissions or delivery reports.";
+  }
+
+  if (input.replyToReview && WAITING_STATUSES.includes(status)) {
+    return "A reply is on file. Check what it says before following up. Recording it alone keeps the request status unchanged.";
   }
 
   if (SENT_FAMILY.includes(status)) {

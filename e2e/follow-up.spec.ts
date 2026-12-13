@@ -65,6 +65,7 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     const submit = page.getByRole("button", { name: "Approve and queue for sending" });
     const review = page.getByRole("link", { name: "Review", exact: true });
     await expect(page.getByRole("button", { name: "Set reminder" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Remind me once" })).toHaveCount(0);
     await review.click();
     await expect(submit).toBeDisabled();
     await page.getByRole("checkbox").check();
@@ -74,6 +75,12 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     const original = await request();
     expect(original.deadlineBasis).toBe("SIMULATED_DISPATCH");
     await page.reload();
+    const reminder = page.getByRole("region", { name: "One-time reminder" });
+    const reminderLink = page.getByRole("link", { name: "Remind me once" });
+    await expect(reminderLink).toHaveAttribute("href", "#personal-reminder");
+    await reminderLink.press("Enter");
+    await expect(reminder).toBeFocused();
+    await expect(reminder).toBeInViewport();
     const day = page.getByLabel(/Remind me on/);
     const tomorrow = (await day.getAttribute("min"))!;
     const later = addCalendarDays(tomorrow, 2);
@@ -93,6 +100,9 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     const oldTab = await page.context().newPage();
     try {
       await oldTab.goto(path);
+      await expect(
+        oldTab.getByRole("link", { name: "Manage my reminder for " + tomorrow })
+      ).toHaveAttribute("href", "#personal-reminder");
       await expect(oldTab.getByLabel(/Remind me on/)).toHaveValue(tomorrow);
       await day.fill(later);
       await page.getByRole("button", { name: "Move reminder" }).click();
@@ -111,6 +121,7 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     await page.keyboard.press("Enter");
     await expect(page.getByText("Reminder cancelled.", { exact: true })).toBeVisible();
     await expect(day).toHaveValue("");
+    await expect(reminderLink).toBeVisible();
     expect(
       await db.backgroundJob.count({
         where: { relatedRequestId: id, type: "RECHECK_REMINDER", status: "CANCELLED" },
@@ -175,6 +186,7 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
       page.getByRole("heading", { name: "No follow-up needed" })
     ).toBeVisible();
     await expect(close).toHaveCount(0);
+    await expect(reminderLink).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Set reminder" })).toHaveCount(0);
     expect(await request()).toMatchObject({
       status: "CLOSED",

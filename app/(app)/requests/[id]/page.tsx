@@ -1,4 +1,5 @@
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -242,10 +243,26 @@ export default async function RequestDetailPage({
               work={work}
               followUpLimit={followUpLimit}
               canManage={canManage}
+              canReviewReply={
+                can(actor, "response:confirm", { ownerUserId: request.userId }).allowed
+              }
               manualCount={submissions.total}
               canRecordReceipt={!!receipt}
               formatStamp={formatStamp}
             />
+            {showReminder ? (
+              <div className="border-t pt-2">
+                <a
+                  href="#personal-reminder"
+                  className="inline-flex min-h-11 items-center gap-2 text-sm font-medium underline underline-offset-4 md:min-h-8"
+                >
+                  <BellIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {reminder?.active
+                    ? `Manage my reminder for ${reminder.day}`
+                    : "Remind me once"}
+                </a>
+              </div>
+            ) : null}
           </section>
           {request.outboundEmails.map((attempt) => (
             <section

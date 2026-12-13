@@ -295,7 +295,17 @@ test("edits and approves a manual request, records submission, then confirms a r
     exact: true,
   });
   await expect(reviewReply).toHaveAttribute("href", replyPath);
+  await expect(page.getByText("Reply to review", { exact: true })).toBeVisible();
   await reviewReply.click();
+  await expect(page).toHaveURL(replyPath);
+  await page.goto(requestPath);
+  await expect(
+    page.getByRole("heading", { name: "Review a recorded reply" })
+  ).toBeVisible();
+  const decision = page.getByRole("link", { name: "Check recorded reply" });
+  await expect(decision).toHaveAttribute("href", replyPath);
+  await decision.press("Enter");
+  await expect(page).toHaveURL(replyPath);
   const classification = page.getByLabel("What does this reply say?");
   await classification.selectOption("AUTO_ACKNOWLEDGEMENT");
   await expect(page.locator("#status-effect-hint")).toContainText(

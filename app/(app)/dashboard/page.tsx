@@ -4,7 +4,11 @@ import type { RequestStatus } from "@prisma/client";
 
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { REQUEST_STATUS_LABELS, StatusBadge } from "@/components/common/status-badge";
+import {
+  REQUEST_STATUS_LABELS,
+  StatusBadge,
+  StatusLabel,
+} from "@/components/common/status-badge";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { Button } from "@/components/ui/button";
 import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
@@ -176,7 +180,11 @@ export default async function DashboardPage() {
                         </Link>
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-muted-foreground">
                           <span>{REQUEST_TYPE_LABELS[request.requestType]}</span>
-                          <StatusBadge kind="request" status={request.status} />
+                          {request.waitingWithReply ? (
+                            <StatusLabel tone="warning" label="Reply to review" />
+                          ) : (
+                            <StatusBadge kind="request" status={request.status} />
+                          )}
                         </div>
                       </div>
                       {request.action && (

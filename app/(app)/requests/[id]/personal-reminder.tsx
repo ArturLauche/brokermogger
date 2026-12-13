@@ -33,6 +33,7 @@ export function PersonalReminder({
   return (
     <section
       id="personal-reminder"
+      tabIndex={-1}
       aria-labelledby="personal-title"
       className="scroll-mt-20 space-y-3"
     >

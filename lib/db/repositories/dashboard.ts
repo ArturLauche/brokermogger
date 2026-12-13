@@ -266,6 +266,9 @@ export async function getOwnedDashboard(
           broker: request.broker,
           requestType: request.requestType,
           status: request.status,
+          // Keep the stored status for counts. A recorded reply changes what the owner needs to do.
+          waitingWithReply:
+            WAITING_STATUSES.includes(request.status) && request.responses.length > 0,
           action: await getDashboardAction(tx, actor, request, followUpLimit, now),
         });
       return {

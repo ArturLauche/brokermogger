@@ -11,7 +11,7 @@ import {
   isAwaitingDraftReview,
 } from "@/lib/requests/actionAvailability";
 import type { FollowUpKind } from "@/lib/requests/followUpKind";
-import { canTransition } from "@/lib/requests/stateMachine";
+import { canTransition, WAITING_STATUSES } from "@/lib/requests/stateMachine";
 import { requestNextStep, requestStatusGuidance } from "@/lib/requests/statusGuidance";
 import { prepareFollowUpAction, returnToDraftAction } from "../actions";
 
@@ -22,10 +22,12 @@ function Prepare({
   request,
   kind,
   retry = false,
+  secondary = false,
 }: {
   request: Request;
   kind?: FollowUpKind;
   retry?: boolean;
+  secondary?: boolean;
 }) {
   const final = kind === "FINAL_REMINDER";
   return (
@@ -37,7 +39,10 @@ function Prepare({
       <input type="hidden" name="requestId" value={request.id} />
       <input type="hidden" name="snapshotId" value={request.currentSnapshotId ?? ""} />
       {kind ? <input type="hidden" name="kind" value={kind} /> : null}
-      <SubmitButton variant={final ? "outline" : "default"} pendingText="Scheduling…">
+      <SubmitButton
+        variant={final || secondary ? "outline" : "default"}
+        pendingText="Scheduling…"
+      >
         {retry
           ? "Retry preparation"
           : final
@@ -107,6 +112,7 @@ export function NextStep({
   work,
   followUpLimit,
   canManage,
+  canReviewReply,
   manualCount,
   canRecordReceipt,
   formatStamp,
@@ -115,6 +121,7 @@ export function NextStep({
   work: Work;
   followUpLimit: number;
   canManage: boolean;
+  canReviewReply: boolean;
   manualCount: number;
   canRecordReceipt: boolean;
   formatStamp: (date: Date) => string;
@@ -176,6 +183,10 @@ export function NextStep({
     (status === "APPROVED" &&
       (!work.send || ["FAILED", "CANCELLED", "COMPLETED"].includes(work.send.status))) ||
     (status === "NEEDS_USER_ACTION" && !request.approvedSnapshotId && !uncertain);
+  const unreviewed =
+    canReviewReply && WAITING_STATUSES.includes(status) && !uncertain
+      ? request.responses.find((response) => !response.confirmedAt)
+      : null;
   const heading = requestNextStep({
     status,
     followUpCount: request.followUpCount,
@@ -190,7 +201,7 @@ export function NextStep({
   return (
     <>
       <h2 id="next-action" className="text-lg font-semibold tracking-tight">
-        {heading}
+        {unreviewed ? "Review a recorded reply" : heading}
       </h2>
       <p className="max-w-prose text-sm leading-6 text-muted-foreground">
         {manual
@@ -199,6 +210,7 @@ export function NextStep({
             ? "Check the newest timeline entry. Correct the details, prepare a fresh draft and approve it again, or close this request."
             : requestStatusGuidance({
                 status,
+                replyToReview: !!unreviewed,
                 isDemoBroker: request.broker.isDemoData,
                 deadlineBasis: request.deadlineBasis,
                 manualSubmissionCount: manualCount,
@@ -208,12 +220,17 @@ export function NextStep({
       </p>
       {followUp ? (
         <p className="max-w-prose text-sm leading-6">
-          You can prepare a draft linked to the original request. You review and approve
-          it separately. The original response target stays the same.
+          A follow-up starts as a separate draft for you to review and approve. The
+          original response target stays the same.
         </p>
       ) : null}
-      {manual || review || edit || followUp ? (
+      {unreviewed || manual || review || edit || followUp ? (
         <div className="flex flex-wrap gap-2">
+          {unreviewed ? (
+            <Button asChild>
+              <Link href={`/responses/${unreviewed.id}`}>Check recorded reply</Link>
+            </Button>
+          ) : null}
           {manual ? (
             <Button asChild>
               <Link href={`/requests/${request.id}/submit`}>
@@ -242,7 +259,9 @@ export function NextStep({
               </Button>
             )
           ) : null}
-          {followUp ? <Prepare request={request} kind="FOLLOW_UP" /> : null}
+          {followUp ? (
+            <Prepare request={request} kind="FOLLOW_UP" secondary={!!unreviewed} />
+          ) : null}
           {followUp && work.hasSubmittedFollowUp ? (
             <Prepare request={request} kind="FINAL_REMINDER" />
           ) : null}
