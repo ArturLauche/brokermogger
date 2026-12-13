@@ -121,19 +121,23 @@ async function run() {
   for (const [search, step] of Object.entries(densities)) {
     const list = (cursor?: string) =>
       listBrokersForChoice({ search, cursor }, context, "recommended");
-    const ids: string[] = [];
-    const cursors = new Set<string>();
-    let cursor: string | null = null;
-    do {
-      const page = await list(cursor ?? undefined);
-      ids.push(...page.items.map((row) => row.id));
-      assert(ids.length <= size);
-      cursor = page.nextCursor;
-      if (cursor) {
-        assert(!cursors.has(cursor));
-        cursors.add(cursor);
-      }
-    } while (cursor);
+    const allPages = async () => {
+      const rows: Awaited<ReturnType<typeof list>>["items"] = [];
+      const cursors = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const page = await list(cursor ?? undefined);
+        rows.push(...page.items);
+        assert(rows.length <= size);
+        cursor = page.nextCursor;
+        if (cursor) {
+          assert(!cursors.has(cursor));
+          cursors.add(cursor);
+        }
+      } while (cursor);
+      return rows;
+    };
+    const ids = (await allPages()).map((row) => row.id);
     assert.deepEqual(
       ids,
       Array.from(
@@ -142,6 +146,8 @@ async function run() {
       ).reverse()
     );
     operations[search] = list;
+    // At 1 in 16, eligible rows span the scan cap. Compare all results as well as page one.
+    if (search === "sparse") operations.sparseAll = allPages;
   }
   operations.context = () => getInitialBrokerContext(profile);
   operations.current = () => getInitialBrokerContext(profile, "current");

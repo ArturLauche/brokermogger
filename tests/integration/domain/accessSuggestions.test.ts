@@ -3,6 +3,7 @@ import {
   listAccessSuggestions,
   requireAccessSuggestion,
 } from "@/lib/db/repositories/accessSuggestions";
+import { timeCursor } from "@/lib/pagination";
 import { addIdentifier } from "@/lib/db/repositories/profiles";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
@@ -118,6 +119,59 @@ describe("catalogue access suggestions", () => {
       code: "CONFLICT",
     });
     expect(await db.removalRequest.count()).toBe(0);
+  });
+
+  it("skips disabled email-only pages but never falls through to a non-preferred portal", async () => {
+    const f = await fixture();
+    const newer = new Date(Date.now() - 10000);
+    const rows = Array.from({ length: 300 }, () => {
+      const { contactMethods, jurisdictionCoverage, ...broker } = accessBroker(
+        f.jurisdiction.id,
+        newer
+      );
+      const id = broker.slug;
+      return {
+        broker: { id, ...broker },
+        contact: {
+          brokerId: id,
+          ...contactMethods.create,
+          type: "EMAIL" as const,
+          value: "blocked@example.org",
+        },
+        coverage: { brokerId: id, ...jurisdictionCoverage.create },
+      };
+    });
+    await db.broker.createMany({ data: rows.map((row) => row.broker) });
+    await db.brokerContactMethod.createMany({ data: rows.map((row) => row.contact) });
+    await db.brokerJurisdictionCoverage.createMany({
+      data: rows.map((row) => row.coverage),
+    });
+    const mixed = accessBroker(f.jurisdiction.id, newer);
+    await db.broker.create({
+      data: {
+        ...mixed,
+        contactMethods: {
+          create: [
+            { ...mixed.contactMethods.create, isPreferred: false },
+            {
+              ...mixed.contactMethods.create,
+              type: "EMAIL",
+              value: "preferred@example.org",
+            },
+          ],
+        },
+      },
+    });
+    const before = await counts();
+    const first = await f.list();
+    expect(first.items.map((item) => item.id)).toEqual([f.broker.id]);
+    expect(first.nextCursor).toBeNull();
+    // An older bookmark may point at an email-only candidate.
+    const resumed = await listAccessSuggestions(f.actor, f.profile.id, {
+      cursor: timeCursor(rows[0]!.broker.id, newer),
+    });
+    expect(resumed.items).toEqual(first.items);
+    expect(await counts()).toEqual(before);
   });
 
   it("does not substitute deletion when ACCESS templates or rules are withdrawn outside the process", async () => {

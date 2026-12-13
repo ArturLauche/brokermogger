@@ -488,6 +488,9 @@ export function brokerChoiceCandidates(
           },
           contactMethods: {
             some: {
+              // An email-only broker cannot qualify with delivery off. Still load
+              // every contact on a mixed broker so the preferred method wins.
+              ...(!context.emailEnabled ? { type: { not: "EMAIL" as const } } : {}),
               deletedAt: null,
               isActive: true,
               isVerified: true,
