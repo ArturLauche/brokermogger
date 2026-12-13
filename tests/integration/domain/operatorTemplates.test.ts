@@ -480,7 +480,11 @@ describe("operator template authoring", () => {
     const add = async (location: string, channel: RequestChannel) => {
       const draft = await createTemplate(actor, {
         ...command,
-        key: "operator." + (location ? "local" : "shared") + "." + channel.toLowerCase(),
+        key:
+          "operator." +
+          (location ? "local" : "shared") +
+          "." +
+          channel.toLowerCase().replaceAll("_", "-"),
         jurisdictionId: location,
         channel,
       });
