@@ -170,7 +170,6 @@ export async function findPublishedTemplate(
     input.jurisdictionId &&
     input.requestType === "SUPPRESSION" &&
     channel === "POSTAL";
-  let genericSuppression = null;
   const postalRight =
     channel === "POSTAL" && input.germanyPostalRight?.requestType === input.requestType
       ? input.germanyPostalRight
@@ -182,41 +181,33 @@ export async function findPublishedTemplate(
   const scopedRight = Object.values(GERMANY_POSTAL_RIGHTS).find(
     ({ requestType }) => requestType === input.requestType
   );
-  for (const { jurisdictionId, channel: deliveryChannel } of templateScopes(
-    input.jurisdictionId,
-    channel
-  )) {
-    const excluded: Prisma.RequestTemplateWhereInput[] = [];
-    if (deliveryChannel === "POSTAL") {
-      if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
-      if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
-    }
-    const selected = await readPublishedTemplate(db, {
-      requestType: input.requestType,
-      jurisdictionId,
-      channel: deliveryChannel,
-      ...(excluded.length ? { NOT: excluded } : {}),
-    });
-    if (!selected) continue;
-    // The pilot letter takes precedence only over the shipped generic fallback.
-    if (
-      !allowPilotTemplate ||
-      jurisdictionId !== null ||
-      deliveryChannel !== "EMAIL" ||
+  const excluded: Prisma.RequestTemplateWhereInput[] = [];
+  if (channel === "POSTAL") {
+    if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
+    if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
+  }
+  const selected = await readPublishedTemplate(db, {
+    requestType: input.requestType,
+    OR: templateScopes(input.jurisdictionId, channel),
+    ...(excluded.length ? { NOT: excluded } : {}),
+  });
+  if (!allowPilotTemplate) return selected;
+  // The pilot letter takes precedence only over the shipped generic fallback.
+  if (
+    selected &&
+    (selected.template.jurisdictionId !== null ||
+      selected.template.channel !== "EMAIL" ||
       selected.template.key !== "generic.suppression" ||
       selected.template.createdById ||
       hasOperatorPublication(selected.template) ||
-      selected.version.createdById
-    )
-      return selected;
-    genericSuppression = selected;
-  }
-  if (!allowPilotTemplate) return null;
+      selected.version.createdById)
+  )
+    return selected;
   return (
     (await readPublishedTemplate(db, {
       ...PILOT_TEMPLATE_SCOPE,
       jurisdictionId: input.jurisdictionId,
-    })) ?? genericSuppression
+    })) ?? selected
   );
 }
 
@@ -231,7 +222,16 @@ async function readPublishedTemplate(
       deletedAt: null,
       versions: { some: { status: "PUBLISHED" } },
     },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    // Match templateScopes in a single bounded read. There is at most one
+    // specific jurisdiction and one non-email channel. PostgreSQL declares
+    // EMAIL first in RequestChannel, so descending puts every exact route first.
+    // operatorTemplates.test.ts checks this ordering against each channel.
+    orderBy: [
+      { jurisdictionId: { sort: "asc", nulls: "last" } },
+      { channel: "desc" },
+      { updatedAt: "desc" },
+      { id: "desc" },
+    ],
     include: {
       versions: {
         where: { status: "PUBLISHED" },
