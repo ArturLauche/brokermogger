@@ -133,6 +133,7 @@ test("finds one access route, rejects a stale choice and records a reply finding
       );
     await page.getByRole("button", { name: "Save reply and review" }).click();
     await expect(page).toHaveURL(/saved=recorded/);
+    const responseId = new URL(page.url()).pathname.split("/").at(-1)!;
     const finding = page.getByRole("region", { name: "Data finding", exact: true });
     await expect(finding.getByRole("radio")).toHaveCount(0);
     await page
@@ -170,6 +171,45 @@ test("finds one access route, rejects a stale choice and records a reply finding
     await page.getByRole("link", { name: "Open request", exact: true }).click();
     await expect(page.getByRole("link", { name: /Reply received/ })).toBeVisible();
     expect(await requestStatus()).toBe(beforeReply);
+    await page.getByRole("link", { name: /Reply received/ }).press("Enter");
+    const erase = page.getByRole("button", { name: "Erase reply content", exact: true });
+    const dialog = page.getByRole("alertdialog", { name: "Erase this reply" });
+    await erase.press("Enter");
+    await expect(dialog).toContainText("every finding and correction");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(erase).toBeFocused();
+    const findings = () => db.accessFinding.count({ where: { responseId } });
+    expect(await findings()).toBe(2);
+    await erase.press("Enter");
+    await dialog.getByRole("button", { name: "Erase reply content" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "content was erased" })
+    ).toBeVisible();
+    expect(await findings()).toBe(0);
+    expect(await requestStatus()).toBe(beforeReply);
+
+    await page.goto("/requests/" + draft.id);
+    await expect(page.getByRole("link", { name: /Reply received/ })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Data findings" })).toContainText(
+      "Possible, not confirmed"
+    );
+    const complete = page.getByRole("button", { name: "Mark completed", exact: true });
+    const confirmation = page.getByRole("alertdialog", {
+      name: "Confirm reported completion",
+    });
+    await complete.press("Enter");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(complete).toBeFocused();
+    expect(await requestStatus()).toBe(beforeReply);
+    await complete.press("Enter");
+    await confirmation.getByRole("button", { name: "Mark completed" }).click();
+    await expect(
+      page.getByRole("heading", { name: "No follow-up needed" })
+    ).toBeVisible();
+    await expect(complete).toHaveCount(0);
+    expect(await requestStatus()).toBe("COMPLETED");
+    expect(await findings()).toBe(0);
     expect(external).toEqual([]);
   } finally {
     if (brokerId)
