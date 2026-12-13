@@ -56,27 +56,44 @@ test("restricts settings to instance admins and distinguishes a saved switch fro
   await expect(deployment.locator("input, select, textarea, button")).toHaveCount(0);
 
   const adminSwitch = sending.locator('[id="sending.enabled_by_admin"]');
-  await adminSwitch.getByLabel("Admin sending switch").selectOption("true");
-  await adminSwitch.getByRole("button", { name: "Save changes" }).click();
+  const toggle = adminSwitch.getByRole("radiogroup", { name: "Admin sending switch" });
+  const enable = toggle.getByRole("radio", { name: "Enabled", exact: true });
+  const disable = toggle.getByRole("radio", { name: "Disabled", exact: true });
+  await expect(disable).toBeChecked();
+  await disable.press("ArrowRight");
+  await expect(enable).toBeChecked();
+  await expect(adminSwitch.getByText("Unsaved change")).toBeVisible();
+  const save = adminSwitch.getByRole("button", { name: "Save changes" });
+  await save.click();
+  const dialog = page.getByRole("alertdialog", {
+    name: "Enable the admin sending switch?",
+  });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(dialog).toContainText("Broker email stays off");
+  await page.keyboard.press("Escape");
+  await expect(save).toBeFocused();
+  await expect(adminSwitch).toContainText("Saved Disabled");
+  await save.press("Enter");
+  await dialog.getByRole("button", { name: "Enable switch" }).click();
   await expect(adminSwitch.getByRole("status")).toContainText(
     "Setting saved. Broker email is off."
   );
-  await expect(adminSwitch.getByLabel("Admin sending switch")).toHaveValue("true");
+  await expect(enable).toBeChecked();
   await expect(sending.getByText("Broker email is off", { exact: true })).toBeVisible();
 
   await page.reload();
-  await expect(adminSwitch.getByLabel("Admin sending switch")).toHaveValue("true");
+  await expect(enable).toBeChecked();
   await expect(deployment).toContainText("Disabled");
   await expect(deployment).toContainText("mock");
 
   await setRole(email, "MAINTAINER");
   await adminSwitch.getByRole("button", { name: "Use default" }).click();
   await expect(adminSwitch.getByRole("alert")).toBeVisible();
-  await expect(adminSwitch.getByLabel("Admin sending switch")).toHaveValue("true");
+  await expect(enable).toBeChecked();
   await setRole(email, "INSTANCE_ADMIN");
   await adminSwitch.getByRole("button", { name: "Use default" }).click();
   await expect(adminSwitch.getByRole("status")).toContainText("Default restored.");
-  await expect(adminSwitch.getByLabel("Admin sending switch")).toHaveValue("false");
+  await expect(disable).toBeChecked();
 });
 
 test("keeps keyboard focus and drafts through rejection, retry and a stale edit on mobile", async ({
@@ -173,4 +190,44 @@ test("reports the recurring deadline scan cap when a larger warning value is sav
   );
   await warning.getByRole("button", { name: "Use default" }).click();
   await expect(warning.getByRole("status")).toHaveText("Default restored.");
+});
+
+test("previews shorter retention before saving or restoring the default", async ({
+  page,
+}) => {
+  const email = "retention-" + randomUUID() + "@example.org";
+  await signIn(page, email);
+  await setRole(email, "INSTANCE_ADMIN");
+  await page.setViewportSize({ width: 320, height: 560 });
+  await openSettings(page);
+  await page
+    .getByRole("navigation", { name: "Setting groups" })
+    .getByRole("link", { name: "Data retention" })
+    .press("Enter");
+  const section = page.getByRole("region", { name: "Data retention" });
+  await expect(section).toBeFocused();
+  const field = section.locator('[id="retention.evidence_months"]');
+  const value = field.getByLabel("Evidence files");
+  const save = field.getByRole("button", { name: "Save changes" });
+  await expect(value).toHaveValue("24");
+  await value.fill("12");
+  await value.press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "Shorten retention?" });
+  await expect(dialog).toContainText("24 months to 12 months");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(field).toContainText("Effective 24 months");
+  await expect(value).toHaveValue("12");
+  await save.press("Enter");
+  await dialog.getByRole("button", { name: "Shorten retention" }).click();
+  await expect(field).toContainText("Effective 12 months");
+  await value.fill("30");
+  await save.click();
+  await expect(field).toContainText("Effective 30 months");
+  await field.getByRole("button", { name: "Use default" }).click();
+  await expect(dialog).toContainText("30 months to 24 months");
+  await dialog.getByRole("button", { name: "Shorten retention" }).click();
+  await expect(field.getByRole("status")).toHaveText("Default restored.");
+  await expect(value).toHaveValue("24");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

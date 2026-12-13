@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useActionState,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +53,13 @@ export function SettingForm({
       invalid: setting.invalid,
     },
   });
+  const submitter = useRef<HTMLButtonElement>(null);
+  const approved = useRef(false);
+  const [review, setReview] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+  }>();
   const [edit, setEdit] = useState<{ state: SettingActionState; value: string }>();
   const edited = edit?.state === state;
   const draft = edited ? edit.value : state.values.value;
@@ -76,7 +90,7 @@ export function SettingForm({
     value: draft,
     "aria-invalid": !!error,
     "aria-describedby": `${id}-description ${id}-values ${id}-error`,
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
       if (!pending) setEdit({ state, value: event.target.value });
     },
   };
@@ -91,16 +105,60 @@ export function SettingForm({
         // The native reset would restore the select's value from the first render.
         onReset={(event) => event.preventDefault()}
         onSubmit={(event) => {
-          if (pending) event.preventDefault();
+          if (pending) {
+            event.preventDefault();
+            return;
+          }
+          if (approved.current) return;
+          const trigger = (event.nativeEvent as SubmitEvent).submitter;
+          if (!(trigger instanceof HTMLButtonElement)) return;
+          const next = trigger.value === "reset" ? setting.defaultValue : draft;
+          const shorten =
+            setting.category === "retention" &&
+            Number(next) > 0 &&
+            Number(next) < Number(revision.value);
+          const enable = deployment && next === "true" && revision.value !== "true";
+          if (!shorten && !enable) return;
+          event.preventDefault();
+          submitter.current = trigger;
+          setReview(
+            shorten
+              ? {
+                  title: "Shorten retention?",
+                  description:
+                    field.label +
+                    " will change from " +
+                    saved +
+                    " to " +
+                    formatValue(next, setting.type, field.unit) +
+                    ". The next cleanup can permanently remove existing records that fall outside this window.",
+                  confirmLabel: "Shorten retention",
+                }
+              : {
+                  title: "Enable the admin sending switch?",
+                  description:
+                    "This setting applies to all accounts. " +
+                    (deployment && describeBrokerSending(deployment, "true").enabled
+                      ? "The worker can deliver eligible email that users have already approved."
+                      : "Broker email stays off until deployment requirements are met. The saved switch will then apply."),
+                  confirmLabel: "Enable switch",
+                }
+          );
         }}
         className="grid min-w-0 scroll-mt-24 gap-3 py-4 [overflow-wrap:anywhere] sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:gap-x-6"
       >
         <input type="hidden" name="key" value={setting.key} />
         <input type="hidden" name="expectedUpdatedAt" value={revision.updatedAt} />
         <div className="space-y-1">
-          <Label id={`${id}-label`} htmlFor={control.id}>
-            {field.label}
-          </Label>
+          {setting.type === "boolean" ? (
+            <p id={`${id}-label`} className="text-sm font-medium">
+              {field.label}
+            </p>
+          ) : (
+            <Label id={`${id}-label`} htmlFor={control.id}>
+              {field.label}
+            </Label>
+          )}
           <p id={`${id}-description`} className="text-sm text-muted-foreground">
             {field.description ?? setting.description}
           </p>
@@ -136,14 +194,29 @@ export function SettingForm({
         </div>
         <div className="min-w-0">
           {setting.type === "boolean" ? (
-            <select
-              {...control}
-              aria-disabled={pending}
-              className="h-11 w-full rounded-md border border-input bg-card px-3 text-base outline-none hover:border-foreground/45 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:text-sm pointer-fine:md:h-9"
+            <div
+              role="radiogroup"
+              aria-labelledby={`${id}-label`}
+              className="flex flex-wrap gap-1"
             >
-              <option value="false">Disabled</option>
-              <option value="true">Enabled</option>
-            </select>
+              {["false", "true"].map((value) => (
+                <label
+                  key={value}
+                  className="flex min-h-11 flex-1 items-center gap-2 rounded-md border px-2.5 text-sm has-checked:border-foreground/60 has-checked:bg-muted pointer-fine:md:min-h-9"
+                >
+                  <input
+                    {...control}
+                    type="radio"
+                    id={control.id + "-" + value}
+                    value={value}
+                    className="size-4 accent-foreground"
+                    aria-disabled={pending}
+                    checked={draft === value}
+                  />
+                  {value === "true" ? "Enabled" : "Disabled"}
+                </label>
+              ))}
+            </div>
           ) : (
             <Input
               {...control}
@@ -154,6 +227,11 @@ export function SettingForm({
           <div aria-live="assertive" className={error ? "mt-2" : undefined}>
             <FieldError id={`${id}-error`} message={error} />
           </div>
+          {draft !== revision.value && !error && !pending && (
+            <p className="mt-1 text-xs font-medium text-muted-foreground">
+              Unsaved change
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
               type="submit"
@@ -190,6 +268,28 @@ export function SettingForm({
           )}
         </div>
       </form>
+      {review && (
+        <ConfirmDialog
+          {...review}
+          open
+          destructive
+          onOpenChange={(open) => {
+            if (!open) setReview(undefined);
+          }}
+          returnFocusRef={submitter}
+          onConfirm={() => {
+            const button = submitter.current;
+            if (!button?.form) return;
+            // Re-submit with the original save/reset intent and revision guard.
+            approved.current = true;
+            try {
+              button.form.requestSubmit(button);
+            } finally {
+              approved.current = false;
+            }
+          }}
+        />
+      )}
       {prerequisites}
     </>
   );
