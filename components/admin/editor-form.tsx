@@ -41,7 +41,7 @@ export function EditorForm({
   fields: EditorField[];
   submitLabel?: string;
   allowReset?: boolean;
-  confirmation?: { title: string; description: string };
+  confirmation?: { title: string; description: string; reviewFields?: string[] };
   sectionHeadingLevel?: 2 | 3;
 }) {
   const prefix = useId();
@@ -242,7 +242,15 @@ export function EditorForm({
       </div>
       <div className="flex flex-wrap gap-3">
         {confirmation ? (
-          <ConfirmEditorAction {...confirmation} label={submitLabel} pending={pending} />
+          <ConfirmEditorAction
+            title={confirmation.title}
+            description={confirmation.description}
+            consequences={fields
+              .filter((field) => confirmation.reviewFields?.includes(field.name))
+              .map((field) => field.label + " · " + values[field.name])}
+            label={submitLabel}
+            pending={pending}
+          />
         ) : (
           <Button type="submit" name="intent" value="save" disabled={pending}>
             {pending ? "Saving…" : submitLabel}
@@ -269,11 +277,13 @@ function ConfirmEditorAction({
   label,
   title,
   description,
+  consequences,
   pending,
 }: {
   label: string;
   title: string;
   description: string;
+  consequences: string[];
   pending: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -286,13 +296,16 @@ function ConfirmEditorAction({
         variant="outline"
         aria-haspopup="dialog"
         disabled={pending}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (trigger.current?.form?.reportValidity()) setOpen(true);
+        }}
       >
         {pending ? "Saving…" : label}
       </Button>
       <ConfirmDialog
         title={title}
         description={description}
+        consequences={consequences}
         open={open}
         onOpenChange={setOpen}
         returnFocusRef={trigger}

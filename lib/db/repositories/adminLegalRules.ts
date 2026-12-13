@@ -26,12 +26,9 @@ import {
   saveLegalDraftSchema,
   publishLegalRuleSchema,
 } from "@/lib/admin/legalRuleCommands";
+import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
-import {
-  assertCatalogueRevision,
-  nextCatalogueRevision,
-  translateCatalogueConflict,
-} from "./catalogueEditing";
+import { assertCatalogueRevision, translateCatalogueConflict } from "./catalogueEditing";
 
 const listSchema = pageInputSchema.extend({
   search: z.string().trim().max(100).default(""),
@@ -268,7 +265,7 @@ async function touchRule(
     data: {
       ...data,
       updatedById: actor.userId,
-      updatedAt: nextCatalogueRevision(rule.updatedAt),
+      updatedAt: nextRevisionDate(rule.updatedAt),
     },
   });
 }

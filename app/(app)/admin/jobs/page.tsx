@@ -1,4 +1,12 @@
 import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
+import { BackgroundRefresh } from "@/components/common/background-refresh";
+import { StatusLabel, type StatusTone } from "@/components/common/status-badge";
+import {
+  reviewedJobFields,
+  RETRYABLE_STATUSES,
+  CANCELLABLE_STATUSES,
+} from "@/lib/admin/jobCommands";
+import { can } from "@/lib/permissions/policy";
 import { PageHeader } from "@/components/common/page-header";
 import {
   Table,
@@ -23,6 +31,19 @@ import { cancelJobAction, retryJobAction } from "../actions";
 
 export const metadata = { title: "Admin jobs" };
 
+const tones: Record<JobStatus, StatusTone> = {
+  PENDING: "neutral",
+  RUNNING: "progress",
+  COMPLETED: "success",
+  RETRYABLE: "warning",
+  FAILED: "danger",
+  CANCELLED: "neutral",
+};
+
+function typeLabel(value: JobType) {
+  return value.charAt(0) + value.slice(1).toLowerCase().replaceAll("_", " ");
+}
+
 export default async function AdminJobsPage({
   searchParams,
 }: {
@@ -32,6 +53,7 @@ export default async function AdminJobsPage({
     type?: string;
     cursor?: string;
     error?: string;
+    changed?: string;
   }>;
 }) {
   const actor = await requireAdminPage("admin:job:read");
@@ -42,21 +64,31 @@ export default async function AdminJobsPage({
   );
   if (!result.ok) return <ListInputErrorPage title="Jobs" path="/admin/jobs" />;
   const [page, metrics] = result.value;
+  const manage = can(actor, "admin:job:manage").allowed;
+  const uncertain = metrics.ambiguousDeliveries > 0 || metrics.ambiguousNotifications > 0;
 
   return (
     <>
       <PageHeader
         title="Jobs"
-        description="Background work, retry status and recoverable failures."
+        description="Monitor the worker queue and review individual attempts. Payloads and account details stay private."
+        actions={<BackgroundRefresh working={false} message="" />}
       />
       {params.error ? (
         <Alert variant="destructive">
           <AlertTitle>The job could not be changed</AlertTitle>
           <AlertDescription>
-            Reload its current status. Retry is available only for failed or retryable
-            work; completed and cancelled jobs cannot be revived.
+            Review the current attempt before trying again. A reschedule, new attempt or
+            status change invalidates an earlier review.
           </AlertDescription>
         </Alert>
+      ) : null}
+      {params.changed === "retry" || params.changed === "cancel" ? (
+        <p role="status" className="text-sm font-medium">
+          {params.changed === "retry"
+            ? "Retry requested. The worker will check the previous outcome."
+            : "Job cancelled. An operation already accepted by a provider can still complete."}
+        </p>
       ) : null}
       <section className="space-y-3" aria-labelledby="queue-health-heading">
         <h2
@@ -65,8 +97,8 @@ export default async function AdminJobsPage({
         >
           Queue health
         </h2>
-        <dl className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1 bg-card p-4">
+        <dl className="grid gap-4 border-y py-4 min-[360px]:grid-cols-2 xl:grid-cols-4">
+          <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-muted-foreground">
               Worker heartbeats
             </dt>
@@ -79,40 +111,39 @@ export default async function AdminJobsPage({
                 : "No process has reported yet"}
             </dd>
           </div>
-          <div className="space-y-1 bg-card p-4">
+          <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-muted-foreground">Work due now</dt>
             <dd className="font-heading text-lg font-semibold tracking-tight tabular-nums">
-              {metrics.jobsDue} jobs
+              {metrics.jobsDue} {metrics.jobsDue === 1 ? "job" : "jobs"}
             </dd>
             <dd className="text-xs text-muted-foreground tabular-nums">
               Oldest waiting: {metrics.oldestDueAgeSeconds}s · {metrics.expiredJobLeases}{" "}
               expired leases
             </dd>
           </div>
-          <div className="space-y-1 bg-card p-4">
+          <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-muted-foreground">
               Uncertain delivery
             </dt>
             <dd
               className={
-                metrics.ambiguousDeliveries > 0
-                  ? "flex items-center gap-2 font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
+                uncertain
+                  ? "flex flex-wrap items-center gap-2 font-heading text-lg font-semibold tracking-tight text-warning tabular-nums"
                   : "font-heading text-lg font-semibold tracking-tight tabular-nums"
               }
             >
               <span>{metrics.ambiguousDeliveries} broker messages</span>
-              {metrics.ambiguousDeliveries > 0 ? (
+              {uncertain ? (
                 <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium">
                   Needs review
                 </span>
               ) : null}
             </dd>
             <dd className="text-xs text-muted-foreground tabular-nums">
-              {metrics.ambiguousNotifications} notification emails · reconcile before
-              retrying
+              {metrics.ambiguousNotifications} notification emails
             </dd>
           </div>
-          <div className="space-y-1 bg-card p-4">
+          <div className="min-w-0 space-y-1">
             <dt className="text-xs font-medium text-muted-foreground">
               Deletion cleanup
             </dt>
@@ -125,15 +156,22 @@ export default async function AdminJobsPage({
             </dd>
           </div>
         </dl>
+        {uncertain ? (
+          <p className="text-sm font-medium text-warning">
+            Reconcile uncertain deliveries with the provider before retrying. An accepted
+            message cannot be recalled.
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           A recent heartbeat is at most 60 seconds old. External cron runs are monitored
           by their scheduler; they do not register a persistent worker process.
         </p>
       </section>
+      <h2 className="font-heading text-base font-semibold">Background jobs</h2>
       <ListFilters
         path="/admin/jobs"
         prefix="job"
-        searchLabel="Job or request reference"
+        searchLabel="Job ID or request ID"
         values={params}
         selects={[
           {
@@ -154,7 +192,7 @@ export default async function AdminJobsPage({
               { value: "all", label: "All types" },
               ...Object.values(JobType).map((value) => ({
                 value,
-                label: value.toLowerCase().replaceAll("_", " "),
+                label: typeLabel(value),
               })),
             ],
           },
@@ -169,64 +207,93 @@ export default async function AdminJobsPage({
           </p>
         </section>
       ) : (
-        <Table scrollLabel="Background jobs">
+        <Table reflow scrollLabel="Background jobs">
           <TableHeader>
             <TableRow>
-              <TableHead>Type</TableHead>
+              <TableHead>Job and request</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Run at</TableHead>
-              <TableHead>Attempts</TableHead>
               <TableHead>Last error</TableHead>
-              <TableHead>Request</TableHead>
               <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {page.items.map((job) => (
-              <TableRow key={job.id}>
-                <TableCell className="font-mono text-xs">{job.type}</TableCell>
-                <TableCell>
-                  <span className="inline-flex h-6 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-medium text-foreground">
-                    {job.status}
-                  </span>
-                </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {formatStamp(job.runAt)}
-                </TableCell>
-                <TableCell className="font-mono text-xs tabular-nums">
-                  {job.attemptCount}/{job.maxAttempts}
-                </TableCell>
-                <TableCell className="max-w-xs text-sm [overflow-wrap:anywhere] whitespace-normal">
-                  {job.lastError ?? "—"}
-                </TableCell>
-                <TableCell className="font-mono text-xs">
-                  {job.relatedRequestId ?? "—"}
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-2">
-                    {["FAILED", "RETRYABLE"].includes(job.status) ? (
-                      <ConfirmSubmitButton
-                        action={retryJobAction}
-                        hidden={{ jobId: job.id }}
-                        label="Retry"
-                        title="Retry this job"
-                        description="The job will retry after checking its previous outcome."
-                      />
+            {page.items.map((job) => {
+              const title = typeLabel(job.type);
+              const retry = manage && RETRYABLE_STATUSES.includes(job.status);
+              const cancel = manage && CANCELLABLE_STATUSES.includes(job.status);
+              const review = reviewedJobFields(job);
+              const detail = title + " · " + formatStamp(job.runAt) + " · " + job.id;
+              return (
+                <TableRow key={job.id}>
+                  <TableCell className="[overflow-wrap:anywhere] whitespace-normal">
+                    <p className="font-medium">{title}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{job.id}</p>
+                    {job.relatedRequestId ? (
+                      <p className="text-xs text-muted-foreground">
+                        Request <span className="font-mono">{job.relatedRequestId}</span>
+                      </p>
                     ) : null}
-                    {["PENDING", "RETRYABLE", "RUNNING"].includes(job.status) ? (
-                      <ConfirmSubmitButton
-                        action={cancelJobAction}
-                        hidden={{ jobId: job.id }}
-                        label="Cancel"
-                        title="Cancel this job"
-                        description="This stops future attempts. An operation already handed to an external provider may still complete; an accepted email cannot be recalled."
-                        destructive
-                      />
-                    ) : null}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+                  </TableCell>
+                  <TableCell mobileLabel="Status">
+                    <StatusLabel
+                      label={job.status.toLowerCase()}
+                      tone={tones[job.status]}
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                      Attempts {job.attemptCount}/{job.maxAttempts}
+                    </p>
+                  </TableCell>
+                  <TableCell
+                    mobileLabel="Run at"
+                    className="text-sm whitespace-normal text-muted-foreground tabular-nums"
+                  >
+                    {formatStamp(job.runAt)}
+                  </TableCell>
+                  <TableCell
+                    mobileLabel="Last error"
+                    className="max-w-xs text-sm [overflow-wrap:anywhere] whitespace-normal"
+                  >
+                    {job.lastError ?? "—"}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      {retry ? (
+                        <ConfirmSubmitButton
+                          action={retryJobAction}
+                          hidden={review}
+                          triggerLabel={"Retry " + title + " " + job.id}
+                          label="Retry"
+                          title="Retry this job?"
+                          description={detail}
+                          consequences={[
+                            "Reset the attempt count and make this job due now.",
+                            "Reconcile any uncertain delivery before retrying.",
+                          ]}
+                        />
+                      ) : null}
+                      {cancel ? (
+                        <ConfirmSubmitButton
+                          action={cancelJobAction}
+                          hidden={review}
+                          triggerLabel={"Cancel job " + title + " " + job.id}
+                          label="Cancel job"
+                          title="Cancel this job?"
+                          description={detail}
+                          consequences={[
+                            "This stops future attempts. A provider operation already in progress may still complete. An accepted email cannot be recalled.",
+                          ]}
+                          destructive
+                        />
+                      ) : null}
+                      {!cancel && !retry ? (
+                        <span className="text-xs text-muted-foreground">No action</span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

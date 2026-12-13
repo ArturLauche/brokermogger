@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cancelJobRow } from "@/lib/db/repositories/admin";
 import { markJobCompleted } from "@/lib/db/repositories/jobs";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
@@ -76,6 +77,26 @@ async function ready(email = false) {
 }
 
 describe("one-time request reminders", () => {
+  it("keeps a replacement occurrence when an operator confirms an older cancellation", async () => {
+    const f = await ready();
+    const admin = await db.user.create({
+      data: { email: "reminder-operator@example.org", role: "INSTANCE_ADMIN" },
+    });
+    const actor = testActor(admin.id, "INSTANCE_ADMIN");
+    await f.set(f.tomorrow);
+    const previous = (await rechecks())[0]!;
+    await f.set(f.later);
+    const replacement = (await rechecks())[0]!;
+    expect(replacement.id).toBe(previous.id);
+    expect(replacement.runAt).not.toEqual(previous.runAt);
+    await expect(cancelJobRow(actor, previous.id, previous)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await f.read()).toMatchObject({ day: f.later, active: true });
+    await cancelJobRow(actor, replacement.id, replacement);
+    expect(await f.read()).toMatchObject({ day: f.later, active: false });
+  });
+
   it("defaults off, binds to the account day and rejects a stale tab, another owner and system opt-in", async () => {
     const f = await ready();
     expect(await f.read()).toBeNull();

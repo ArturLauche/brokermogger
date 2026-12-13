@@ -20,13 +20,10 @@ import {
 } from "@/lib/templates/authoring";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
 import { sha256Hex } from "@/lib/security/crypto";
-import {
-  assertCatalogueRevision,
-  nextCatalogueRevision,
-  translateCatalogueConflict,
-} from "./catalogueEditing";
+import { assertCatalogueRevision, translateCatalogueConflict } from "./catalogueEditing";
 
 const listSchema = pageInputSchema.extend({
   search: z.string().trim().max(100).default(""),
@@ -170,7 +167,7 @@ async function touchTemplate(
       ...data,
       hasOperatorPublication: data.isActive === true || hasOperatorPublication(template),
       updatedById: actor.userId,
-      updatedAt: nextCatalogueRevision(template.updatedAt),
+      updatedAt: nextRevisionDate(template.updatedAt),
     },
   });
 }
@@ -304,7 +301,7 @@ export async function saveTemplateDraft(actor: ActorContext, raw: unknown) {
         checksum: prepared.checksum,
         requiredVariables: prepared.requiredVariables,
         optionalVariables: prepared.optionalVariables,
-        updatedAt: nextCatalogueRevision(version.updatedAt),
+        updatedAt: nextRevisionDate(version.updatedAt),
       },
     });
     await touchTemplate(tx, actor, template);
@@ -377,7 +374,7 @@ export async function publishTemplateVersion(actor: ActorContext, raw: unknown) 
         data: {
           isActive: false,
           updatedById: actor.userId,
-          updatedAt: nextCatalogueRevision(row.updatedAt),
+          updatedAt: nextRevisionDate(row.updatedAt),
         },
       });
     await tx.requestTemplateVersion.updateMany({

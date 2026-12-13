@@ -16,6 +16,7 @@ import { JOB_PAYLOAD_SCHEMAS } from "@/lib/jobs/payloads";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { parseWithSchema } from "@/lib/validation/form";
+import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "./audit";
@@ -101,9 +102,7 @@ export async function saveAdminSetting(actor: ActorContext, raw: unknown) {
       update: {
         valueJson: value,
         updatedByUserId: actor.userId,
-        updatedAt: new Date(
-          Math.max(Date.now(), (current?.updatedAt.getTime() ?? 0) + 1)
-        ),
+        updatedAt: nextRevisionDate(current?.updatedAt),
       },
       select: { updatedAt: true },
     });

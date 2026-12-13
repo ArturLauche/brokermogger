@@ -15,6 +15,7 @@ import {
 } from "@/lib/requests/reminders";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { nextRevisionDate } from "./revision";
 import { assertFollowUpCurrentInTx } from "./followUpGuard";
 import { dismissNotificationsInTx } from "./notifications";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
@@ -92,7 +93,9 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
     );
     requirePermission(actor, "notification:preferences", { ownerUserId: request.userId });
     const idempotencyKey = personalReminderKey(request.id);
-    await tx.$executeRaw`SELECT 1 FROM "BackgroundJob" WHERE "idempotencyKey" = ${idempotencyKey} FOR UPDATE`;
+    const [existing] = await tx.$queryRaw<
+      { updatedAt: Date }[]
+    >`SELECT "updatedAt" FROM "BackgroundJob" WHERE "idempotencyKey" = ${idempotencyKey} FOR UPDATE`;
     const current = await readPersonalReminderInTx(tx, request);
     if (
       request.currentSnapshotId !== input.snapshotId ||
@@ -155,6 +158,7 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
         update: {
           ...reset,
           ...schedule,
+          updatedAt: nextRevisionDate(existing?.updatedAt),
           status: "PENDING",
           attemptCount: 0,
           cancelledAt: null,
@@ -172,7 +176,12 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
       if (!current?.active) changed();
       await tx.backgroundJob.update({
         where: { idempotencyKey },
-        data: { ...reset, status: "CANCELLED", cancelledAt: new Date() },
+        data: {
+          ...reset,
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          updatedAt: nextRevisionDate(existing?.updatedAt),
+        },
       });
     }
     if (current)

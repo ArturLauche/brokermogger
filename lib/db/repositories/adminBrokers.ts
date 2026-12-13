@@ -19,6 +19,7 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
 
 const listSchema = pageInputSchema.extend({
@@ -346,9 +347,4 @@ export async function changeBrokerSending(actor: ActorContext, raw: unknown) {
     );
     return updated;
   });
-}
-
-/** A successful edit must invalidate the previous token, even within one millisecond. */
-function nextRevisionDate(previous: Date) {
-  return new Date(Math.max(Date.now(), previous.getTime() + 1));
 }

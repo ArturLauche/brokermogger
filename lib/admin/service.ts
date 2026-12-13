@@ -2,6 +2,7 @@
  * Admin console helpers.
  */
 
+import type { JobReview } from "./jobCommands";
 import { recordAudit } from "@/lib/audit/service";
 import {
   getAuditVerificationStatus,
@@ -36,14 +37,22 @@ export async function getAdminJobs(actor: ActorContext, raw: unknown = {}) {
   return listAdminJobs(actor, raw);
 }
 
-export async function retryAdminJob(actor: ActorContext, jobId: string) {
+export async function retryAdminJob(
+  actor: ActorContext,
+  jobId: string,
+  review: JobReview
+) {
   requirePermission(actor, "admin:job:manage");
-  await retryJobRow(actor, jobId);
+  await retryJobRow(actor, jobId, review);
 }
 
-export async function cancelAdminJob(actor: ActorContext, jobId: string) {
+export async function cancelAdminJob(
+  actor: ActorContext,
+  jobId: string,
+  review: JobReview
+) {
   requirePermission(actor, "admin:job:manage");
-  await cancelJobRow(actor, jobId);
+  await cancelJobRow(actor, jobId, review);
 }
 
 export async function getAdminAudit(actor: ActorContext, raw: unknown = {}) {

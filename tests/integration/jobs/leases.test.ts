@@ -13,6 +13,9 @@ import {
 import { runClaimedJob } from "@/lib/jobs/queue";
 import { testPrisma } from "../../helpers/db";
 
+const reviewJob = (id: string) =>
+  testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } });
+
 async function queued(key = "lease-test") {
   return insertJob({
     type: "RETENTION_SWEEP",
@@ -57,7 +60,7 @@ describe("fenced job leases", () => {
     expect(
       await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id: job!.id } })
     ).toMatchObject({ status: "FAILED", attemptCount: 1, leaseToken: null });
-    await retryJobRow(systemActor("lease-test"), job!.id);
+    await retryJobRow(systemActor("lease-test"), job!.id, await reviewJob(job!.id));
     expect((await claimDueJobs("recovered", 1))[0]?.id).toBe(job!.id);
   });
   it("gives concurrent workers distinct jobs", async () => {
@@ -102,7 +105,9 @@ describe("fenced job leases", () => {
     const [job] = await claimDueJobs("worker", 1);
     await runClaimedJob(job!, {
       RETENTION_SWEEP: async () => {
-        await cancelJobRow(systemActor("lease-test"), job!.id);
+        const review = await reviewJob(job!.id);
+        expect(await heartbeatJob(job!)).toBe(true);
+        await cancelJobRow(systemActor("lease-test"), job!.id, review);
         return { message: "finished too late" };
       },
     });
@@ -111,7 +116,9 @@ describe("fenced job leases", () => {
         .status
     ).toBe("CANCELLED");
     expect(await testPrisma.backgroundJobLog.count()).toBe(0);
-    await expect(retryJobRow(systemActor("lease-test"), job!.id)).rejects.toMatchObject({
+    await expect(
+      retryJobRow(systemActor("lease-test"), job!.id, await reviewJob(job!.id))
+    ).rejects.toMatchObject({
       code: "CONFLICT",
     });
   });
@@ -131,7 +138,7 @@ describe("fenced job leases", () => {
       where: { id: job!.id },
     });
     expect(failed).toMatchObject({ status: "FAILED", leaseToken: null });
-    await retryJobRow(systemActor("lease-test"), job!.id);
+    await retryJobRow(systemActor("lease-test"), job!.id, failed);
     expect((await claimDueJobs("new", 1))[0]!.attemptCount).toBe(1);
   });
 
