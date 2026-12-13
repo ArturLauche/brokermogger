@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { RequestChannel } from "@prisma/client";
 import {
   createTemplate,
   startDraft,
@@ -470,6 +471,48 @@ describe("operator template authoring", () => {
       })
     ).toBeNull();
   });
+  it("prefers local wording, then the exact channel within each location for every route", async () => {
+    const actor = await operator();
+    await seedJurisdictions(testPrisma, ["DE"]);
+    const { id: jurisdictionId } = await testPrisma.jurisdiction.findUniqueOrThrow({
+      where: { code: "DE" },
+    });
+    const add = async (location: string, channel: RequestChannel) => {
+      const draft = await createTemplate(actor, {
+        ...command,
+        key: "operator." + (location ? "local" : "shared") + "." + channel.toLowerCase(),
+        jurisdictionId: location,
+        channel,
+      });
+      await publish(actor, draft);
+      return draft.versionId;
+    };
+    const get = async (
+      channel: RequestChannel,
+      location: string | null = jurisdictionId
+    ) =>
+      (
+        await findPublishedTemplate({
+          jurisdictionId: location,
+          channel,
+          requestType: "DELETION",
+        })
+      )?.version.id;
+    const localEmail = await add(jurisdictionId, "EMAIL");
+    const sharedEmail = await add("", "EMAIL");
+    for (const channel of Object.values(RequestChannel)) {
+      if (channel === "EMAIL") continue;
+      const shared = await add("", channel);
+      expect(await get(channel)).toBe(localEmail);
+      expect(await get(channel, null)).toBe(shared);
+      const local = await add(jurisdictionId, channel);
+      expect(await get(channel)).toBe(local);
+      expect(await get(channel, null)).toBe(shared);
+      expect(await get("EMAIL")).toBe(localEmail);
+      expect(await get("EMAIL", null)).toBe(sharedEmail);
+    }
+  });
+
   it("preserves operator versions on reseed and permits repair of a malformed legacy source", async () => {
     const actor = await operator();
     await seedJurisdictions(testPrisma);
