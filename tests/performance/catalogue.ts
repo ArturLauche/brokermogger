@@ -117,16 +117,20 @@ async function run() {
     initial.postalRightsAvailable.map((right) => right.requestType),
     ["ACCESS", "DELETION"]
   );
+  type Page = Awaited<ReturnType<typeof listBrokersForChoice>>;
+  type Row = Page["items"][number];
   const operations: Record<string, () => Promise<unknown>> = {};
+  const streams = new Map<string, { pages: number[]; fullDigest: string }>();
   for (const [search, step] of Object.entries(densities)) {
-    const list = (cursor?: string) =>
+    const list = (cursor?: string): Promise<Page> =>
       listBrokersForChoice({ search, cursor }, context, "recommended");
-    const allPages = async () => {
-      const rows: Awaited<ReturnType<typeof list>>["items"] = [];
+    const allPages = async (sizes?: number[]): Promise<Row[]> => {
+      const rows: Row[] = [];
       const cursors = new Set<string>();
       let cursor: string | null = null;
       do {
         const page = await list(cursor ?? undefined);
+        sizes?.push(page.items.length);
         rows.push(...page.items);
         assert(rows.length <= size);
         cursor = page.nextCursor;
@@ -137,7 +141,13 @@ async function run() {
       } while (cursor);
       return rows;
     };
-    const ids = (await allPages()).map((row) => row.id);
+    const pages: number[] = [];
+    const rows = await allPages(pages);
+    const ids = rows.map((row) => row.id);
+    streams.set(search, {
+      pages,
+      fullDigest: createHash("sha256").update(JSON.stringify(rows)).digest("hex"),
+    });
     assert.deepEqual(
       ids,
       Array.from(
@@ -186,9 +196,10 @@ async function run() {
       sample.samples.push(elapsed);
     }
   }
-  for (const sample of Object.values(results)) {
+  for (const [key, sample] of Object.entries(results)) {
     const s = sample.samples.slice().sort((a, b) => a - b);
     Object.assign(sample, {
+      ...streams.get(key),
       median: (s[19]! + s[20]!) / 2,
       iqr: [s[9], s[29]],
       p95: s[37],
