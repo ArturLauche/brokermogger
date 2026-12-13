@@ -2,10 +2,12 @@
 export function LetterPreview({
   subject,
   body,
+  locale,
   label = "Reveal request text (contains personal data)",
 }: {
   subject: string;
   body: string;
+  locale?: string;
   label?: string;
 }) {
   return (
@@ -24,10 +26,16 @@ export function LetterPreview({
           <div className="border-b border-border/80 pb-3">
             <p className="text-sm font-medium text-foreground">
               <span className="font-normal text-muted-foreground">Subject: </span>
-              {subject}
+              <bdi lang={locale}>{subject}</bdi>
             </p>
           </div>
-          <div className="whitespace-pre-wrap text-foreground/95">{body}</div>
+          <div
+            lang={locale}
+            dir="auto"
+            className="whitespace-pre-wrap text-foreground/95"
+          >
+            {body}
+          </div>
         </div>
       </div>
     </details>

@@ -191,10 +191,14 @@ export default async function TemplateVersionPage({
               <>
                 <p className="text-sm font-medium">
                   <span className="mr-2 text-xs text-muted-foreground">Subject</span>
-                  {prepared.selfPreview.subject}
+                  <bdi lang={version.locale}>{prepared.selfPreview.subject}</bdi>
                 </p>
                 <div className="rounded-md border bg-card p-4 sm:p-5">
-                  <p className="text-[15px] leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                  <p
+                    lang={version.locale}
+                    dir="auto"
+                    className="text-[15px] leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap"
+                  >
                     {prepared.selfPreview.body}
                   </p>
                 </div>
@@ -202,7 +206,11 @@ export default async function TemplateVersionPage({
                   <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
                     Preview with household consent
                   </summary>
-                  <p className="mt-3 text-sm leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                  <p
+                    lang={version.locale}
+                    dir="auto"
+                    className="mt-3 text-sm leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap"
+                  >
                     {prepared.preview.body}
                   </p>
                 </details>
@@ -274,7 +282,11 @@ export default async function TemplateVersionPage({
               <p className="mt-3 font-mono text-xs break-all">
                 SHA-256: {version.checksum}
               </p>
-              <pre className="mt-4 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
+              <pre
+                lang={version.locale}
+                dir="auto"
+                className="mt-4 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap"
+              >
                 {version.subjectTemplate}
                 {"\n\n"}
                 {version.bodyTemplate}

@@ -152,9 +152,11 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
   await page.getByLabel("Stable key", { exact: true }).fill(key);
   await page.getByLabel("Request type", { exact: true }).selectOption("CORRECTION");
   await page.getByLabel("Delivery channel", { exact: true }).selectOption("POSTAL");
-  await page
-    .getByLabel("Letter template", { exact: true })
-    .fill("Hello {{profile.fullName}}");
+  const language = page.getByLabel("Language", { exact: true });
+  const letter = page.getByLabel("Letter template", { exact: true });
+  await language.fill("de-DE");
+  await letter.fill("Guten Tag {{profile.fullName}}");
+  await expect(letter).toHaveAttribute("lang", "de-DE");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
   await expect(page).toHaveURL(
     /\/admin\/templates\/[^/]+\/versions\/[^/?]+\?saved=created/
@@ -162,6 +164,16 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
   const templateId = new URL(page.url()).pathname.split("/")[3]!;
   await expect(page.getByText("Save these changes before publishing")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish this version" })).toHaveCount(0);
+  const savedGerman = page
+    .locator("#preview p")
+    .filter({ hasText: "Guten Tag Alex Sample" })
+    .first();
+  await expect(savedGerman).toBeVisible();
+  await expect(savedGerman).toHaveAttribute("lang", "de-DE");
+  await language.fill("en");
+  await expect(letter).toHaveAttribute("lang", "en");
+  // Unsaved changes must not relabel the saved preview.
+  await expect(savedGerman).toHaveAttribute("lang", "de-DE");
   const unsafe = DEFAULT_TEMPLATE_SOURCE.bodyTemplate + "\n{{unknown.variable}}";
   await page.getByLabel("Letter template", { exact: true }).fill(unsafe);
   await page.getByRole("button", { name: "Save draft and preview", exact: true }).click();

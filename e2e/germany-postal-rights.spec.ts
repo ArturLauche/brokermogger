@@ -301,6 +301,7 @@ for (const scenario of cases) {
         .getByText("Reveal the exact message (contains personal data)")
         .click();
       const message = preview.getByText(scenario.article);
+      await expect(message).toHaveAttribute("lang", "en");
       await expect(message).toContainText(
         `${scenario.matchingLabel}: ${scenario.matching}`
       );

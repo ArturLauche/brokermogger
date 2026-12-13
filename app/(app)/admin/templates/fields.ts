@@ -15,6 +15,7 @@ export const templateMetadataFields: EditorField[] = [
 export const templateSourceFields: EditorField[] = [
   {
     name: "subjectTemplate",
+    languageField: "locale",
     label: "Subject template",
     required: true,
     maxLength: 1000,
@@ -23,6 +24,7 @@ export const templateSourceFields: EditorField[] = [
   },
   {
     name: "bodyTemplate",
+    languageField: "locale",
     label: "Letter template",
     kind: "textarea",
     rows: 18,

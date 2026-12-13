@@ -15,6 +15,8 @@ export interface EditorField {
   name: string;
   label: string;
   section?: string;
+  /** Name of the language input for text written by the operator. */
+  languageField?: string;
   kind?: "text" | "number" | "date" | "textarea" | "select" | "checkboxes" | "radio";
   description?: string;
   required?: boolean;
@@ -132,6 +134,10 @@ export function EditorForm({
     const props = {
       id,
       name: field.name,
+      lang: field.languageField
+        ? values[field.languageField]?.trim() || undefined
+        : undefined,
+      dir: field.languageField ? "auto" : undefined,
       value: values[field.name] ?? "",
       required: field.required,
       disabled: pending,

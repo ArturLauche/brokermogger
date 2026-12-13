@@ -11,9 +11,11 @@ import { saveDraftAction, type DraftFields } from "./actions";
 
 export function DraftForm({
   initial,
+  locale,
   regenerateOnly = false,
 }: {
   initial: DraftFields;
+  locale?: string;
   regenerateOnly?: boolean;
 }) {
   const [state, action, pending] = useActionState(
@@ -45,6 +47,8 @@ export function DraftForm({
               <Input
                 id="subject"
                 name="subject"
+                lang={locale}
+                dir="auto"
                 required
                 maxLength={200}
                 defaultValue={state.values.subject}
@@ -58,6 +62,8 @@ export function DraftForm({
               <Textarea
                 id="body"
                 name="body"
+                lang={locale}
+                dir="auto"
                 required
                 maxLength={100_000}
                 rows={14}

@@ -151,6 +151,7 @@ export default async function ManualSubmissionPage({
               <LetterPreview
                 subject={snapshot.subject}
                 body={snapshot.body}
+                locale={snapshot.locale}
                 label="View approved message (contains personal data)"
               />
             </section>

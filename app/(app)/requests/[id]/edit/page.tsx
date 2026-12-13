@@ -94,6 +94,7 @@ export default async function EditDraftPage({
                 body: scopedPostal ? "" : snapshot.body,
               }}
               regenerateOnly={scopedPostal}
+              locale={snapshot.locale}
             />
           ) : (
             <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">

@@ -226,6 +226,7 @@ export default async function ReviewRequestPage({
               <LetterPreview
                 subject={snapshot.subject}
                 body={snapshot.body}
+                locale={snapshot.locale}
                 label="Reveal the exact message (contains personal data)"
               />
             ) : (

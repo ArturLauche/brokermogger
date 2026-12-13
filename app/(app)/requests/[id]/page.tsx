@@ -579,7 +579,11 @@ export default async function RequestDetailPage({
         </TabsContent>
         <TabsContent value="snapshot">
           {snapshot ? (
-            <LetterPreview subject={snapshot.subject} body={snapshot.body} />
+            <LetterPreview
+              subject={snapshot.subject}
+              body={snapshot.body}
+              locale={snapshot.locale}
+            />
           ) : (
             <p className="py-4 text-sm text-muted-foreground">
               No message text saved yet. A saved version appears here once you prepare or

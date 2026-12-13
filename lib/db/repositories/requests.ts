@@ -121,7 +121,14 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
     ...request,
     currentSnapshotSubmitted,
     responsesTruncated: request._count.responses > request.responses.length,
-    snapshots: request.snapshots.map(readSnapshotText),
+    snapshots: request.snapshots.map((snapshot) => ({
+      ...readSnapshotText(snapshot),
+      // A replacement publication must not relabel an older letter or the erasure notice.
+      locale:
+        !snapshot.erasedAt && snapshot.templateVersionId === request.templateVersion?.id
+          ? request.templateVersion.locale
+          : undefined,
+    })),
   };
 }
 
