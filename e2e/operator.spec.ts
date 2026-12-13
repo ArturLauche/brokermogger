@@ -420,9 +420,17 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
     "/admin/legal-rules?status=scheduled&search=" + encodeURIComponent(key)
   );
   await expect(
-    page.getByRole("link", { name: "Version 2 in effect for " + name, exact: true })
+    page.getByRole("link", { name: name + " (Germany)", exact: true })
   ).toBeVisible();
-  await page.getByRole("link", { name: "Version 3 of " + name, exact: true }).click();
+  await expect(
+    page.getByRole("link", {
+      name: "Version 2 in effect for " + name + " (Germany)",
+      exact: true,
+    })
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Version 3 of " + name + " (Germany)", exact: true })
+    .click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("version 3");
   await page
     .getByRole("button", { name: "Start a new legal draft", exact: true })

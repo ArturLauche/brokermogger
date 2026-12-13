@@ -119,12 +119,14 @@ export default async function AdminLegalRulesPage({
             {page.items.map((rule) => {
               const latest = rule.versions[0];
               const path = "/admin/legal-rules/" + rule.id;
+              const ruleName = rule.shortName + " (" + rule.jurisdiction.name + ")";
               return (
                 <TableRow key={rule.id}>
                   <TableCell className="whitespace-normal">
                     <Link
                       className="inline-block py-1 font-medium underline underline-offset-4"
                       href={path}
+                      aria-label={ruleName}
                     >
                       {rule.shortName}
                     </Link>
@@ -139,7 +141,7 @@ export default async function AdminLegalRulesPage({
                         className="inline-block py-2 font-medium underline underline-offset-4"
                       >
                         Version {rule.effective.version}
-                        <span className="sr-only"> in effect for {rule.shortName}</span>
+                        <span className="sr-only"> in effect for {ruleName}</span>
                       </Link>
                     ) : rule.isActive ? (
                       "None"
@@ -158,7 +160,7 @@ export default async function AdminLegalRulesPage({
                             className="inline-block py-2 font-medium underline underline-offset-4"
                           >
                             Version {latest.version}
-                            <span className="sr-only"> of {rule.shortName}</span>
+                            <span className="sr-only"> of {ruleName}</span>
                           </Link>
                         )}
                         <PublicationLabel version={latest} now={now} />
