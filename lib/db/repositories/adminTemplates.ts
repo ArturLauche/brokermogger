@@ -35,6 +35,12 @@ const listSchema = pageInputSchema.extend({
 export async function listTemplateAdministration(actor: ActorContext, raw: unknown = {}) {
   requirePermission(actor, "admin:template:read");
   const input = parseWithSchema(listSchema, raw);
+  const matchingStatus =
+    input.status === "draft"
+      ? "DRAFT"
+      : input.status === "published"
+        ? "PUBLISHED"
+        : undefined;
   const where: Prisma.RequestTemplateWhereInput = {
     deletedAt: null,
     ...(input.search
@@ -45,10 +51,8 @@ export async function listTemplateAdministration(actor: ActorContext, raw: unkno
         }
       : {}),
     ...(input.status === "inactive" ? { isActive: false } : {}),
-    ...(input.status === "published"
-      ? { isActive: true, versions: { some: { status: "PUBLISHED" } } }
-      : {}),
-    ...(input.status === "draft" ? { versions: { some: { status: "DRAFT" } } } : {}),
+    ...(input.status === "published" ? { isActive: true } : {}),
+    ...(matchingStatus ? { versions: { some: { status: matchingStatus } } } : {}),
   };
   const [rows, total] = await Promise.all([
     prisma.requestTemplate.findMany({
@@ -63,11 +67,12 @@ export async function listTemplateAdministration(actor: ActorContext, raw: unkno
         requestType: true,
         channel: true,
         isActive: true,
-        jurisdiction: { select: { name: true, code: true } },
+        jurisdiction: { select: { name: true, code: true, isActive: true } },
         versions: {
+          ...(matchingStatus ? { where: { status: matchingStatus } } : {}),
           orderBy: { version: "desc" },
           take: 1,
-          select: { version: true, status: true },
+          select: { id: true, version: true, status: true },
         },
       },
     }),
@@ -84,7 +89,15 @@ export async function getTemplateAdministration(actor: ActorContext, raw: unknow
   );
   const template = await prisma.requestTemplate.findFirst({
     where: { id: input.templateId, deletedAt: null },
-    include: { jurisdiction: { select: { name: true, code: true } } },
+    include: {
+      jurisdiction: { select: { name: true, code: true, isActive: true } },
+      versions: {
+        where: { status: "PUBLISHED" },
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { id: true, version: true },
+      },
+    },
   });
   if (!template) throw new NotFoundError("This template does not exist.");
   const rows = await prisma.requestTemplateVersion.findMany({

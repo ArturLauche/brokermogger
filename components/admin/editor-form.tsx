@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useActionState, useId, useState } from "react";
+import { Fragment, useActionState, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { useActionForm } from "@/components/common/use-action-form";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ export function EditorForm({
   fields,
   submitLabel = "Save changes",
   allowReset = false,
+  confirmation,
   sectionHeadingLevel = 2,
 }: {
   action: (
@@ -39,6 +41,7 @@ export function EditorForm({
   fields: EditorField[];
   submitLabel?: string;
   allowReset?: boolean;
+  confirmation?: { title: string; description: string };
   sectionHeadingLevel?: 2 | 3;
 }) {
   const prefix = useId();
@@ -48,6 +51,7 @@ export function EditorForm({
     initialActionState(initialValues)
   );
   const { ref } = useActionForm(state);
+  const sections = fields.filter((field) => field.section);
   const visible = new Set(fields.map((field) => field.name));
   function renderField(field: EditorField) {
     const id = `${prefix}-${field.name}`;
@@ -78,7 +82,13 @@ export function EditorForm({
           {radio ? null : (
             <input type="hidden" name={field.name} value={selected.join(",")} />
           )}
-          <div className="grid gap-x-5 gap-y-1 @md:grid-cols-2">
+          <div
+            className={
+              field.options?.length === 1
+                ? "grid"
+                : "grid gap-x-5 gap-y-1 @md:grid-cols-2"
+            }
+          >
             {field.options?.map((option) => (
               <label
                 key={option.value}
@@ -187,17 +197,41 @@ export function EditorForm({
         .map(([key, value]) => (
           <input key={key} type="hidden" name={key} value={value} />
         ))}
+      {sections.length > 3 ? (
+        <nav
+          aria-label="Form sections"
+          className="flex flex-wrap gap-x-4 border-y py-1 text-[13px]"
+        >
+          {sections.map((field) => (
+            <a
+              key={field.name}
+              className="inline-flex min-h-11 items-center underline underline-offset-4 pointer-fine:min-h-8"
+              href={`#${prefix}-section-${field.name}`}
+            >
+              {field.section}
+            </a>
+          ))}
+        </nav>
+      ) : null}
       <FormFeedback state={state} focusableError />
       <div className="grid min-w-0 gap-x-5 gap-y-4 @2xl:grid-cols-2">
         {fields.map((field) => (
           <Fragment key={field.name}>
             {field.section ? (
               sectionHeadingLevel === 2 ? (
-                <h2 className="col-span-full mt-2 border-t border-border pt-4 font-heading text-base font-semibold tracking-[-0.01em]">
+                <h2
+                  id={`${prefix}-section-${field.name}`}
+                  tabIndex={-1}
+                  className="col-span-full mt-2 scroll-mt-24 border-t border-border pt-4 font-heading text-base font-semibold tracking-[-0.01em]"
+                >
                   {field.section}
                 </h2>
               ) : (
-                <h3 className="col-span-full mt-2 border-t border-border pt-4 font-heading text-[15px] font-semibold tracking-[-0.01em]">
+                <h3
+                  id={`${prefix}-section-${field.name}`}
+                  tabIndex={-1}
+                  className="col-span-full mt-2 scroll-mt-24 border-t border-border pt-4 font-heading text-[15px] font-semibold tracking-[-0.01em]"
+                >
                   {field.section}
                 </h3>
               )
@@ -207,9 +241,13 @@ export function EditorForm({
         ))}
       </div>
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" name="intent" value="save" disabled={pending}>
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        {confirmation ? (
+          <ConfirmEditorAction {...confirmation} label={submitLabel} pending={pending} />
+        ) : (
+          <Button type="submit" name="intent" value="save" disabled={pending}>
+            {pending ? "Saving…" : submitLabel}
+          </Button>
+        )}
         {allowReset ? (
           <Button
             type="submit"
@@ -224,5 +262,44 @@ export function EditorForm({
         ) : null}
       </div>
     </form>
+  );
+}
+
+function ConfirmEditorAction({
+  label,
+  title,
+  description,
+  pending,
+}: {
+  label: string;
+  title: string;
+  description: string;
+  pending: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        aria-haspopup="dialog"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+      >
+        {pending ? "Saving…" : label}
+      </Button>
+      <ConfirmDialog
+        title={title}
+        description={description}
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={trigger}
+        confirmLabel={label}
+        destructive
+        onConfirm={() => trigger.current?.form?.requestSubmit()}
+      />
+    </>
   );
 }

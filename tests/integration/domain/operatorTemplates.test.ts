@@ -161,6 +161,23 @@ describe("operator template authoring", () => {
     });
     expect(await preview()).toMatchObject(retained);
   });
+  it("identifies the matching publication when a newer draft exists", async () => {
+    const actor = await operator();
+    const published = await createTemplate(actor, command);
+    await publish(actor, published);
+    const draft = await startDraft(
+      actor,
+      await scope(published.templateId, published.versionId)
+    );
+    for (const [status, version] of [
+      ["published", published],
+      ["draft", draft],
+    ] as const) {
+      const row = (await listTemplateAdministration(actor, { status })).items[0]!;
+      expect.soft(row.versions[0]?.status).toBe(status.toUpperCase());
+      expect.soft(row.versions[0]).toMatchObject({ id: version.versionId });
+    }
+  });
   it("rejects a demoted maintainer before creating or editing catalogue content", async () => {
     const actor = await operator();
     const first = await createTemplate(actor, command);

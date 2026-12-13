@@ -3,8 +3,10 @@ import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ListFilters } from "@/components/common/list-filters";
+import { ListNavigation } from "@/components/common/list-navigation";
+import { ListResultSummary } from "@/components/common/list-result-summary";
+import { PublicationLabel } from "@/components/admin/publication-label";
 import {
   Table,
   TableBody,
@@ -40,136 +42,148 @@ export default async function AdminLegalRulesPage({
     return <ListInputErrorPage title="Legal rules" path="/admin/legal-rules" />;
   }
   const page = result.value;
-  const query = new URLSearchParams({
-    search: filters.search ?? "",
-    status: filters.status ?? "all",
-    jurisdictionId: filters.jurisdictionId ?? "",
-  });
-  const next = new URLSearchParams(query);
-  if (page.nextCursor) next.set("cursor", page.nextCursor);
   const now = new Date();
+  const versionLabel =
+    filters.status === "review"
+      ? "Version to review"
+      : filters.status === "scheduled"
+        ? "Next publication"
+        : filters.status === "published"
+          ? "Latest publication to date"
+          : filters.status === "draft"
+            ? "Latest draft"
+            : "Latest version";
   return (
     <>
       <PageHeader
         title="Legal rules"
-        description="Draft, source, preview and publish jurisdiction rules. Published text stays immutable; future versions become applicable only at their verified effective time."
+        description="Compare the version being reviewed with the one in effect. Changes apply on their effective date and leave earlier snapshots intact."
         actions={
           <Button asChild>
             <Link href="/admin/legal-rules/new">Add legal rule</Link>
           </Button>
         }
       />
-      <form
-        key={JSON.stringify(filters)}
-        method="get"
-        className="flex flex-wrap items-end gap-3"
-      >
-        <div className="w-full min-w-0 space-y-2 sm:w-auto sm:flex-1">
-          <Label htmlFor="legal-search">Search legal rules</Label>
-          <Input
-            id="legal-search"
-            name="search"
-            defaultValue={filters.search ?? ""}
-            maxLength={100}
-          />
-        </div>
-        <div className="w-full min-w-0 space-y-2 sm:w-auto">
-          <Label htmlFor="legal-status">Show</Label>
-          <select
-            id="legal-status"
-            name="status"
-            defaultValue={filters.status ?? "all"}
-            className="h-11 w-full max-w-full rounded-md border border-input bg-background px-3 text-sm sm:w-auto md:h-10"
-          >
-            <option value="all">All rules</option>
-            <option value="draft">Has draft</option>
-            <option value="published">Published rules</option>
-            <option value="scheduled">Future publication</option>
-            <option value="inactive">Inactive</option>
-            <option value="review">Has source or legal review work</option>
-          </select>
-        </div>
-        <div className="w-full min-w-0 space-y-2 sm:w-auto">
-          <Label htmlFor="legal-jurisdiction">Jurisdiction</Label>
-          <select
-            id="legal-jurisdiction"
-            name="jurisdictionId"
-            defaultValue={filters.jurisdictionId ?? ""}
-            className="h-11 w-full max-w-full rounded-md border border-input bg-background px-3 text-sm sm:w-auto md:h-10"
-          >
-            <option value="">All jurisdictions</option>
-            {jurisdictions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Button type="submit" variant="outline">
-          Apply filters
-        </Button>
-        <Link href="/admin/legal-rules" className="py-2 text-sm underline">
-          Reset
-        </Link>
-      </form>
-      <p className="text-sm text-muted-foreground">
-        {page.total} matching {page.total === 1 ? "rule" : "rules"}. Newest entries first.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Source reviews are flagged after 180 days as an operator reminder. This does not
-        change legal conclusions, publication or effective dates.
-        {filters.status === "review"
-          ? " Each row shows the oldest draft or published version needing review; archived and superseded versions are excluded."
-          : " Review dates below refer to the latest version, which may be a draft or a future publication."}
-      </p>
+      <ListFilters
+        path="/admin/legal-rules"
+        prefix="legal"
+        searchLabel="Search legal rules"
+        values={{ ...filters, jurisdictionId: filters.jurisdictionId ?? "" }}
+        selects={[
+          {
+            name: "status",
+            label: "Show",
+            options: [
+              { value: "all", label: "All rules" },
+              { value: "draft", label: "Has draft" },
+              { value: "published", label: "Published by now" },
+              { value: "scheduled", label: "Future publication" },
+              { value: "inactive", label: "Inactive" },
+              { value: "review", label: "Has source or legal review work" },
+            ],
+          },
+          {
+            name: "jurisdictionId",
+            label: "Jurisdiction",
+            options: [
+              { value: "", label: "All jurisdictions" },
+              ...jurisdictions.map((row) => ({ value: row.id, label: row.name })),
+            ],
+          },
+        ]}
+      />
+      <div className="space-y-1">
+        <ListResultSummary shown={page.items.length} total={page.total} noun="rule" />
+        <p className="max-w-prose text-[13px] leading-5 text-muted-foreground">
+          {filters.status === "review"
+            ? "Each row shows the oldest draft or publication needing review. "
+            : filters.status === "published"
+              ? "Earlier publications can remain on file after expiry or withdrawal. "
+              : ""}
+          The {LEGAL_REVIEW_INTERVAL_DAYS}-day source reminder does not change the
+          effective date or legal conclusions.
+        </p>
+      </div>
       {page.items.length ? (
-        <Table scrollLabel="Legal rule administration results">
+        <Table scrollLabel="Legal rules" reflow>
           <TableHeader>
             <TableRow>
-              <TableHead>Law</TableHead>
-              <TableHead>Jurisdiction</TableHead>
-              <TableHead>Availability</TableHead>
-              <TableHead>
-                {filters.status === "review" ? "Version to review" : "Latest version"}
-              </TableHead>
+              <TableHead>Law and jurisdiction</TableHead>
+              <TableHead>In effect</TableHead>
+              <TableHead>{versionLabel}</TableHead>
               <TableHead>Confidence</TableHead>
-              <TableHead>Reviewed</TableHead>
+              <TableHead>Source review</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {page.items.map((rule) => {
               const latest = rule.versions[0];
+              const path = "/admin/legal-rules/" + rule.id;
               return (
                 <TableRow key={rule.id}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <Link
-                      className="inline-block py-2 font-medium underline"
-                      href={"/admin/legal-rules/" + rule.id}
+                      className="inline-block py-1 font-medium underline underline-offset-4"
+                      href={path}
                     >
                       {rule.shortName}
                     </Link>
+                    <p className="text-xs text-muted-foreground">
+                      {rule.jurisdiction.name} · {rule.jurisdiction.code}
+                    </p>
                   </TableCell>
-                  <TableCell>{rule.jurisdiction.code}</TableCell>
-                  <TableCell>{rule.isActive ? "Enabled" : "Inactive"}</TableCell>
-                  <TableCell>
-                    {latest
-                      ? "Version " +
-                        latest.version +
-                        " · " +
-                        (latest.status === "PUBLISHED" && latest.effectiveFrom > now
-                          ? "scheduled"
-                          : latest.status.toLowerCase())
-                      : "No version"}
+                  <TableCell mobileLabel="In effect">
+                    {rule.effective ? (
+                      <Link
+                        href={path + "/versions/" + rule.effective.id}
+                        className="inline-block py-2 font-medium underline underline-offset-4"
+                      >
+                        Version {rule.effective.version}
+                        <span className="sr-only"> in effect for {rule.shortName}</span>
+                      </Link>
+                    ) : rule.isActive ? (
+                      "None"
+                    ) : (
+                      "Inactive"
+                    )}
                   </TableCell>
-                  <TableCell>
-                    {latest
-                      ? latest.confidence.toLowerCase() +
-                        (latest.requiresLegalReview ? " · review required" : "")
-                      : "—"}
+                  <TableCell mobileLabel={versionLabel}>
+                    {latest ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {latest.id === rule.effective?.id ? (
+                          <span>Version {latest.version}</span>
+                        ) : (
+                          <Link
+                            href={path + "/versions/" + latest.id}
+                            className="inline-block py-2 font-medium underline underline-offset-4"
+                          >
+                            Version {latest.version}
+                            <span className="sr-only"> of {rule.shortName}</span>
+                          </Link>
+                        )}
+                        <PublicationLabel version={latest} now={now} />
+                      </div>
+                    ) : (
+                      "No version"
+                    )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell mobileLabel="Confidence">
+                    {latest ? (
+                      <>
+                        {latest.confidence.toLowerCase()}
+                        {latest.requiresLegalReview ? (
+                          <p className="mt-1 text-xs font-medium text-warning">
+                            Legal review required
+                          </p>
+                        ) : null}
+                      </>
+                    ) : (
+                      "Unknown"
+                    )}
+                  </TableCell>
+                  <TableCell mobileLabel="Source review">
                     <p>{formatIsoDate(latest?.lastReviewedAt)}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {
                         reviewAge(latest?.lastReviewedAt, LEGAL_REVIEW_INTERVAL_DAYS, now)
                           .label
@@ -191,18 +205,17 @@ export default async function AdminLegalRulesPage({
           <p className="text-sm">Change the filters or create a sourced draft.</p>
         </div>
       )}
-      <nav aria-label="Legal rule result pages" className="flex gap-4 text-sm">
-        {filters.cursor ? (
-          <Link className="underline" href={"/admin/legal-rules?" + query}>
-            First page
-          </Link>
-        ) : null}
-        {page.nextCursor ? (
-          <Link className="underline" href={"/admin/legal-rules?" + next}>
-            Next page
-          </Link>
-        ) : null}
-      </nav>
+      <ListNavigation
+        path="/admin/legal-rules"
+        filters={{
+          search: filters.search,
+          status: filters.status,
+          jurisdictionId: filters.jurisdictionId,
+        }}
+        cursor={filters.cursor}
+        nextCursor={page.nextCursor}
+        label="Legal rule result"
+      />
     </>
   );
 }

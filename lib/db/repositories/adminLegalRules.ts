@@ -1,7 +1,10 @@
 /** Public legal configuration; writes are fenced by current role and parent revision. */
 import { Prisma, type LegalRule, type LegalRuleVersion } from "@prisma/client";
 import { z } from "zod";
-import { appliesToLegalRuleSchedule } from "@/lib/catalogue/legalRuleSchedule";
+import {
+  appliesToLegalRuleSchedule,
+  selectEffectiveLegalRuleVersions,
+} from "@/lib/catalogue/legalRuleSchedule";
 import { LEGAL_REVIEW_INTERVAL_DAYS, reviewCutoff } from "@/lib/catalogue/reviewAge";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError, NotFoundError, ValidationError } from "@/lib/core/errors";
@@ -37,6 +40,36 @@ const listSchema = pageInputSchema.extend({
     .default("all"),
   jurisdictionId: entityIdSchema.or(z.literal("")).default(""),
 });
+/** Match the request policy, including retirements and expiry. Fetch only
+ * schedule metadata for the displayed parents, never the entire legal catalogue. */
+async function effectiveReferences(legalRuleIds: string[], now = new Date()) {
+  if (!legalRuleIds.length) return new Map<string, { id: string; version: number }>();
+  const schedule = await prisma.legalRuleVersion.findMany({
+    where: {
+      legalRuleId: { in: legalRuleIds },
+      legalRule: { isActive: true, deletedAt: null, jurisdiction: { isActive: true } },
+      effectiveFrom: { lte: now },
+      status: { in: ["PUBLISHED", "ARCHIVED", "SUPERSEDED"] },
+    },
+    select: {
+      id: true,
+      legalRuleId: true,
+      status: true,
+      version: true,
+      effectiveFrom: true,
+      effectiveUntil: true,
+      updatedAt: true,
+    },
+    orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
+  });
+  return new Map(
+    selectEffectiveLegalRuleVersions(schedule, now).map((row) => [
+      row.legalRuleId,
+      { id: row.id, version: row.version },
+    ])
+  );
+}
+
 export async function listLegalRuleAdministration(
   actor: ActorContext,
   raw: unknown = {}
@@ -55,6 +88,25 @@ export async function listLegalRuleAdministration(
       { reviewedBy: "" },
     ],
   };
+  const versionWhere: Prisma.LegalRuleVersionWhereInput | undefined =
+    input.status === "draft"
+      ? { status: "DRAFT" }
+      : input.status === "review"
+        ? reviewWhere
+        : input.status === "published"
+          ? { status: "PUBLISHED", effectiveFrom: { lte: now } }
+          : input.status === "scheduled"
+            ? { status: "PUBLISHED", effectiveFrom: { gt: now } }
+            : undefined;
+  const versionOrder: Prisma.LegalRuleVersionOrderByWithRelationInput[] =
+    input.status === "review"
+      ? [{ lastReviewedAt: "asc" }, { version: "asc" }]
+      : input.status === "published" || input.status === "scheduled"
+        ? [
+            { effectiveFrom: input.status === "scheduled" ? "asc" : "desc" },
+            { version: "desc" },
+          ]
+        : [{ version: "desc" }];
   const where: Prisma.LegalRuleWhereInput = {
     deletedAt: null,
     ...(input.search
@@ -66,19 +118,9 @@ export async function listLegalRuleAdministration(
       : {}),
     ...(input.jurisdictionId ? { jurisdictionId: input.jurisdictionId } : {}),
     ...(input.status === "inactive" ? { isActive: false } : {}),
-    ...(input.status === "draft" ? { versions: { some: { status: "DRAFT" } } } : {}),
-    ...(input.status === "review" ? { versions: { some: reviewWhere } } : {}),
-    ...(input.status === "published"
-      ? {
-          isActive: true,
-          versions: { some: { status: "PUBLISHED", effectiveFrom: { lte: now } } },
-        }
-      : {}),
-    ...(input.status === "scheduled"
-      ? {
-          isActive: true,
-          versions: { some: { status: "PUBLISHED", effectiveFrom: { gt: now } } },
-        }
+    ...(versionWhere ? { versions: { some: versionWhere } } : {}),
+    ...(input.status === "published" || input.status === "scheduled"
+      ? { isActive: true }
       : {}),
   };
   const [rows, total] = await Promise.all([
@@ -95,14 +137,13 @@ export async function listLegalRuleAdministration(
         isActive: true,
         jurisdiction: { select: { name: true, code: true } },
         versions: {
-          ...(input.status === "review" ? { where: reviewWhere } : {}),
-          orderBy:
-            input.status === "review"
-              ? [{ lastReviewedAt: "asc" }, { version: "asc" }]
-              : { version: "desc" },
+          ...(versionWhere ? { where: versionWhere } : {}),
+          orderBy: versionOrder,
           take: 1,
           select: {
+            id: true,
             version: true,
+            effectiveUntil: true,
             status: true,
             confidence: true,
             requiresLegalReview: true,
@@ -117,7 +158,19 @@ export async function listLegalRuleAdministration(
     }),
     prisma.legalRule.count({ where }),
   ]);
-  return { ...cursorPage(rows, input.limit), total };
+  const page = cursorPage(rows, input.limit);
+  const effective = await effectiveReferences(
+    page.items.map((row) => row.id),
+    now
+  );
+  return {
+    ...page,
+    total,
+    items: page.items.map((row) => ({
+      ...row,
+      effective: effective.get(row.id) ?? null,
+    })),
+  };
 }
 export async function getLegalRuleAdministration(actor: ActorContext, raw: unknown) {
   requirePermission(actor, "admin:legalRule:read");
@@ -147,7 +200,8 @@ export async function getLegalRuleAdministration(actor: ActorContext, raw: unkno
       changeNotes: true,
     },
   });
-  return { legalRule, versions: cursorPage(rows, input.limit) };
+  const effective = (await effectiveReferences([legalRule.id])).get(legalRule.id) ?? null;
+  return { legalRule, versions: cursorPage(rows, input.limit), effective };
 }
 export async function getLegalVersionAdministration(actor: ActorContext, raw: unknown) {
   requirePermission(actor, "admin:legalRule:read");
@@ -179,7 +233,9 @@ export async function getLegalVersionAdministration(actor: ActorContext, raw: un
           select: { version: true },
         })
       : [];
-  return { ...version, sameDatePublications };
+  const effective =
+    (await effectiveReferences([version.legalRuleId])).get(version.legalRuleId) ?? null;
+  return { ...version, sameDatePublications, effective };
 }
 
 async function lockRule(

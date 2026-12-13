@@ -160,9 +160,7 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
     /\/admin\/templates\/[^/]+\/versions\/[^/?]+\?saved=created/
   );
   const templateId = new URL(page.url()).pathname.split("/")[3]!;
-  await expect(
-    page.getByText("Before publishing, fix these items and save the draft:")
-  ).toBeVisible();
+  await expect(page.getByText("Save these changes before publishing")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish this version" })).toHaveCount(0);
   const unsafe = DEFAULT_TEMPLATE_SOURCE.bodyTemplate + "\n{{unknown.variable}}";
   await page.getByLabel("Letter template", { exact: true }).fill(unsafe);
@@ -194,6 +192,12 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
   await expect(page.getByRole("heading", { level: 1 })).toContainText("version 1");
   await page.getByRole("button", { name: "Start a new draft", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("version 2");
+  const templateDraft = page.url();
+  await page.goto("/admin/templates?status=published&search=" + encodeURIComponent(key));
+  await expect(page.getByRole("link", { name: "Version 2 of " + name })).toHaveCount(0);
+  await page.getByRole("link", { name: "Version 1 of " + name, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("version 1");
+  await page.goto(templateDraft);
   await expect(page.getByLabel("Review notes", { exact: true })).toHaveValue("");
   await page
     .getByLabel("Review notes", { exact: true })
@@ -212,7 +216,17 @@ test("drafts, repairs, previews, publishes and supersedes a template", async ({
   await expect(
     page.getByRole("region", { name: "Template version history" })
   ).toContainText("superseded");
-  await page.getByRole("button", { name: "Deactivate template", exact: true }).click();
+  const deactivate = page.getByRole("button", {
+    name: "Deactivate template",
+    exact: true,
+  });
+  await deactivate.press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "Deactivate this template?" });
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(deactivate).toBeFocused();
+  await deactivate.click();
+  await dialog.getByRole("button", { name: "Deactivate template", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Template deactivated");
   const verify = new PrismaClient();
   try {
@@ -402,6 +416,14 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   await expect(
     page.getByText(/Scheduled for .*not selected before that time/)
   ).toBeVisible();
+  await page.goto(
+    "/admin/legal-rules?status=scheduled&search=" + encodeURIComponent(key)
+  );
+  await expect(
+    page.getByRole("link", { name: "Version 2 in effect for " + name, exact: true })
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Version 3 of " + name, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("version 3");
   await page
     .getByRole("button", { name: "Start a new legal draft", exact: true })
     .click();
@@ -425,7 +447,19 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   await expect(page.getByRole("region", { name: "Legal version history" })).toContainText(
     "scheduled"
   );
-  await page.getByRole("button", { name: "Deactivate legal rule", exact: true }).click();
+  const deactivate = page.getByRole("button", {
+    name: "Deactivate legal rule",
+    exact: true,
+  });
+  await deactivate.press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "Deactivate this legal rule?" });
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(deactivate).toBeFocused();
+  await deactivate.click();
+  await dialog
+    .getByRole("button", { name: "Deactivate legal rule", exact: true })
+    .click();
   await expect(page.getByRole("status")).toContainText("Rule deactivated");
   const verify = new PrismaClient();
   try {

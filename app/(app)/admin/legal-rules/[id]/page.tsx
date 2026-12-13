@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { ListNavigation } from "@/components/common/list-navigation";
+import { AdminBackLink } from "@/components/admin/admin-back-link";
+import { PublicationLabel } from "@/components/admin/publication-label";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
@@ -48,7 +51,8 @@ export default async function LegalRuleHistoryPage({
       );
     throw error;
   }
-  const { legalRule, versions } = result;
+  const { legalRule, versions, effective } = result;
+  const path = "/admin/legal-rules/" + legalRule.id;
   const scope = {
     legalRuleId: legalRule.id,
     expectedUpdatedAt: legalRule.updatedAt.toISOString(),
@@ -57,12 +61,12 @@ export default async function LegalRuleHistoryPage({
   return (
     <>
       <PageHeader
+        breadcrumb={
+          <AdminBackLink href="/admin/legal-rules" label="Back to legal rules" />
+        }
         title={legalRule.shortName}
         description={legalRule.jurisdiction.name + " · " + legalRule.lawName}
       />
-      <Link className="text-sm underline" href="/admin/legal-rules">
-        Back to legal rules
-      </Link>
       {filters.saved === "details" ? (
         <p role="status" className="text-sm">
           Rule details saved.
@@ -73,14 +77,85 @@ export default async function LegalRuleHistoryPage({
           Rule deactivated. Published history and existing snapshots are preserved.
         </p>
       ) : null}
-      <div className="max-w-[680px] space-y-8">
+      <section className="min-w-0 space-y-3" aria-labelledby="legal-history">
+        <h2 id="legal-history" className="font-heading text-lg font-semibold">
+          Version history
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Open a version to check the saved preview, edit a draft or start a correction.
+          Published text stays unchanged.
+        </p>
+        {versions.items.length ? (
+          <Table scrollLabel="Legal version history" reflow>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Version</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Effective period</TableHead>
+                <TableHead>Reviewed</TableHead>
+                <TableHead>Review notes</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {versions.items.map((version) => (
+                <TableRow key={version.id}>
+                  <TableCell>
+                    <Link
+                      className="inline-block py-2 font-medium underline underline-offset-4"
+                      href={path + "/versions/" + version.id}
+                    >
+                      Version {version.version}
+                    </Link>
+                  </TableCell>
+                  <TableCell mobileLabel="Status">
+                    <PublicationLabel version={version} now={now} />
+                    {effective?.id === version.id ? (
+                      <p className="mt-1 text-xs font-medium">In effect</p>
+                    ) : null}
+                    {version.requiresLegalReview ? (
+                      <p className="mt-1 text-xs">Legal review required</p>
+                    ) : null}
+                  </TableCell>
+                  <TableCell mobileLabel="Effective period">
+                    <p>{formatUtcStamp(version.effectiveFrom)}</p>
+                    {version.effectiveUntil ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Until {formatUtcStamp(version.effectiveUntil)}
+                      </p>
+                    ) : null}
+                  </TableCell>
+                  <TableCell mobileLabel="Reviewed">
+                    {formatIsoDate(version.lastReviewedAt)}
+                  </TableCell>
+                  <TableCell
+                    mobileLabel="Review notes"
+                    className="max-w-sm whitespace-normal"
+                  >
+                    {version.changeNotes || "No review notes yet"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <p className="text-sm">No versions yet.</p>
+        )}
+        <ListNavigation
+          path={path}
+          filters={{}}
+          cursor={filters.cursor}
+          nextCursor={versions.nextCursor}
+          label="Legal version"
+        />
+      </section>
+      <div className="grid items-start gap-6 border-t pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.55fr)] lg:gap-10">
         <section className="space-y-4" aria-labelledby="rule-details">
           <h2 id="rule-details" className="text-lg font-semibold">
             Rule details
           </h2>
           <p className="text-sm text-muted-foreground">
-            Stable key: <code>{legalRule.key}</code>. Create another rule to change the
-            jurisdiction or key.
+            The key <code className="text-foreground">{legalRule.key}</code> and
+            jurisdiction are fixed. Create another rule for a different jurisdiction.
           </p>
           <EditorForm
             key={scope.expectedUpdatedAt}
@@ -94,94 +169,46 @@ export default async function LegalRuleHistoryPage({
             fields={legalMetadataFields}
           />
         </section>
-        <section className="space-y-4 border-t pt-6" aria-labelledby="rule-availability">
-          <h2 id="rule-availability" className="text-lg font-semibold">
+        <section
+          className="min-w-0 space-y-4 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
+          aria-labelledby="rule-availability"
+        >
+          <h2 id="rule-availability" className="font-heading text-lg font-semibold">
             Availability
           </h2>
-          <p className="text-sm">
-            {legalRule.isActive
-              ? "Enabled. Only an effective, unexpired published version can be selected. A scheduled future version does not replace the current version early."
-              : "Inactive. Publish a reviewed draft to enable this rule."}
+          <p className="text-sm leading-6">
+            {effective ? (
+              <>
+                <Link
+                  className="font-medium underline underline-offset-4"
+                  href={path + "/versions/" + effective.id}
+                >
+                  Version {effective.version}
+                </Link>{" "}
+                is in effect. Future versions apply only at their scheduled time.
+              </>
+            ) : legalRule.isActive ? (
+              "Enabled, with no version currently in effect. Check the effective dates and jurisdiction."
+            ) : (
+              "Inactive. Publish a reviewed draft to enable this rule."
+            )}
           </p>
-          {legalRule.isActive ? (
+          {legalRule.isActive && (
             <EditorForm
               key={scope.expectedUpdatedAt}
               action={deactivateLegalRuleAction}
               initialValues={scope}
               fields={[]}
               submitLabel="Deactivate legal rule"
+              confirmation={{
+                title: "Deactivate this legal rule?",
+                description:
+                  "No version of this rule will be available for new requests, including scheduled versions. Existing letters and history remain on file. Affected approvals may require a new review.",
+              }}
             />
-          ) : null}
+          )}
         </section>
       </div>
-      <section className="space-y-4 border-t pt-6" aria-labelledby="legal-history">
-        <h2 id="legal-history" className="text-lg font-semibold">
-          Version history
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Open a version to review its sources, edit a draft or create a correction.
-          Published content remains immutable.
-        </p>
-        <Table scrollLabel="Legal version history">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Version</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Effective from</TableHead>
-              <TableHead>Reviewed</TableHead>
-              <TableHead>Review notes</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {versions.items.map((version) => (
-              <TableRow key={version.id}>
-                <TableCell>
-                  <Link
-                    className="inline-block py-2 font-medium underline"
-                    href={
-                      "/admin/legal-rules/" + legalRule.id + "/versions/" + version.id
-                    }
-                  >
-                    Version {version.version}
-                  </Link>
-                </TableCell>
-                <TableCell>
-                  {version.status === "PUBLISHED" && version.effectiveFrom > now
-                    ? "scheduled"
-                    : version.status.toLowerCase()}
-                  {version.requiresLegalReview ? " · legal review required" : ""}
-                </TableCell>
-                <TableCell>{formatUtcStamp(version.effectiveFrom)}</TableCell>
-                <TableCell>{formatIsoDate(version.lastReviewedAt)}</TableCell>
-                <TableCell className="max-w-sm whitespace-normal">
-                  {version.changeNotes || "No review notes yet"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {!versions.items.length ? <p className="text-sm">No versions yet.</p> : null}
-        <nav aria-label="Legal version pages" className="flex gap-4 text-sm">
-          {filters.cursor ? (
-            <Link className="underline" href={"/admin/legal-rules/" + legalRule.id}>
-              First page
-            </Link>
-          ) : null}
-          {versions.nextCursor ? (
-            <Link
-              className="underline"
-              href={
-                "/admin/legal-rules/" +
-                legalRule.id +
-                "?" +
-                new URLSearchParams({ cursor: versions.nextCursor })
-              }
-            >
-              Next page
-            </Link>
-          ) : null}
-        </nav>
-      </section>
     </>
   );
 }

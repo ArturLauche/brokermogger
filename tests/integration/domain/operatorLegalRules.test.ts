@@ -103,6 +103,36 @@ function checkLockedBasis(jurisdictionId: string, legalRuleVersionId: string) {
 }
 
 describe("operator legal rule authoring", () => {
+  it("identifies the matching publication beside a future rule and a newer draft", async () => {
+    const f = await fixture();
+    const original = await createLegalRule(f.actor, f.command);
+    await publish(f.actor, original);
+    const future = await draftFor(
+      f,
+      original,
+      new Date().getUTCFullYear() + 1 + "-01-01T00:00:00.000Z"
+    );
+    await publish(f.actor, future);
+    const unsaved = await startLegalDraft(
+      f.actor,
+      await scope(original.legalRuleId, original.versionId)
+    );
+    for (const [status, version] of [
+      ["published", original],
+      ["scheduled", future],
+      ["draft", unsaved],
+    ] as const) {
+      const row = (await listLegalRuleAdministration(f.actor, { status })).items[0]!;
+      expect.soft(row.effective).toEqual({ id: original.versionId, version: 1 });
+      expect
+        .soft(row.versions[0]?.version)
+        .toBe(status === "published" ? 1 : status === "scheduled" ? 2 : 3);
+      expect.soft(row.versions[0]).toMatchObject({
+        id: version.versionId,
+        status: status === "draft" ? "DRAFT" : "PUBLISHED",
+      });
+    }
+  });
   it("does not reactivate a withdrawn current version when publishing a future successor", async () => {
     const f = await fixture();
     const first = await createLegalRule(f.actor, f.command);
@@ -505,6 +535,25 @@ describe("operator legal rule authoring", () => {
         }
         invalidateCatalogCache();
         expect(await listPublishedLegalRules()).toHaveLength(0);
+        expect(
+          (await listLegalRuleAdministration(f.actor, { status: "published" })).items[0]!
+            .effective
+        ).toBeNull();
+        expect(
+          (
+            await getLegalRuleAdministration(f.actor, {
+              legalRuleId: current.legalRuleId,
+            })
+          ).effective
+        ).toBeNull();
+        expect(
+          (
+            await getLegalVersionAdministration(f.actor, {
+              legalRuleId: current.legalRuleId,
+              versionId: current.versionId,
+            })
+          ).effective
+        ).toBeNull();
         await expect(
           checkLockedBasis(f.command.jurisdictionId, current.versionId)
         ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });
