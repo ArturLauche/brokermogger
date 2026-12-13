@@ -74,6 +74,12 @@ closure or loss of access stops the old reminder. An acknowledgement alone
 leaves it in place. A reply classified without applying its substantive
 outcome pauses follow-up work until the owner applies or corrects it.
 
+Moving to a different jurisdiction leaves the existing submission and target
+in place. Owners can still record replies and set personal reminders. A new
+follow-up requires a confirmed profile location that still resolves to the
+original jurisdiction. The worker rechecks that match before preparing and
+saving a draft, and again before using an approved letter.
+
 Each occurrence has one inbox entry. Optional generic email uses the
 existing notification preference. Nothing here contacts a broker. A separate
 approval binds each draft to its reviewed recipient, content and method.

@@ -53,6 +53,21 @@ function Prepare({
   );
 }
 
+function LocationNotice({ request }: { request: Request }) {
+  return (
+    <p className="max-w-prose text-sm leading-6">
+      A new follow-up needs a profile location that matches the original request. You can
+      still record replies and receipts. The original response target stays the same.{" "}
+      <Link
+        className="underline underline-offset-4"
+        href={request.profile.kind === "SELF" ? "/onboarding" : "/household"}
+      >
+        Check profile location
+      </Link>
+    </p>
+  );
+}
+
 function Preparation({
   request,
   work,
@@ -162,7 +177,16 @@ export function NextStep({
       </>
     );
   if (canManage && status === "FOLLOW_UP_SCHEDULED")
-    return <Preparation request={request} work={work} formatStamp={formatStamp} />;
+    return work.matchesJurisdiction ? (
+      <Preparation request={request} work={work} formatStamp={formatStamp} />
+    ) : (
+      <>
+        <h2 id="next-action" className="text-lg font-semibold tracking-tight">
+          Follow-up paused
+        </h2>
+        <LocationNotice request={request} />
+      </>
+    );
   const uncertain = request.outboundEmails.length > 0;
   const manual =
     canManage &&
@@ -178,7 +202,8 @@ export function NextStep({
     !uncertain &&
     !request.currentSnapshotSubmitted &&
     (status === "DRAFT" || canTransition(status, "DRAFT", "USER"));
-  const followUp = canManage && canOfferFollowUp(request, followUpLimit, uncertain);
+  const eligible = canManage && canOfferFollowUp(request, followUpLimit, uncertain);
+  const followUp = eligible && work.matchesJurisdiction;
   const held =
     (status === "APPROVED" &&
       (!work.send || ["FAILED", "CANCELLED", "COMPLETED"].includes(work.send.status))) ||
@@ -218,6 +243,9 @@ export function NextStep({
                 followUpCount: request.followUpCount,
               })}
       </p>
+      {eligible && !work.matchesJurisdiction ? (
+        <LocationNotice request={request} />
+      ) : null}
       {followUp ? (
         <p className="max-w-prose text-sm leading-6">
           A follow-up starts as a separate draft for you to review and approve. The

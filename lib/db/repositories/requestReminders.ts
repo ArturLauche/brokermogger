@@ -16,7 +16,7 @@ import {
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { nextRevisionDate } from "./revision";
-import { assertFollowUpCurrentInTx } from "./followUpGuard";
+import { assertNoPendingOutcomeInTx } from "./followUpGuard";
 import { dismissNotificationsInTx } from "./notifications";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx } from "./requests";
@@ -112,7 +112,7 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
     };
     if (input.remindOn) {
       assertCurrentProfileConsent(request.profile);
-      await assertFollowUpCurrentInTx(tx, request);
+      await assertNoPendingOutcomeInTx(tx, request);
       if (!request.sentAt || !isRecheckReminderApplicable(request.status)) changed();
       const timeZone = request.user.timezone;
       if (input.remindOn <= dateInTimeZone(new Date(), timeZone)) {

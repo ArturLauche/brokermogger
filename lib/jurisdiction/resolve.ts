@@ -71,6 +71,18 @@ function pickJurisdiction(
   return null;
 }
 
+/** Re-evaluate the selected jurisdiction without replacing the original request's rule. */
+export function matchesJurisdiction(
+  location: ProfileLocation,
+  jurisdictions: readonly JurisdictionRecord[],
+  jurisdictionId: string
+) {
+  return (
+    location.residencyConfirmed &&
+    pickJurisdiction(location, jurisdictions)?.record.id === jurisdictionId
+  );
+}
+
 export function resolveJurisdiction(
   location: ProfileLocation,
   jurisdictions: readonly JurisdictionRecord[],

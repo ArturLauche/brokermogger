@@ -22,7 +22,11 @@ import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDe
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
-import { assertFollowUpCurrentInTx, pendingOutcomeInTx } from "./followUpGuard";
+import {
+  assertFollowUpCurrentInTx,
+  pendingOutcomeInTx,
+  matchesFollowUpJurisdiction,
+} from "./followUpGuard";
 
 type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
 const scheduleSchema = z.object({
@@ -367,7 +371,8 @@ export async function canPrepareFollowUp(
     if (
       request.status !== "FOLLOW_UP_SCHEDULED" ||
       request.followUpCount + 1 !== followUpNumber ||
-      (await pendingOutcomeInTx(tx, request))
+      (await pendingOutcomeInTx(tx, request)) ||
+      !(await matchesFollowUpJurisdiction(tx, request))
     )
       return false;
     assertCurrentProfileConsent(request.profile);
@@ -443,7 +448,8 @@ export async function commitFollowUpDraft(
     if (
       request.followUpCount >= input.followUpNumber ||
       request.status !== "FOLLOW_UP_SCHEDULED" ||
-      (await pendingOutcomeInTx(tx, request))
+      (await pendingOutcomeInTx(tx, request)) ||
+      !(await matchesFollowUpJurisdiction(tx, request))
     )
       return { created: false };
     assertCurrentProfileConsent(request.profile);

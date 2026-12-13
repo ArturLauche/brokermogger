@@ -130,6 +130,25 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
     ).toBe(true);
+    const move = (countryCode: string) =>
+      db.userProfile.update({
+        where: { id: original.profileId },
+        data: { countryCode },
+      });
+    await move("FR");
+    await page.reload();
+    await expect(
+      page.getByRole("link", { name: "Check profile location" })
+    ).toHaveAttribute("href", "/onboarding");
+    await expect(
+      page.getByRole("button", { name: "Prepare follow-up", exact: true })
+    ).toHaveCount(0);
+    await expect(reminderLink).toBeVisible();
+    await move("DE");
+    await page.reload();
+    await expect(page.getByRole("link", { name: "Check profile location" })).toHaveCount(
+      0
+    );
     await page.getByRole("button", { name: "Prepare follow-up", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Follow-up being prepared" })

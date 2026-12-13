@@ -602,6 +602,23 @@ describe("Germany postal access and erasure catalogue", () => {
         status: "WAITING_FOR_BROKER",
         deadlineBasis: "RECORDED_RECEIPT",
       });
+      const beforeMove = await getOwnedRequest(actor, id!);
+      const move = (countryCode: string) =>
+        testPrisma.userProfile.update({
+          where: { id: profile.id },
+          data: { countryCode, region: null },
+        });
+      await move("CA");
+      await expect(prepareFollowUp(actor, id!)).rejects.toMatchObject({
+        code: "LEGAL_RULE_UNAVAILABLE",
+      });
+      expect(await getOwnedRequest(actor, id!)).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        deadlineAt: beforeMove.deadlineAt,
+        deadlineSnapshotId: draft.id,
+        currentSnapshotId: draft.id,
+      });
+      await move("DE");
       await prepareFollowUp(actor, id!);
       const [job] = await claimDueJobs("synthetic-postal-follow-up", 1);
       await prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);

@@ -47,6 +47,11 @@ A receipt, ambiguous reply, request for verification, silence, refusal or
 confirmation of a different right is insufficient. Neither a suggested
 classification nor a delivery report ever creates a finding.
 
+A reply must follow the original submission. The desk compares exact instants
+when the initial email and the incoming reply both have a timestamp. Otherwise
+it compares calendar days. Changing the channel for a later draft never
+changes the original submission or turns a postal date into a time of day.
+
 The finding records your interpretation of one reply on its received date.
 Replies can disagree. Use **Correct this finding** on the source reply to
 change or withdraw a result. Each correction keeps the earlier entry and

@@ -4,7 +4,7 @@ import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
 import { isRecheckReminderApplicable, reminderNoticeKey } from "@/lib/requests/reminders";
 import { currentProfileConsentSelect } from "./requestDecision";
-import { pendingOutcomeInTx } from "./followUpGuard";
+import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
 import { readPersonalReminderInTx } from "./requestReminders";
 import { env } from "@/lib/config/env";
 import type { SendResult } from "@/lib/email/types";
@@ -40,6 +40,7 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       userId: true,
       currentSnapshotId: true,
       followUpCount: true,
+      jurisdictionId: true,
       status: true,
       profile: { select: currentProfileConsentSelect },
     },
@@ -53,6 +54,7 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
   if (followUp)
     return (
       isAwaitingDraftReview(request.status) &&
+      (await matchesFollowUpJurisdiction(tx, request)) &&
       notification.dedupeKey ===
         `follow-up-approval:${request.id}:${request.followUpCount}`
     );

@@ -1,6 +1,6 @@
 import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { currentProfileConsentSelect } from "./requestDecision";
-import { pendingOutcomeInTx } from "./followUpGuard";
+import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
 import { readPersonalReminderInTx } from "./requestReminders";
 import { prisma } from "@/lib/db/client";
 import { NotFoundError } from "@/lib/core/errors";
@@ -22,6 +22,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       id: true,
       userId: true,
       followUpCount: true,
+      jurisdictionId: true,
       currentSnapshotId: true,
       sentAt: true,
       profile: { select: { ...currentProfileConsentSelect, ownerUserId: true } },
@@ -38,6 +39,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       pendingReply: null,
       reminder: null,
       hasConsent: false,
+      matchesJurisdiction: false,
     };
   const select = {
     id: true,
@@ -47,31 +49,38 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     maxAttempts: true,
     lockExpiresAt: true,
   } as const;
-  const [followUp, send, hasSubmittedFollowUp, pendingReply, reminder] =
-    await Promise.all([
-      prisma.backgroundJob.findFirst({
-        where: {
-          idempotencyKey: `follow-up:${requestId}:${request.followUpCount + 1}`,
-          type: "PREPARE_FOLLOW_UP",
-          relatedUserId: request.userId,
-          relatedRequestId: requestId,
-        },
-        select: { ...select, payloadJson: true },
-      }),
-      prisma.backgroundJob.findFirst({
-        where: {
-          relatedRequestId: requestId,
-          relatedUserId: request.userId,
-          type: "SEND_REQUEST",
-          payloadJson: { path: ["snapshotId"], equals: request.currentSnapshotId ?? "" },
-        },
-        orderBy: { createdAt: "desc" },
-        select,
-      }),
-      hasSubmittedFollowUpInTx(prisma, requestId),
-      request.sentAt ? pendingOutcomeInTx(prisma, request) : null,
-      request.sentAt ? readPersonalReminderInTx(prisma, request) : null,
-    ]);
+  const [
+    followUp,
+    send,
+    hasSubmittedFollowUp,
+    pendingReply,
+    reminder,
+    matchesJurisdiction,
+  ] = await Promise.all([
+    prisma.backgroundJob.findFirst({
+      where: {
+        idempotencyKey: `follow-up:${requestId}:${request.followUpCount + 1}`,
+        type: "PREPARE_FOLLOW_UP",
+        relatedUserId: request.userId,
+        relatedRequestId: requestId,
+      },
+      select: { ...select, payloadJson: true },
+    }),
+    prisma.backgroundJob.findFirst({
+      where: {
+        relatedRequestId: requestId,
+        relatedUserId: request.userId,
+        type: "SEND_REQUEST",
+        payloadJson: { path: ["snapshotId"], equals: request.currentSnapshotId ?? "" },
+      },
+      orderBy: { createdAt: "desc" },
+      select,
+    }),
+    hasSubmittedFollowUpInTx(prisma, requestId),
+    request.sentAt ? pendingOutcomeInTx(prisma, request) : null,
+    request.sentAt ? readPersonalReminderInTx(prisma, request) : null,
+    request.sentAt ? matchesFollowUpJurisdiction(prisma, request) : true,
+  ]);
   const safeFollowUp = followUp
     ? (() => {
         const { payloadJson, ...status } = followUp;
@@ -93,6 +102,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     hasSubmittedFollowUp,
     pendingReply,
     reminder,
+    matchesJurisdiction,
     hasConsent: hasCurrentProfileConsent(request.profile),
   };
 }

@@ -117,6 +117,26 @@ describe("deadline and follow-up recovery", () => {
     });
     expect(queued.runAt.getTime()).toBe(submittedOn.getTime() + 7 * 86400_000);
   });
+  it("tracks the original deadline after a move without scheduling a new letter", async () => {
+    const f = await waiting();
+    const before = await getOwnedRequest(f.actor, f.request.id);
+    await testPrisma.userProfile.update({
+      where: { id: f.profile.id },
+      data: { countryCode: "FR" },
+    });
+    const job = await watch();
+    await createJobHandlers().DEADLINE_WATCH!(job);
+    expect(await getOwnedRequest(f.actor, f.request.id)).toMatchObject({
+      status: "NO_RESPONSE",
+      deadlineAt: before.deadlineAt,
+      currentSnapshotId: before.currentSnapshotId,
+      deadlineSnapshotId: before.deadlineSnapshotId,
+    });
+    expect(
+      await testPrisma.backgroundJob.count({ where: { type: "PREPARE_FOLLOW_UP" } })
+    ).toBe(0);
+  });
+
   it("queues an overdue draft in a runnable state and requires fresh approval", async () => {
     const f = await waiting();
     const job = await watch();
@@ -220,31 +240,41 @@ describe("deadline and follow-up recovery", () => {
     expect(await testPrisma.notification.count()).toBe(before);
   });
 
-  it("fences publication when the lease expires after rendering finishes", async () => {
-    const f = await waiting();
-    await prepareFollowUp(f.actor, f.request.id);
-    const [job] = await claimDueJobs("render-worker", 1);
-    const request = await getOwnedRequest(f.actor, f.request.id);
-    const snapshot = await renderFollowUpSnapshot(systemActor(job!.id), request, 1);
-    await testPrisma.backgroundJob.update({
-      where: { id: job!.id },
-      data: { lockExpiresAt: new Date(0) },
-    });
-    expect(
-      await commitFollowUpDraft(systemActor(job!.id), {
-        requestId: request.id,
-        followUpNumber: 1,
-        previousSnapshotId: request.currentSnapshotId,
-        job: job!,
-        maxFollowUps: 2,
-        snapshot,
-      })
-    ).toEqual({ created: false });
-    expect(await testPrisma.requestSnapshot.count()).toBe(1);
-    expect((await getOwnedRequest(f.actor, request.id)).status).toBe(
-      "FOLLOW_UP_SCHEDULED"
-    );
-  });
+  it.each(["expired lease", "residence change"])(
+    "fences publication after rendering on %s",
+    async (cause) => {
+      const f = await waiting();
+      await prepareFollowUp(f.actor, f.request.id);
+      const [job] = await claimDueJobs("render-worker", 1);
+      const request = await getOwnedRequest(f.actor, f.request.id);
+      const snapshot = await renderFollowUpSnapshot(systemActor(job!.id), request, 1);
+      if (cause === "residence change") {
+        await testPrisma.userProfile.update({
+          where: { id: f.profile.id },
+          data: { residencyConfirmed: false },
+        });
+      } else {
+        await testPrisma.backgroundJob.update({
+          where: { id: job!.id },
+          data: { lockExpiresAt: new Date(0) },
+        });
+      }
+      expect(
+        await commitFollowUpDraft(systemActor(job!.id), {
+          requestId: request.id,
+          followUpNumber: 1,
+          previousSnapshotId: request.currentSnapshotId,
+          job: job!,
+          maxFollowUps: 2,
+          snapshot,
+        })
+      ).toEqual({ created: false });
+      expect(await testPrisma.requestSnapshot.count()).toBe(1);
+      expect((await getOwnedRequest(f.actor, request.id)).status).toBe(
+        "FOLLOW_UP_SCHEDULED"
+      );
+    }
+  );
 
   it("does not publish channel-specific instructions if the contact changes after rendering", async () => {
     const f = await waiting();

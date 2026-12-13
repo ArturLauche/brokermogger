@@ -1,7 +1,7 @@
 /** Deadline side effects commit with the request state, under the current worker lease. */
 import { prisma } from "@/lib/db/client";
 import { hasCurrentProfileConsent } from "@/lib/consent/current";
-import { pendingOutcomeInTx } from "./followUpGuard";
+import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
 import type { JobLease } from "@/lib/jobs/types";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { parseJobPayload } from "@/lib/jobs/payloads";
@@ -69,7 +69,11 @@ export async function scheduleOverdueRequest(
         },
       });
       const hasConsent = hasCurrentProfileConsent(request.profile);
-      const eligible = hasConsent && !unresolved && !!request.sentAt;
+      const eligible =
+        hasConsent &&
+        !unresolved &&
+        !!request.sentAt &&
+        (await matchesFollowUpJurisdiction(tx, request));
       let queued = false;
       const finalReminder =
         request.templateVersion?.template.requestType === "FINAL_REMINDER";

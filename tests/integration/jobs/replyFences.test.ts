@@ -13,6 +13,25 @@ afterEach(clearMockOutbox);
 const handlers = createJobHandlers();
 
 describe("replies received after submission", () => {
+  it("rechecks residence after a follow-up lease without resetting the original clock", async () => {
+    const f = await submittedRequest();
+    const first = await f.current();
+    await prepareFollowUp(f.actor, f.id);
+    const work = await takeJob("PREPARE_FOLLOW_UP");
+    await db.userProfile.update({
+      where: { id: f.profile.id },
+      data: { countryCode: "FR" },
+    });
+    await handlers.PREPARE_FOLLOW_UP!(work);
+    expect(await f.current()).toMatchObject({
+      currentSnapshotId: first.currentSnapshotId,
+      deadlineAt: first.deadlineAt,
+      deadlineSnapshotId: first.deadlineSnapshotId,
+      followUpCount: 0,
+    });
+    expect(await db.notification.count({ where: { type: "APPROVAL_NEEDED" } })).toBe(0);
+  });
+
   it("keeps a classification-only outcome out of delivery status but stops leased preparation", async () => {
     const f = await submittedRequest();
     await prepareFollowUp(f.actor, f.id);
@@ -52,20 +71,30 @@ describe("replies received after submission", () => {
     });
   });
 
-  it("does not deliver an approval notification leased before a substantive reply", async () => {
-    const f = await submittedRequest();
-    await db.user.update({
-      where: { id: f.user.id },
-      data: { emailVerified: new Date() },
-    });
-    await updateNotificationPreferences(f.actor, { emailEnabled: true });
-    await prepareFollowUp(f.actor, f.id);
-    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
-    const work = await takeJob("DISPATCH_NOTIFICATION");
-    await f.reply("CONFIRMED_COMPLETED", true);
-    await dispatchNotificationEmail(work);
-    expect(getMockOutbox()).toHaveLength(0);
-  });
+  it.each(["substantive reply", "residence change"])(
+    "does not deliver an approval notification leased before a %s",
+    async (cause) => {
+      const f = await submittedRequest();
+      await db.user.update({
+        where: { id: f.user.id },
+        data: { emailVerified: new Date() },
+      });
+      await updateNotificationPreferences(f.actor, { emailEnabled: true });
+      await prepareFollowUp(f.actor, f.id);
+      await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+      const work = await takeJob("DISPATCH_NOTIFICATION");
+      if (cause === "residence change") {
+        await db.userProfile.update({
+          where: { id: f.profile.id },
+          data: { countryCode: "FR" },
+        });
+      } else {
+        await f.reply("CONFIRMED_COMPLETED", true);
+      }
+      await dispatchNotificationEmail(work);
+      expect(getMockOutbox()).toHaveLength(0);
+    }
+  );
 
   it("does not send an already leased follow-up after a substantive classification", async () => {
     const f = await submittedRequest("EMAIL");
