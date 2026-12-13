@@ -178,8 +178,9 @@ test("reviews temporary access and revokes it without echoing the justification"
     await expect(dialog).toContainText(target.id);
     await expect(dialog).not.toContainText("Too short");
     await dialog.getByRole("button", { name: "Grant access", exact: true }).click();
-    await expect(reason).toBeFocused();
+    await expect(dialog).toHaveCount(0);
     await expect(reason).toHaveAccessibleDescription(/at least 20 characters/);
+    await expect(reason).toBeFocused();
     const justification = "Review a synthetic account activity report for the fixture.";
     await reason.fill(justification);
     await open.click();
