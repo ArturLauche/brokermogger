@@ -53,6 +53,7 @@ import { SETTINGS } from "@/lib/config/systemSettings";
 import { BROKER_READINESS_SELECT, withBrokerReadiness } from "./brokerReadiness";
 import {
   germanyPostalRightTemplateScope,
+  availableGermanyPostalRights,
   planGermanyPostalLetter,
 } from "@/lib/templates/germanyPostal";
 
@@ -253,21 +254,26 @@ export async function getInitialBrokerContext(
   ]);
   const resolved = resolveJurisdiction(location, jurisdictions, rules);
   const jurisdictionId = resolved.jurisdiction.id;
-  const published = await prisma.requestTemplate.findMany({
-    where: {
-      isActive: true,
-      deletedAt: null,
-      OR: [{ jurisdictionId }, { jurisdictionId: null }],
-      versions: { some: { status: "PUBLISHED" } },
-    },
-    select: {
-      key: true,
-      requestType: true,
-      channel: true,
-      jurisdictionId: true,
-      createdById: true,
-    },
-  });
+  const postalRights =
+    resolved.jurisdiction.code === "DE" ? Object.values(GERMANY_POSTAL_RIGHTS) : [];
+  const [published, postalRightsAvailable] = await Promise.all([
+    prisma.requestTemplate.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        OR: [{ jurisdictionId }, { jurisdictionId: null }],
+        versions: { some: { status: "PUBLISHED" } },
+      },
+      select: {
+        key: true,
+        requestType: true,
+        channel: true,
+        jurisdictionId: true,
+        createdById: true,
+      },
+    }),
+    availableGermanyPostalRights(prisma, jurisdictionId, postalRights),
+  ]);
   const pilotPostalTemplate =
     resolved.jurisdiction.code === "DE" &&
     published.find(
@@ -278,8 +284,6 @@ export async function getInitialBrokerContext(
         row.channel === SHIPPED_PILOT_TEMPLATE.channel &&
         row.createdById === SHIPPED_PILOT_TEMPLATE.createdById
     );
-  const postalRights =
-    resolved.jurisdiction.code === "DE" ? Object.values(GERMANY_POSTAL_RIGHTS) : [];
   const scopedRightsTemplates = published.filter((row) =>
     postalRights.some(
       (right) =>
@@ -293,14 +297,6 @@ export async function getInitialBrokerContext(
   const templates = published.filter(
     (row) => row !== pilotPostalTemplate && !scopedRightsTemplates.includes(row)
   );
-  const postalRightsAvailable = (
-    await Promise.all(
-      postalRights.map(async (right) => {
-        const plan = await planGermanyPostalLetter(prisma, jurisdictionId, right);
-        return plan.kind === "effective" ? right : null;
-      })
-    )
-  ).filter((right) => right !== null);
   const pilotPostalTemplateAvailable = Boolean(pilotPostalTemplate);
   const templatedTypes = [
     ...templates.map((row) => row.requestType),

@@ -4,19 +4,40 @@ import { extractPlaceholders } from "./variables";
 
 import { templateScopes } from "./scopes";
 
+type TemplateReader = Pick<Prisma.TransactionClient, "requestTemplate">;
+
 /** Pick the same effective published letter for preview, directory and preparation. */
 export async function planGermanyPostalLetter(
-  db: Pick<Prisma.TransactionClient, "requestTemplate">,
+  db: TemplateReader,
   jurisdictionId: string,
   right: GermanyPostalRight
+) {
+  return selectLetter(await readCandidates(db, jurisdictionId, [right]), right);
+}
+
+/** Resolve all rights from one set of publications, without sharing their precedence. */
+export async function availableGermanyPostalRights(
+  db: TemplateReader,
+  jurisdictionId: string,
+  rights: readonly GermanyPostalRight[]
+) {
+  if (!rights.length) return [];
+  const candidates = await readCandidates(db, jurisdictionId, rights);
+  return rights.filter((right) => selectLetter(candidates, right).kind === "effective");
+}
+
+async function readCandidates(
+  db: TemplateReader,
+  jurisdictionId: string,
+  rights: readonly GermanyPostalRight[]
 ) {
   const scopes = templateScopes(jurisdictionId, "POSTAL");
   const candidates = await db.requestTemplate.findMany({
     where: {
       OR: [
-        { key: right.templateKey },
+        { key: { in: rights.map((right) => right.templateKey) } },
         {
-          requestType: right.requestType,
+          requestType: { in: rights.map((right) => right.requestType) },
           OR: [...scopes],
           isActive: true,
           deletedAt: null,
@@ -27,6 +48,13 @@ export async function planGermanyPostalLetter(
       versions: { where: { status: "PUBLISHED" }, orderBy: { version: "desc" }, take: 1 },
     },
   });
+  return { candidates, scopes, jurisdictionId };
+}
+
+function selectLetter(
+  { candidates, scopes, jurisdictionId }: Awaited<ReturnType<typeof readCandidates>>,
+  right: GermanyPostalRight
+) {
   const occupied = candidates.find(({ key }) => key === right.templateKey);
   const scoped = (row: (typeof candidates)[number]) =>
     row === occupied &&
