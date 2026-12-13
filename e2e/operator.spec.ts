@@ -272,6 +272,7 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   }
   const key = "browser.legal-" + randomUUID();
   const name = "Browser legal " + key;
+  const ruleName = name + " (Germany)";
   await page.goto("/admin/legal-rules/new");
   await page
     .getByLabel("Law or policy name", { exact: true })
@@ -419,18 +420,14 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   await page.goto(
     "/admin/legal-rules?status=scheduled&search=" + encodeURIComponent(key)
   );
-  await expect(
-    page.getByRole("link", { name: name + " (Germany)", exact: true })
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: ruleName, exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", {
-      name: "Version 2 in effect for " + name + " (Germany)",
+      name: "Version 2 in effect for " + ruleName,
       exact: true,
     })
   ).toBeVisible();
-  await page
-    .getByRole("link", { name: "Version 3 of " + name + " (Germany)", exact: true })
-    .click();
+  await page.getByRole("link", { name: "Version 3 of " + ruleName, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("version 3");
   await page
     .getByRole("button", { name: "Start a new legal draft", exact: true })
@@ -497,5 +494,5 @@ test("sources, repairs, publishes and schedules legal versions while preserving 
   await page.goto("/admin/legal-rules");
   await page.getByLabel("Search legal rules", { exact: true }).fill(key);
   await page.getByRole("button", { name: "Apply filters", exact: true }).click();
-  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: ruleName, exact: true })).toBeVisible();
 });
