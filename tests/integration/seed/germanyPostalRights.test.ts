@@ -358,6 +358,24 @@ describe("Germany postal access and erasure catalogue", () => {
     await expect(getApprovedManualMessage(actor, id!)).rejects.toMatchObject({
       code: "CONFLICT",
     });
+    // The owner posted this exact letter before the alias was retired.
+    await recordManualSubmission(actor, {
+      requestId: id!,
+      snapshotId: draft.id,
+      submittedOn: dateInTimeZone(new Date(), "UTC"),
+      receivedOn: null,
+      evidenceFileId: null,
+      confirmationAccepted: true,
+    });
+    expect(await getOwnedRequest(actor, id!)).toMatchObject({
+      status: "WAITING_FOR_BROKER",
+      currentSnapshotId: draft.id,
+      approvedSnapshotId: draft.id,
+    });
+    expect(await getApprovedManualMessage(actor, id!)).toMatchObject({
+      body: draft.body,
+      envelope,
+    });
     expect(await testPrisma.outboundEmail.count()).toBe(0);
   });
 
@@ -567,6 +585,16 @@ describe("Germany postal access and erasure catalogue", () => {
         expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBe(draft.id);
         await employerLabel("Unrelated note");
         expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBeNull();
+        await expect(
+          recordManualSubmission(actor, {
+            requestId: id!,
+            snapshotId: draft.id,
+            submittedOn: dateInTimeZone(new Date(), "UTC"),
+            receivedOn: null,
+            evidenceFileId: null,
+            confirmationAccepted: true,
+          })
+        ).rejects.toMatchObject({ code: "CONFLICT" });
         await employerLabel("Company name");
         await regenerateRequestDraft(actor, id!, draft.id);
         draft = await currentDraft();

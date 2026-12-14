@@ -4,7 +4,6 @@ import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
-  currentSendingIdentity,
   matchingPreviews,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
@@ -44,13 +43,16 @@ export async function readReviewedMessageInTx(
     },
     select: { ...snapshotIdentifierSelect, maskedPreview: true },
   });
+  // Recording a completed manual step never uses today's mailbox. The sealed
+  // reply address stays part of the approval, even after the alias is retired.
+  const history = purpose === "history" && request.channel !== "EMAIL";
   assertEnvelopeMatchesRequest(
     envelope,
     request,
     identifiers,
     request.profile,
-    envelope.postalReply
-      ? currentSendingIdentity()
+    history || envelope.postalReply
+      ? { fromAddress: envelope.fromAddress, replyTo: envelope.replyTo }
       : await sendingIdentityInTx(tx, request.userId)
   );
   // An older pending follow-up may still show the initial request's masks.
@@ -73,7 +75,7 @@ export async function readReviewedMessageInTx(
       message: "The matching details changed. Regenerate the draft and review it again.",
     });
   const household = assertCurrentProfileConsent(request.profile);
-  if (purpose !== "history") {
+  if (!history) {
     if (request.followUpCount > 0) await assertFollowUpCurrentInTx(tx, request);
     await assertCurrentLegalBasisInTx(tx, request);
     assertCurrentRecipient(request, snapshot.variables);
@@ -84,8 +86,6 @@ export async function readReviewedMessageInTx(
       followUpKind: request.templateVersion?.template.requestType,
       approvedManual: purpose === "download",
     });
-  } else if (envelope.postalReply) {
-    await assertPostalReplyInTx(tx, request, envelope.postalReply);
   }
   return { envelope, text, household };
 }
@@ -131,7 +131,7 @@ export async function messageUseBlocker(
   actor: ActorContext,
   requestId: string,
   snapshotId: string,
-  purpose: "approval" | "download"
+  purpose: "approval" | "download" | "record"
 ) {
   try {
     await prisma.$transaction(async (tx) => {
@@ -146,7 +146,7 @@ export async function messageUseBlocker(
           code: "CONFLICT",
           message: "This message has been replaced.",
         });
-      if (purpose === "download") {
+      if (purpose !== "approval") {
         if (
           request.status !== "NEEDS_USER_ACTION" ||
           request.channel === "EMAIL" ||
@@ -159,7 +159,12 @@ export async function messageUseBlocker(
             code: "CONFLICT",
             message: "This message is no longer waiting for manual submission.",
           });
-        await readApprovedMessageInTx(tx, request, snapshotId, purpose);
+        await readApprovedMessageInTx(
+          tx,
+          request,
+          snapshotId,
+          purpose === "record" ? "history" : "download"
+        );
         return;
       }
       const snapshot = await tx.requestSnapshot.findFirst({

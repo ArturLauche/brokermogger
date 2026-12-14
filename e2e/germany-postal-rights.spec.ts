@@ -361,14 +361,47 @@ for (const scenario of cases) {
         `${subject}\n\n${body}\n`
       );
       const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
-      await page.getByLabel("Confirmed receipt date (optional)").fill(date);
-      await page
-        .getByLabel(
-          "I submitted this exact approved message myself, and these dates are accurate."
-        )
-        .check();
-      await page.getByRole("button", { name: "Record submission", exact: true }).click();
-      await expect(page).toHaveURL(/saved=submission/);
+      const access = scenario.type === "ACCESS";
+      try {
+        if (access) {
+          // Simulate retiring the reviewed route after posting, before recording.
+          await db.broker.update({
+            where: { id: broker.id },
+            data: { verificationStatus: "CONTACT_VERIFIED" },
+          });
+          await page.reload();
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Download approved text" })
+          ).toHaveCount(0);
+          await expect(
+            page.getByRole("heading", { name: "Record a past submission" })
+          ).toBeVisible();
+          const denied = await page.request.get(`/api/requests/${id}/download`);
+          expect(denied.status()).toBe(409);
+          expect(await denied.json()).toMatchObject({ error: "BROKER_NOT_SENDABLE" });
+          const submissionDate = page.getByLabel("Submission date", { exact: true });
+          await expect(submissionDate).toHaveValue("");
+          await submissionDate.fill(date);
+        }
+        await page.getByLabel("Confirmed receipt date (optional)").fill(date);
+        await page
+          .getByLabel(
+            "I submitted this exact approved message myself, and these dates are accurate."
+          )
+          .check();
+        await page
+          .getByRole("button", { name: "Record submission", exact: true })
+          .click();
+        await expect(page).toHaveURL(/saved=submission/);
+      } finally {
+        if (access) {
+          await db.broker.update({
+            where: { id: broker.id },
+            data: { verificationStatus: broker.verificationStatus },
+          });
+        }
+      }
       expect(
         await db.removalRequest.findUniqueOrThrow({
           where: { id },

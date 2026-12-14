@@ -6,6 +6,8 @@ import {
   processStoredEmailWebhook,
 } from "@/lib/jobs/emailWebhook";
 import { type ClaimedJob } from "@/lib/jobs/types";
+import { resetEnvCacheForTests } from "@/lib/config/env";
+import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest, applyRequestStatus } from "@/lib/db/repositories/requests";
 import {
@@ -65,6 +67,48 @@ async function prepared(channel: "WEB_FORM" | "EMAIL" = "WEB_FORM") {
 }
 
 describe("manual submission of approved messages", () => {
+  it("records a submitted form after the instance reply address changes without reissuing it", async () => {
+    const f = await prepared();
+    const approved = await getApprovedManualMessage(f.actor, f.request.id);
+    vi.stubEnv("EMAIL_REPLY_TO", "replaced@example.org");
+    resetEnvCacheForTests();
+    try {
+      await expect(getApprovedManualMessage(f.actor, f.request.id)).rejects.toMatchObject(
+        {
+          code: "CONFLICT",
+        }
+      );
+      expect(
+        await messageUseBlocker(f.actor, f.request.id, f.input.snapshotId, "record")
+      ).toBeNull();
+      await recordManualSubmission(f.actor, f.input);
+      expect(await getApprovedManualMessage(f.actor, f.request.id)).toEqual(approved);
+      expect(await testPrisma.requestSnapshot.count()).toBe(1);
+      expect(await testPrisma.outboundEmail.count()).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+      resetEnvCacheForTests();
+    }
+  });
+
+  it("keeps the form and write blocked without the original consent proof", async () => {
+    const f = await prepared();
+    // Simulate an incomplete imported record. Never alter the consent ledger.
+    await testPrisma.removalRequest.update({
+      where: { id: f.request.id },
+      data: { approvalConsentRecordId: "missing-proof" },
+    });
+    for (const purpose of ["download", "record"] as const) {
+      expect(
+        await messageUseBlocker(f.actor, f.request.id, f.input.snapshotId, purpose)
+      ).toBe("CONSENT_INVALID");
+    }
+    await expect(recordManualSubmission(f.actor, f.input)).rejects.toMatchObject({
+      code: "CONSENT_INVALID",
+    });
+    expect(await testPrisma.manualSubmission.count()).toBe(0);
+  });
+
   it("records concurrent submission once, pins the snapshot and requires a fresh follow-up", async () => {
     const f = await prepared();
     const letter = await getApprovedManualMessage(f.actor, f.request.id);
