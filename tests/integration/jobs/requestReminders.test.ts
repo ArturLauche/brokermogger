@@ -322,6 +322,28 @@ describe("one-time request reminders", () => {
     }
   );
 
+  it("rechecks a deleted household member before dispatch or a new follow-up", async () => {
+    const f = await ready(true);
+    const member = await verifyAdultProfile(f);
+    await f.set(f.tomorrow);
+    const work = await f.claim();
+    vi.setSystemTime(startOfCalendarDay(f.tomorrow, f.timeZone));
+    await handlers.RECHECK_REMINDER!(work);
+    const email = await claimNoticeEmail();
+    await db.householdMember.update({
+      where: { id: member.id },
+      data: { deletedAt: new Date() },
+    });
+    await dispatchNotificationEmail(email);
+    expect(getMockOutbox()).toHaveLength(0);
+    expect((await notices())[0]?.emailDispatchState).toBe("CANCELLED");
+    expect((await getRequestWork(f.actor, f.id)).hasConsent).toBe(false);
+    await expect(prepareFollowUp(f.actor, f.id)).rejects.toMatchObject({
+      code: "CONSENT_INVALID",
+    });
+    await expect(f.set(f.later)).rejects.toMatchObject({ code: "CONSENT_INVALID" });
+  });
+
   it("does not mistake an unapplied substantive reply for silence or enqueue a deadline companion reminder", async () => {
     const f = await ready();
     await db.removalRequest.update({

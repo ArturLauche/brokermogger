@@ -25,7 +25,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       jurisdictionId: true,
       currentSnapshotId: true,
       sentAt: true,
-      profile: { select: { ...currentProfileConsentSelect, ownerUserId: true } },
+      profile: { select: currentProfileConsentSelect },
     },
   });
   if (!request || request.profile.ownerUserId !== request.userId)

@@ -2,6 +2,7 @@ import { createNotificationInTx } from "./notifications";
 import { randomUUID } from "node:crypto";
 import { AppError, NotFoundError } from "@/lib/core/errors";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
+import { matchesHouseholdInvitation } from "@/lib/consent/current";
 import { CONSENT_STATEMENT } from "@/lib/household/copy";
 import {
   type HouseholdDecisionInput,
@@ -221,23 +222,6 @@ export async function revokeAdultConsent(actor: ActorContext, memberId: string) 
   });
 }
 
-// A consent is usable only for its recorded adult and the inviting account.
-function matchesInvitation(consent: {
-  requestedByUserId: string;
-  profileId: string;
-  profile: { ownerUserId: string; kind: string; deletedAt: Date | null };
-  householdMember: { ownerUserId: string; profileId: string; deletedAt: Date | null };
-}) {
-  return (
-    !consent.profile.deletedAt &&
-    !consent.householdMember.deletedAt &&
-    consent.profile.kind === "HOUSEHOLD_ADULT" &&
-    consent.profile.ownerUserId === consent.requestedByUserId &&
-    consent.householdMember.ownerUserId === consent.requestedByUserId &&
-    consent.householdMember.profileId === consent.profileId
-  );
-}
-
 export async function decideInvitationRecord(input: HouseholdDecisionInput) {
   return prisma.$transaction(async (tx) => {
     const ref = await tx.householdConsent.findUnique({
@@ -251,7 +235,8 @@ export async function decideInvitationRecord(input: HouseholdDecisionInput) {
       where: { tokenHash: sha256Hex(input.token) },
       include: { profile: true, householdMember: true },
     });
-    if (!matchesInvitation(consent)) throw new NotFoundError();
+    if (!matchesHouseholdInvitation(consent.profile, consent.householdMember, consent))
+      throw new NotFoundError();
     const scope = consent.scope as { profileDigest?: string };
     if (input.decision === "revoke") {
       if (consent.status !== "VERIFIED")
@@ -352,6 +337,7 @@ export async function readPublicInvitation(tokenHash: string) {
       },
       profile: {
         select: {
+          id: true,
           deletedAt: true,
           ownerUserId: true,
           kind: true,
@@ -368,7 +354,7 @@ export async function readPublicInvitation(tokenHash: string) {
     !consent ||
     consent.requestedBy.status !== "ACTIVE" ||
     consent.requestedBy.deletionRequestedAt ||
-    !matchesInvitation(consent)
+    !matchesHouseholdInvitation(consent.profile, consent.householdMember, consent)
   )
     return null;
   const matches =

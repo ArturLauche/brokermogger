@@ -12,7 +12,11 @@ import { generateRequests, approveRequest } from "@/lib/requests/lifecycle";
 import { importGermanyPostalRightsCatalogue } from "@/prisma/catalogue/germany";
 import { accessBroker } from "../../helpers/access";
 import { testPrisma as db } from "../../helpers/db";
-import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
+import {
+  verifyAdultProfile,
+  workflowFixture,
+  workflowProfileFixture,
+} from "../../helpers/workflow";
 import { TEST_DATABASE_URL } from "../../setup/integration-env";
 
 afterEach(() => {
@@ -194,6 +198,51 @@ describe("catalogue access suggestions", () => {
     });
     expect((await f.list()).items).toHaveLength(0);
   });
+
+  it.each([
+    "deleted member",
+    "inactive member",
+    "member owner",
+    "inviter",
+    "profile",
+  ] as const)(
+    "rejects a stale household grant after a change to the %s",
+    async (change) => {
+      const f = await fixture();
+      const foreign = await workflowProfileFixture();
+      const member = await verifyAdultProfile(f);
+      const selected = await f.selection();
+      const before = await counts();
+      if (change === "inviter" || change === "profile") {
+        await db.householdConsent.updateMany({
+          where: { householdMemberId: member.id },
+          data:
+            change === "inviter"
+              ? { requestedByUserId: foreign.user.id }
+              : { profileId: foreign.profile.id },
+        });
+      } else {
+        await db.householdMember.update({
+          where: { id: member.id },
+          data:
+            change === "deleted member"
+              ? { deletedAt: new Date() }
+              : change === "inactive member"
+                ? { status: "REVOKED" }
+                : { ownerUserId: foreign.user.id },
+        });
+      }
+      const invalid = { code: "CONSENT_INVALID" };
+      await expect(f.list()).rejects.toMatchObject(invalid);
+      await expect(
+        requireAccessSuggestion(f.actor, f.profile.id, selected)
+      ).rejects.toMatchObject(invalid);
+      await expect(generateRequests(f.actor, f.input, selected)).rejects.toMatchObject(
+        invalid
+      );
+      expect(await counts()).toEqual(before);
+    }
+  );
 
   it("binds clicks to one owner, one profile, one access recipient and the current destination", async () => {
     const f = await fixture();

@@ -12,6 +12,8 @@ type RequestDecisionAction =
 
 export const currentProfileConsentSelect = {
   id: true,
+  ownerUserId: true,
+  deletedAt: true,
   kind: true,
   consentStatus: true,
   onboardingCompletedAt: true,
@@ -22,12 +24,18 @@ export const currentProfileConsentSelect = {
   residencyConfirmed: true,
   householdMember: {
     select: {
+      profileId: true,
+      ownerUserId: true,
+      deletedAt: true,
+      status: true,
       revokedAt: true,
       consents: {
         orderBy: { createdAt: "desc" },
         take: 1,
         select: {
           id: true,
+          profileId: true,
+          requestedByUserId: true,
           status: true,
           verifiedAt: true,
           revokedAt: true,

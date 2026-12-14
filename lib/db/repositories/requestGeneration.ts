@@ -1,6 +1,5 @@
 import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
 
-import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
@@ -16,6 +15,10 @@ import {
 import { assertTransition } from "@/lib/requests/stateMachine";
 import { hashContextValue } from "@/lib/security/crypto";
 
+import {
+  assertCurrentProfileConsent,
+  currentProfileConsentSelect,
+} from "./requestDecision";
 import { messageBrokerSelect } from "./requestRoute";
 import { reserveWeightedRequestCreate } from "./rateLimit";
 import { appendRequestEventInTx, insertSnapshot, type SnapshotInput } from "./requests";
@@ -92,11 +95,7 @@ export async function createPreparedDrafts(
             deletedAt: null,
             consentStatus: { in: ["SELF", "EXPLICIT_CONSENT_OBTAINED"] },
           },
-          include: {
-            householdMember: {
-              include: { consents: { orderBy: { createdAt: "desc" }, take: 1 } },
-            },
-          },
+          select: currentProfileConsentSelect,
         });
         for (const profile of profiles) assertCurrentProfileConsent(profile);
         if (profiles.length !== profileIds.length)

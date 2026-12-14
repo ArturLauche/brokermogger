@@ -18,7 +18,11 @@ import { editRequestDraft, regenerateRequestDraft } from "@/lib/requests/editing
 
 import { lockTemplateSeedScope } from "@/prisma/seeds/templates";
 import { testPrisma as db, waitForBlockedTransaction } from "../../helpers/db";
-import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow";
+import {
+  verifyAdultProfile,
+  workflowFixture,
+  workflowProfileFixture,
+} from "../../helpers/workflow";
 
 afterEach(clearMockOutbox);
 
@@ -78,6 +82,21 @@ function publishOverride(
 }
 
 describe("live routing of sealed letters", () => {
+  it("rejects a household draft if membership ends between rendering and commit", async () => {
+    const f = await workflowFixture();
+    const member = await verifyAdultProfile(f);
+    const { drafts, fairUse } = await prepareRequestDrafts(f.actor, f.input);
+    await db.householdMember.update({
+      where: { id: member.id },
+      data: { deletedAt: new Date() },
+    });
+    await expect(createPreparedDrafts(f.actor, drafts, fairUse)).rejects.toMatchObject({
+      code: "CONSENT_INVALID",
+    });
+    expect(await db.removalRequest.count()).toBe(0);
+    expect(await db.requestSnapshot.count()).toBe(0);
+  });
+
   it("rolls a rendered batch back when its effective template is withdrawn", async () => {
     const f = await workflowFixture();
     const { drafts, fairUse } = await prepareRequestDrafts(f.actor, {
