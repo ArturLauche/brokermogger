@@ -4,6 +4,7 @@ import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import type { RequestReceiptCommand } from "@/lib/requests/receipt";
+import { dismissNotificationsInTx } from "./notifications";
 import { supersededRequestWorkWhere } from "./requestCancellation";
 import { loadRequestForDecision } from "./requestDecision";
 import {
@@ -133,6 +134,16 @@ export async function persistRequestReceipt(
       : null;
     const cancelledAutomatic = !!pending && work?.origin === "DEADLINE";
     if (targetChanged) {
+      // Only the old response target was superseded. The owner's separate
+      // reminder and any explicitly requested preparation still apply.
+      await dismissNotificationsInTx(tx, {
+        userId: request.userId,
+        removalRequestId: request.id,
+        OR: [
+          { type: "DEADLINE_APPROACHING" },
+          { type: "RECHECK_RECOMMENDED", dedupeKey: { startsWith: "deadline-handled:" } },
+        ],
+      });
       await tx.backgroundJob.updateMany({
         where: {
           relatedUserId: request.userId,

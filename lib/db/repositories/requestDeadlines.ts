@@ -6,6 +6,8 @@ import type { JobLease } from "@/lib/jobs/types";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import {
+  deadlineHandledKey,
+  deadlineWarningKey,
   isRecheckReminderApplicable,
   personalReminderKey,
   reminderNoticeKey,
@@ -139,7 +141,11 @@ export async function scheduleOverdueRequest(
             ? "A follow-up draft has been scheduled. It will require your review and approval before submission."
             : "Review your consent, correspondence and previous delivery outcome before taking the next step.",
           actionUrl: `/requests/${request.id}`,
-          dedupeKey: `deadline-handled:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
+          dedupeKey: deadlineHandledKey(
+            request.id,
+            request.followUpCount,
+            request.deadlineAt
+          ),
         });
       await tx.removalRequest.update({
         where: { id: request.id },
@@ -188,7 +194,7 @@ export async function recordDeadlineWarning(
         : "Response target approaching",
       body: "Review the response target and its receipt or calendar assumptions. This reminder does not promise a response or removal.",
       actionUrl: `/requests/${request.id}`,
-      dedupeKey: `deadline-warning:${request.id}:${request.deadlineAt.toISOString()}`,
+      dedupeKey: deadlineWarningKey(request.id, request.deadlineAt),
     });
     await tx.removalRequest.update({
       where: { id: request.id },

@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
+import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
+import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
+import { addCalendarDays } from "@/lib/format/calendar";
+import { dispatchNotificationEmail } from "@/lib/notifications/service";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
 import { claimDueJobs, markJobCompleted } from "@/lib/db/repositories/jobs";
@@ -67,7 +73,89 @@ function correction(
     confirmationAccepted: true,
   };
 }
+async function leasedDeadlineNotice(days: number) {
+  const f = await prepared();
+  const original = await submit(f);
+  await testPrisma.user.update({
+    where: { id: f.user.id },
+    data: { emailVerified: new Date() },
+  });
+  await updateNotificationPreferences(f.actor, { emailEnabled: true });
+  await setPersonalReminder(f.actor, {
+    requestId: f.requestId,
+    snapshotId: original.currentSnapshotId,
+    expectedStatus: original.status,
+    expectedVersion: null,
+    remindOn: addCalendarDays(f.today, 4),
+  });
+  const readReminder = async () => (await getRequestWork(f.actor, f.requestId)).reminder;
+  const reminder = await readReminder();
+  expect(reminder?.active).toBe(true);
+  await testPrisma.removalRequest.update({
+    where: { id: f.requestId },
+    data: { deadlineAt: new Date(Date.now() + days * 86400_000) },
+  });
+  await enqueueJob({
+    type: "DEADLINE_WATCH",
+    payload: { windowDays: 14 },
+    idempotencyKey: `notice-watch:${randomUUID()}`,
+    priority: 0,
+  });
+  const [watch] = await claimDueJobs("receipt-notice-watch", 1);
+  await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
+  await markJobCompleted(watch!, { message: "Synthetic watch pass" }, 1);
+  const notice = await testPrisma.notification.findFirstOrThrow({
+    where: { removalRequestId: f.requestId, dedupeKey: { startsWith: "deadline-" } },
+  });
+  expect(notice.emailDispatchState).toBe("PREPARED");
+  const jobs = await claimDueJobs("leased-receipt-notice", 5);
+  const email = jobs.find(
+    (job) =>
+      job.type === "DISPATCH_NOTIFICATION" &&
+      "notificationId" in job.payload &&
+      job.payload.notificationId === notice.id
+  ) as ClaimedJob<"DISPATCH_NOTIFICATION">;
+  expect(email).toBeDefined();
+  return { ...f, email, notice, reminder, readReminder };
+}
+
 describe("persisted response clocks and recorded receipts", () => {
+  afterEach(clearMockOutbox);
+
+  it.each([2, -14])(
+    "dismisses a superseded deadline notice (%i days) while keeping a personal reminder",
+    async (days) => {
+      const f = await leasedDeadlineNotice(days);
+      const scheduled = await getOwnedRequest(f.actor, f.requestId);
+      await recordRequestReceipt(f.actor, correction(scheduled, f.today));
+      await dispatchNotificationEmail(f.email);
+      expect.soft(getMockOutbox()).toHaveLength(0);
+      expect(
+        await testPrisma.notification.findUnique({ where: { id: f.notice.id } })
+      ).toMatchObject({
+        dismissedAt: expect.any(Date),
+        emailDispatchState: "CANCELLED",
+      });
+      expect(await f.readReminder()).toEqual(f.reminder);
+    }
+  );
+
+  it.each([true, false])(
+    "rechecks the target at dispatch even with an older queue (changed %s)",
+    async (changed) => {
+      const f = await leasedDeadlineNotice(2);
+      if (changed) {
+        // An upgraded instance may still have the previous version's undismissed notices.
+        await testPrisma.removalRequest.update({
+          where: { id: f.requestId },
+          data: { deadlineAt: new Date(Date.now() + 30 * 86400_000) },
+        });
+      }
+      await dispatchNotificationEmail(f.email);
+      expect(getMockOutbox()).toHaveLength(changed ? 0 : 1);
+    }
+  );
+
   it("cancels an obsolete automatic preparation and fences its worker when receipt moves the target into the future", async () => {
     const f = await prepared();
     await submit(f);

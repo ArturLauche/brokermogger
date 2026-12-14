@@ -2,7 +2,12 @@ import type { Notification } from "@prisma/client";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
-import { isRecheckReminderApplicable, reminderNoticeKey } from "@/lib/requests/reminders";
+import {
+  deadlineHandledKey,
+  deadlineWarningKey,
+  isRecheckReminderApplicable,
+  reminderNoticeKey,
+} from "@/lib/requests/reminders";
 import { currentProfileConsentSelect } from "./requestDecision";
 import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
 import { readPersonalReminderInTx } from "./requestReminders";
@@ -39,6 +44,7 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       id: true,
       userId: true,
       currentSnapshotId: true,
+      deadlineAt: true,
       followUpCount: true,
       jurisdictionId: true,
       status: true,
@@ -58,9 +64,22 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       notification.dedupeKey ===
         `follow-up-approval:${request.id}:${request.followUpCount}`
     );
+  // A queued email from an older app may predate dismissal on receipt correction.
   if (notification.type === "DEADLINE_APPROACHING")
-    return WAITING_STATUSES.includes(request.status);
+    return (
+      WAITING_STATUSES.includes(request.status) &&
+      !!request.deadlineAt &&
+      request.deadlineAt > new Date() &&
+      notification.dedupeKey === deadlineWarningKey(request.id, request.deadlineAt)
+    );
   if (!isRecheckReminderApplicable(request.status)) return false;
+  if (notification.dedupeKey?.startsWith("deadline-handled:"))
+    return (
+      !!request.deadlineAt &&
+      request.deadlineAt <= new Date() &&
+      notification.dedupeKey ===
+        deadlineHandledKey(request.id, request.followUpCount, request.deadlineAt)
+    );
   if (!notification.dedupeKey?.startsWith("personal-notice:")) return true;
   const reminder = await readPersonalReminderInTx(tx, request);
   return (

@@ -18,3 +18,12 @@ export function personalReminderKey(requestId: string) {
 export function reminderNoticeKey(requestId: string, occurrenceId: string) {
   return `personal-notice:${requestId}:${occurrenceId}`;
 }
+
+/** The original target identifies the notice independently of a personal occurrence. */
+export function deadlineWarningKey(requestId: string, deadline: Date) {
+  return `deadline-warning:${requestId}:${deadline.toISOString()}`;
+}
+
+export function deadlineHandledKey(requestId: string, count: number, deadline: Date) {
+  return `deadline-handled:${requestId}:${count}:${deadline.toISOString()}`;
+}
