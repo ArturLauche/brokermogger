@@ -1,6 +1,16 @@
-import type { JobType } from "@prisma/client";
+import type { JobType, Prisma } from "@prisma/client";
+import { CANCELLABLE_STATUSES } from "@/lib/admin/jobCommands";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { dismissNotificationsInTx } from "./notifications";
+
+// An operator can retry a failed reminder. Superseding it must also retire
+// that occurrence, even if a later request state permits a fresh opt-in.
+export const supersededRequestWorkWhere = {
+  OR: [
+    { status: { in: [...CANCELLABLE_STATUSES] } },
+    { type: "RECHECK_REMINDER", status: "FAILED" },
+  ],
+} satisfies Prisma.BackgroundJobWhereInput;
 
 /** Caller holds the owner lock. Cancel claimed work without rewriting already accepted delivery. */
 export async function cancelRequestWorkInTx(
@@ -12,7 +22,7 @@ export async function cancelRequestWorkInTx(
     where: {
       relatedRequestId: requestId,
       type: { in: [...types] },
-      status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
+      ...supersededRequestWorkWhere,
     },
     data: {
       status: "CANCELLED",

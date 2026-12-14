@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { RequestStatus } from "@prisma/client";
 import { z } from "zod";
+import { CANCELLABLE_STATUSES } from "@/lib/admin/jobCommands";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
@@ -15,6 +17,7 @@ import {
 } from "@/lib/requests/reminders";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { supersededRequestWorkWhere } from "./requestCancellation";
 import { nextRevisionDate } from "./revision";
 import { assertNoPendingOutcomeInTx } from "./followUpGuard";
 import { dismissNotificationsInTx } from "./notifications";
@@ -25,9 +28,10 @@ const reminderInput = z
   .object({
     requestId: entityIdSchema,
     snapshotId: entityIdSchema,
+    expectedStatus: z.enum(RequestStatus),
     expectedVersion: z
       .string()
-      .regex(/^(active|ended):[0-9a-f-]{36}$/)
+      .regex(/^(active|failed|ended):[0-9a-f-]{36}$/)
       .nullable(),
     remindOn: calendarDateSchema.nullable(),
   })
@@ -68,12 +72,13 @@ export async function readPersonalReminderInTx(
     job.payloadJson
   );
   if (!personal || removalRequestId !== request.id) changed();
-  const active = ["PENDING", "RUNNING", "RETRYABLE"].includes(job.status);
+  const active = CANCELLABLE_STATUSES.includes(job.status);
+  const phase = active ? "active" : job.status === "FAILED" ? "failed" : "ended";
   return {
     ...personal,
     active,
     status: job.status,
-    version: `${active ? "active" : "ended"}:${personal.occurrenceId}`,
+    version: `${phase}:${personal.occurrenceId}`,
   };
 }
 
@@ -113,7 +118,12 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
     if (input.remindOn) {
       assertCurrentProfileConsent(request.profile);
       await assertNoPendingOutcomeInTx(tx, request);
-      if (!request.sentAt || !isRecheckReminderApplicable(request.status)) changed();
+      if (
+        !request.sentAt ||
+        request.status !== input.expectedStatus ||
+        !isRecheckReminderApplicable(request.status)
+      )
+        changed();
       const timeZone = request.user.timezone;
       if (input.remindOn <= dateInTimeZone(new Date(), timeZone)) {
         const message = "Choose a future date in your account time zone.";
@@ -149,7 +159,7 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
           relatedRequestId: request.id,
           relatedUserId: request.userId,
           idempotencyKey: { not: idempotencyKey },
-          status: { in: ["PENDING", "RUNNING", "RETRYABLE"] },
+          ...supersededRequestWorkWhere,
         },
         data: { ...reset, status: "CANCELLED", cancelledAt: new Date() },
       });
@@ -173,7 +183,7 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
         },
       });
     } else {
-      if (!current?.active) changed();
+      if (!current?.active && current?.status !== "FAILED") changed();
       await tx.backgroundJob.update({
         where: { idempotencyKey },
         data: {

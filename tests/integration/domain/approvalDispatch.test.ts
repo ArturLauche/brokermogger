@@ -15,11 +15,11 @@ import {
   prepareFollowUpDraft,
   sendApprovedRequest,
 } from "@/lib/requests/lifecycle";
-import { readApprovalEnvelope, profileIdentityDigest } from "@/lib/requests/envelope";
+import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { editRequestDraft } from "@/lib/requests/editing";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { verifyAdultProfile, workflowFixture } from "../../helpers/workflow";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,36 +35,7 @@ async function concurrently<T>(tasks: Promise<T>[]): Promise<T[]> {
 
 async function draft(household = false) {
   const fixture = await workflowFixture();
-  if (household) {
-    await testPrisma.userProfile.update({
-      where: { id: fixture.profile.id },
-      data: { kind: "HOUSEHOLD_ADULT", consentStatus: "EXPLICIT_CONSENT_OBTAINED" },
-    });
-    await testPrisma.householdMember.create({
-      data: {
-        ownerUserId: fixture.user.id,
-        profileId: fixture.profile.id,
-        relationship: "OTHER_ADULT",
-        status: "ACTIVE",
-        consents: {
-          create: {
-            profileId: fixture.profile.id,
-            requestedByUserId: fixture.user.id,
-            status: "VERIFIED",
-            verifiedAt: new Date(),
-            contactEmailEnc: "synthetic-unused",
-            contactEmailBi: "synthetic-unused",
-            contactEmailMasked: "a***@example.org",
-            tokenHash: "synthetic-token",
-            scope: { profileDigest: profileIdentityDigest(fixture.profile) },
-            statementText: "Synthetic consent proof",
-            statementHash: "synthetic-hash",
-            expiresAt: new Date(Date.now() + 60_000),
-          },
-        },
-      },
-    });
-  }
+  if (household) await verifyAdultProfile(fixture);
   const {
     requestIds: [id],
   } = await generateRequests(fixture.actor, fixture.input);

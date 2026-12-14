@@ -12,6 +12,7 @@ import { entityIdSchema } from "@/lib/validation/ids";
 export type ReminderFields = {
   requestId: string;
   snapshotId: string;
+  expectedStatus: string;
   expectedVersion: string;
   remindOn: string;
 };
@@ -24,6 +25,7 @@ export async function reminderAction(
   const values = {
     requestId: formString(form, "requestId"),
     snapshotId: formString(form, "snapshotId"),
+    expectedStatus: formString(form, "expectedStatus"),
     expectedVersion: formString(form, "expectedVersion"),
     remindOn: formString(form, "remindOn"),
   };

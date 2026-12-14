@@ -4,6 +4,7 @@ import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import type { RequestReceiptCommand } from "@/lib/requests/receipt";
+import { supersededRequestWorkWhere } from "./requestCancellation";
 import { loadRequestForDecision } from "./requestDecision";
 import {
   calculateResponseTargetInTx,
@@ -136,7 +137,7 @@ export async function persistRequestReceipt(
         where: {
           relatedUserId: request.userId,
           relatedRequestId: request.id,
-          status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
+          AND: supersededRequestWorkWhere,
           OR: [
             ...(cancelledAutomatic ? [{ id: pending!.id }] : []),
             {

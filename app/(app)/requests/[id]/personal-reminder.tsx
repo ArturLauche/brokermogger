@@ -48,7 +48,7 @@ export function PersonalReminder({
         {active
           ? `${saved === "reminder" ? "Saved. " : ""}Scheduled for ${initial.remindOn} (${scheduledZone}).`
           : failed
-            ? "The last reminder failed. Pick another date to try again."
+            ? "The last reminder failed. An operator can retry it. Choose a new date or cancel it to stop retries."
             : saved === "reminder-off"
               ? "Reminder cancelled."
               : "Off. Choose when to check this request."}
@@ -56,6 +56,7 @@ export function PersonalReminder({
       <form action={action} className="space-y-2.5">
         <input type="hidden" name="requestId" value={initial.requestId} />
         <input type="hidden" name="snapshotId" value={initial.snapshotId} />
+        <input type="hidden" name="expectedStatus" value={initial.expectedStatus} />
         <input type="hidden" name="expectedVersion" value={initial.expectedVersion} />
         <FormFeedback state={state} />
         <Label htmlFor="remind-on">Remind me on ({timeZone})</Label>
@@ -84,7 +85,7 @@ export function PersonalReminder({
           >
             {pending ? "Saving…" : active ? "Move reminder" : "Set reminder"}
           </Button>
-          {active ? (
+          {active || failed ? (
             <Button
               type="submit"
               name="intent"

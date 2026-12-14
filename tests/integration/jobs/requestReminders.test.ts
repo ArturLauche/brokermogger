@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cancelJobRow } from "@/lib/db/repositories/admin";
-import { markJobCompleted } from "@/lib/db/repositories/jobs";
+import { revokeHouseholdConsent } from "@/lib/household/service";
+import { cancelJobRow, retryJobRow } from "@/lib/db/repositories/admin";
+import { markJobCompleted, markJobFailed } from "@/lib/db/repositories/jobs";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
@@ -14,6 +15,7 @@ import { systemActor } from "@/lib/permissions/actor";
 import { closeRequest, prepareFollowUp } from "@/lib/requests/lifecycle";
 import { recordRequestReceipt } from "@/lib/requests/receipt";
 import { personalReminderKey } from "@/lib/requests/reminders";
+import { verifyAdultProfile } from "../../helpers/workflow";
 import { testActor } from "../../helpers/actor";
 import { testPrisma as db } from "../../helpers/db";
 import { submittedRequest, takeJob } from "../../helpers/submitted";
@@ -53,6 +55,7 @@ async function ready(email = false) {
   const input = {
     requestId: f.id,
     snapshotId: original.currentSnapshotId!,
+    expectedStatus: original.status,
     remindOn: tomorrow,
     expectedVersion: null,
   };
@@ -60,6 +63,7 @@ async function ready(email = false) {
   async function set(remindOn: string | null) {
     await setPersonalReminder(f.actor, {
       ...input,
+      expectedStatus: (await f.current()).status,
       remindOn,
       expectedVersion: (await read())?.version ?? null,
     });
@@ -77,6 +81,56 @@ async function ready(email = false) {
 }
 
 describe("one-time request reminders", () => {
+  it.each(["reply", "revocation", "owner cancellation"])(
+    "retires a failed reminder after %s before an operator can retry it",
+    async (reason) => {
+      const f = await ready();
+      const member = reason === "revocation" ? await verifyAdultProfile(f) : null;
+      await f.set(f.tomorrow);
+      const job = await f.claim();
+      expect(
+        await markJobFailed({
+          job,
+          attemptCount: job.attemptCount,
+          errorMessage: "Synthetic reminder failure",
+          durationMs: 1,
+        })
+      ).toBe(true);
+      const failed = await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } });
+      expect(failed.status).toBe("FAILED");
+      const admin = await db.user.create({
+        data: { email: "retry@example.org", role: "INSTANCE_ADMIN" },
+      });
+      if (member) await revokeHouseholdConsent(f.actor, member.id);
+      else if (reason === "owner cancellation") {
+        const failedForm = { ...f.input, expectedVersion: (await f.read())?.version };
+        await f.set(null);
+        await expect(setPersonalReminder(f.actor, failedForm)).rejects.toMatchObject({
+          code: "CONFLICT",
+        });
+      } else await f.reply("PARTIALLY_COMPLETED", true);
+      expect.soft((await rechecks())[0]?.status).toBe("CANCELLED");
+      await expect(
+        retryJobRow(testActor(admin.id, "INSTANCE_ADMIN"), failed.id, failed)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      if (reason === "reply") {
+        await f.set(f.later);
+        expect(await f.read()).toMatchObject({ day: f.later, active: true });
+      }
+    }
+  );
+
+  it("rejects an old opt-in after a confirmed partial reply and accepts a fresh one", async () => {
+    const f = await ready();
+    await f.reply("PARTIALLY_COMPLETED", true);
+    await expect(setPersonalReminder(f.actor, f.input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await rechecks()).toHaveLength(0);
+    await f.set(f.tomorrow);
+    expect(await f.read()).toMatchObject({ day: f.tomorrow, active: true });
+  });
+
   it("keeps a replacement occurrence when an operator confirms an older cancellation", async () => {
     const f = await ready();
     const admin = await db.user.create({

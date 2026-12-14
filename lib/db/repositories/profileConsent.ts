@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { PrismaTransaction } from "@/lib/db/client";
+import { supersededRequestWorkWhere } from "./requestCancellation";
 import { dismissNotificationsInTx } from "./notifications";
 import { appendConsentRecordInTx } from "./consent";
 import { applyRequestStatusInTx } from "./requests";
@@ -127,7 +128,7 @@ export async function revokeProfileConsentInTx(
       type: "RECHECK_REMINDER",
       relatedUserId: ownerUserId,
       relatedRequestId: { in: ids },
-      status: { in: ["PENDING", "RUNNING", "RETRYABLE"] },
+      ...supersededRequestWorkWhere,
     },
     data: {
       status: "CANCELLED",

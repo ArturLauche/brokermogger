@@ -210,7 +210,9 @@ export default async function RequestDetailPage({
               : error === "CONSENT_REQUIRED" || error === "CONSENT_INVALID"
                 ? "Consent for this profile is missing or no longer valid. Complete consent for the profile first, then try again."
                 : error === "LEGAL_RULE_UNAVAILABLE"
-                  ? "The legal rule for this request is no longer available. Create a fresh draft from the current catalogue before continuing."
+                  ? !work.matchesJurisdiction
+                    ? "The current profile location no longer matches this request. Check the location before preparing a follow-up."
+                    : "The legal rule for this request is no longer available. Create a fresh draft from the current catalogue before continuing."
                   : "Reload this page and check the request history before trying again — do not assume that nothing happened. If it keeps failing, pass the error code below to the instance operator."}{" "}
             Error code: <code>{error}</code>
           </AlertDescription>
@@ -259,7 +261,9 @@ export default async function RequestDetailPage({
                   <BellIcon aria-hidden="true" className="size-4 shrink-0" />
                   {reminder?.active
                     ? `Manage my reminder for ${reminder.day}`
-                    : "Remind me once"}
+                    : reminder?.status === "FAILED"
+                      ? "Review failed reminder"
+                      : "Remind me once"}
                 </a>
               </div>
             ) : null}
@@ -455,10 +459,11 @@ export default async function RequestDetailPage({
           {showReminder && request.currentSnapshotId ? (
             <div className="border-t pt-4">
               <PersonalReminder
-                key={reminder?.version ?? "off"}
+                key={`${request.status}:${reminder?.version ?? "off"}`}
                 initial={{
                   requestId: request.id,
                   snapshotId: request.currentSnapshotId,
+                  expectedStatus: request.status,
                   expectedVersion: reminder?.version ?? "",
                   remindOn: reminder?.active ? reminder.day : "",
                 }}

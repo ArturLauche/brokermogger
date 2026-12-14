@@ -130,6 +130,28 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
     ).toBe(true);
+    // A failed job can still be retried by an operator until the user cancels it.
+    await day.fill(later);
+    await page.getByRole("button", { name: "Set reminder" }).press("Enter");
+    await expect(
+      page.getByRole("link", { name: "Manage my reminder for " + later })
+    ).toBeVisible();
+    const occurrence = { relatedRequestId: id, type: "RECHECK_REMINDER" as const };
+    expect(
+      await db.backgroundJob.updateMany({
+        where: { ...occurrence, status: "PENDING" },
+        data: { status: "FAILED", attemptCount: 1 },
+      })
+    ).toEqual({ count: 1 });
+    await page.reload();
+    await page.getByRole("link", { name: "Review failed reminder" }).press("Enter");
+    await expect(reminder).toBeFocused();
+    await expect(reminder.getByRole("status")).toContainText("An operator can retry");
+    await cancel.press("Enter");
+    await expect(page.getByText("Reminder cancelled.", { exact: true })).toBeVisible();
+    expect(
+      await db.backgroundJob.count({ where: { ...occurrence, status: "CANCELLED" } })
+    ).toBe(1);
     const move = (countryCode: string) =>
       db.userProfile.update({
         where: { id: original.profileId },
