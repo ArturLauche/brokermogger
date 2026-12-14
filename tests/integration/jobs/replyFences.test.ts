@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { getRequestWork } from "@/lib/db/repositories/requestWork";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
@@ -13,6 +14,28 @@ afterEach(clearMockOutbox);
 const handlers = createJobHandlers();
 
 describe("replies received after submission", () => {
+  it("does not revive a cancelled preparation from a tab opened before a partial outcome", async () => {
+    const f = await submittedRequest();
+    const snapshot = (await f.current()).currentSnapshotId!;
+    const previous = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+    const prepare = () => prepareFollowUp(f.actor, f.id, "FOLLOW_UP", snapshot, previous);
+    await prepare();
+    const stale = await takeJob("PREPARE_FOLLOW_UP");
+    await f.reply("PARTIALLY_COMPLETED", true);
+    await expect(prepare()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(
+      await db.backgroundJob.findUniqueOrThrow({ where: { id: stale.id } })
+    ).toMatchObject({ status: "CANCELLED", leaseToken: null });
+    const current = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+    await f.reply("AUTO_ACKNOWLEDGEMENT");
+    await prepareFollowUp(f.actor, f.id, "FOLLOW_UP", snapshot, current);
+    const fresh = await takeJob("PREPARE_FOLLOW_UP");
+    await handlers.PREPARE_FOLLOW_UP!(stale);
+    expect(await db.requestSnapshot.count()).toBe(1);
+    await handlers.PREPARE_FOLLOW_UP!(fresh);
+    expect(await db.requestSnapshot.count()).toBe(2);
+  });
+
   it("rechecks residence after a follow-up lease without resetting the original clock", async () => {
     const f = await submittedRequest();
     const first = await f.current();

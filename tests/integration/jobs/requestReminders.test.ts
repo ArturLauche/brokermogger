@@ -135,6 +135,28 @@ describe("one-time request reminders", () => {
     }
   );
 
+  it("rejects an off-state form after a second partial outcome without treating an acknowledgement as a change", async () => {
+    const f = await ready();
+    await f.reply("PARTIALLY_COMPLETED", true);
+    const previous = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+    const stale = {
+      ...f.input,
+      expectedStatus: (await f.current()).status,
+      ...(previous ? { expectedOutcomeId: previous } : {}),
+    };
+    await f.reply("PARTIALLY_COMPLETED", true);
+    await expect(setPersonalReminder(f.actor, stale)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await rechecks()).toHaveLength(0);
+    const current = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+    expect(current).toBeTruthy();
+    expect(current).not.toBe(previous);
+    await f.reply("AUTO_ACKNOWLEDGEMENT");
+    await setPersonalReminder(f.actor, { ...stale, expectedOutcomeId: current });
+    expect(await f.read()).toMatchObject({ active: true, day: f.tomorrow });
+  });
+
   it("rejects an old opt-in after a confirmed partial reply and accepts a fresh one", async () => {
     const f = await ready();
     await f.reply("PARTIALLY_COMPLETED", true);

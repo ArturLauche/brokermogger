@@ -410,6 +410,18 @@ describe("dashboard scope and counts", () => {
         [capped.id, null],
       ])
     );
+    await testPrisma.userProfile.update({
+      where: { id: fixture.profile.id },
+      data: { countryCode: "FR" },
+    });
+    expect((await actions()).get(followUp.id)).toBeNull();
+    await testPrisma.userProfile.update({
+      where: { id: fixture.profile.id },
+      data: { countryCode: "DE" },
+    });
+    expect((await actions()).get(followUp.id)).toMatchObject({
+      href: `/requests/${followUp.id}#prepare-follow-up`,
+    });
     expect((await actions(new Date("2026-10-01"))).get(manual.id)).toBeNull();
     await testPrisma.removalRequest.update({
       where: { id: manual.id },
