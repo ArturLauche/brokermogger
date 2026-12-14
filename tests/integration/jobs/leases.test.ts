@@ -11,7 +11,7 @@ import {
   markJobRetryable,
 } from "@/lib/db/repositories/jobs";
 import { runClaimedJob } from "@/lib/jobs/queue";
-import { testPrisma } from "../../helpers/db";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 
 const reviewJob = (id: string) =>
   testPrisma.backgroundJob.findUniqueOrThrow({ where: { id } });
@@ -122,6 +122,31 @@ describe("fenced job leases", () => {
       code: "CONFLICT",
     });
   });
+
+  it.each(["renewal", "completion"])(
+    "rejects %s if the lease expires while waiting on the job row",
+    async (operation) => {
+      await queued();
+      const [job] = await claimDueJobs("worker", 1);
+      let result!: Promise<boolean>;
+      await testPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "BackgroundJob" WHERE id = ${job!.id} FOR UPDATE`;
+        result =
+          operation === "renewal"
+            ? heartbeatJob(job!)
+            : markJobCompleted(job!, { message: "late" }, 1);
+        await waitForBlockedTransaction(tx);
+        await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() WHERE id = ${job!.id}`;
+      });
+      expect(await result).toBe(false);
+      expect(await testPrisma.backgroundJobLog.count({ where: { jobId: job!.id } })).toBe(
+        0
+      );
+      const [next] = await claimDueJobs("replacement", 1);
+      expect(next?.id).toBe(job!.id);
+      expect(next?.leaseToken).not.toBe(job!.leaseToken);
+    }
+  );
 
   it("does not expire a renewed lease or revive an expired one", async () => {
     await queued();
