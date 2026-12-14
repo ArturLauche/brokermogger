@@ -18,6 +18,7 @@ import {
   matchingPreviews,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
+import { reviewedInputDigest } from "@/lib/requests/identity";
 import { randomUUID } from "node:crypto";
 
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
@@ -367,6 +368,9 @@ export async function insertSnapshot(
       jurisdiction: { select: { code: true } },
       profile: {
         select: {
+          id: true,
+          legalNameEnc: true,
+          contactEmailEnc: true,
           legalNameBi: true,
           contactEmailBi: true,
           countryCode: true,
@@ -387,7 +391,9 @@ export async function insertSnapshot(
   if (
     input.profileDigest !== profileIdentityDigest(request.profile) ||
     input.identifierDigest !== identifierDigest(identifiers, input.postalReply) ||
-    identifiers.length !== request.includedIdentifierIds.length
+    identifiers.length !== request.includedIdentifierIds.length ||
+    input.variables.reviewedInputDigest !==
+      reviewedInputDigest(request.profile, identifiers)
   )
     throw new AppError({
       code: "CONFLICT",

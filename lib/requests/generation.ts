@@ -61,7 +61,7 @@ import {
   assertBrokerRequestCompatible,
   confirmedRequestCoverage,
 } from "@/lib/brokers/coverage";
-import { readRequestIdentity } from "./identity";
+import { readRequestIdentity, reviewedInputDigest } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
 import {
@@ -229,6 +229,7 @@ export async function prepareRequestDrafts(
     postalSelection?.reply && postalSelection.reply.id !== postalSelection.matching.id
       ? [...selectedIdentifiers, postalSelection.reply]
       : selectedIdentifiers;
+  const inputs = reviewedInputDigest(profile, disclosedIdentifiers);
   const matchingDetails = selectedIdentifiers.map((identifier) => ({
     type: identifier.type,
     value: identifierValue(identifier),
@@ -403,6 +404,7 @@ export async function prepareRequestDrafts(
         legalRuleVersionId: rule.legalRuleVersionId,
         variables: {
           ...deliveryVariables(delivery),
+          reviewedInputDigest: inputs,
           recipientDigest: recipientDigest({
             broker,
             jurisdictionId: resolved.jurisdiction.id,

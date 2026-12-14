@@ -97,7 +97,13 @@ export async function loadRequestForDecision(
     include: {
       user: { select: { timezone: true } },
       templateVersion: { select: { template: { select: { requestType: true } } } },
-      profile: { select: currentProfileConsentSelect },
+      profile: {
+        select: {
+          ...currentProfileConsentSelect,
+          legalNameEnc: true,
+          contactEmailEnc: true,
+        },
+      },
       jurisdiction: { select: { code: true } },
       broker: { include: messageBrokerInclude },
     },

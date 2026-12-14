@@ -11,6 +11,8 @@ import {
 } from "@/lib/profiles/validation";
 import { encryptedProfileFields, encryptedIdentifierFields } from "@/lib/profiles/fields";
 import { parseWithSchema } from "@/lib/validation/form";
+import { hasRequestIdentity, readRequestIdentity } from "@/lib/requests/identity";
+import { identifierValue } from "@/lib/requests/postalReply";
 import { profileIdentityDigest } from "@/lib/requests/envelope";
 import {
   invalidateProfileApprovalsInTx,
@@ -246,7 +248,9 @@ export async function updateOwnedIdentifier(
         },
       });
       const identifierChanged =
-        updated.valueBi !== row.valueBi || updated.type !== row.type;
+        updated.valueBi !== row.valueBi ||
+        updated.type !== row.type ||
+        identifierValue(row) !== input.value;
       if (
         identifierChanged ||
         isCompanyNameIdentifier(updated) !== isCompanyNameIdentifier(row)
@@ -303,7 +307,15 @@ export async function updateOwnedProfile(
       data: { ...encryptedProfileFields(profileId, input), updatedById: actor.userId },
     });
     await syncPrimaryIdentifiersInTx(tx, actor, profileId, input);
-    if (profileIdentityDigest(row) !== profileIdentityDigest(profile)) {
+    const previous =
+      hasRequestIdentity(row) && row.legalNameEnc && row.contactEmailEnc
+        ? readRequestIdentity(row)
+        : null;
+    if (
+      profileIdentityDigest(row) !== profileIdentityDigest(profile) ||
+      previous?.legalName !== input.legalName ||
+      previous.contactEmail !== input.contactEmail
+    ) {
       if (row.kind === "HOUSEHOLD_ADULT")
         await revokeProfileConsentInTx(
           tx,

@@ -124,6 +124,7 @@ type DigestIdentifier = {
 
 export const snapshotIdentifierSelect = {
   id: true,
+  valueEnc: true,
   valueBi: true,
   type: true,
   label: true,

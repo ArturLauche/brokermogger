@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  addIdentifier,
+  updateOwnedIdentifier,
+  updateOwnedProfile,
+} from "@/lib/db/repositories/profiles";
 import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
 import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { createPreparedDrafts } from "@/lib/db/repositories/requestGeneration";
@@ -80,6 +85,150 @@ function publishOverride(
     },
   });
 }
+
+async function usernameDraft() {
+  const f = await workflowFixture();
+  const identifier = await addIdentifier(f.actor, f.profile.id, {
+    type: "USERNAME",
+    value: "OwnerAbc",
+  });
+  const result = await generateRequests(f.actor, {
+    ...f.input,
+    requestType: "ACCESS",
+    identifierIds: [identifier.id],
+  });
+  const request = await getOwnedRequest(f.actor, result.requestIds[0]!);
+  const command = {
+    requestId: request.id,
+    envelopeHash: request.snapshots[0]!.envelopeHash!,
+    confirmationAccepted: true,
+  };
+  return { ...f, identifier, request, command };
+}
+
+describe("exact reviewed values", () => {
+  it.each([
+    ["USERNAME", "OwnerAbc", "Ownerabc"],
+    ["PHONE", "030123456", "30123456"],
+  ] as const)(
+    "rolls back a prepared %s after an edit with the same search key",
+    async (type, before, after) => {
+      const f = await workflowFixture();
+      const identifier = await addIdentifier(f.actor, f.profile.id, {
+        type,
+        value: before,
+      });
+      const { drafts, fairUse } = await prepareRequestDrafts(f.actor, {
+        ...f.input,
+        requestType: "ACCESS",
+        identifierIds: [identifier.id],
+      });
+      const changed = await updateOwnedIdentifier(f.actor, identifier.id, {
+        type,
+        value: after,
+      });
+      expect(changed.valueBi).toBe(identifier.valueBi);
+      await expect(createPreparedDrafts(f.actor, drafts, fairUse)).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(await db.requestSnapshot.count()).toBe(0);
+      expect(await db.removalRequest.count()).toBe(0);
+    }
+  );
+
+  it("rejects approval of a changed name even with the same search key", async () => {
+    const f = await fixture();
+    const profile = await updateOwnedProfile(f.actor, f.profile.id, {
+      displayName: "My profile",
+      legalName: "Alex SAMPLE",
+      countryCode: "DE",
+      region: null,
+      residencyConfirmed: true,
+      contactEmail: "alex@example.org",
+    });
+    expect(profile.legalNameBi).toBe(f.profile.legalNameBi);
+    await expect(approveRequest(f.actor, f.command)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await db.outboundEmail.count()).toBe(0);
+  });
+
+  it("requires regeneration before editing or approving a stale masked selection", async () => {
+    const f = await usernameDraft();
+    const changed = await updateOwnedIdentifier(f.actor, f.identifier.id, {
+      type: "USERNAME",
+      value: "Ownerabc",
+    });
+    expect(changed.maskedPreview).toBe(f.identifier.maskedPreview);
+    await expect(
+      editRequestDraft(f.actor, {
+        requestId: f.request.id,
+        previousSnapshotId: f.request.currentSnapshotId,
+        subject: "Access",
+        body: "Please provide a copy of my personal data.",
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(approveRequest(f.actor, f.command)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await db.requestSnapshot.count()).toBe(1);
+    await regenerateRequestDraft(f.actor, f.request.id, f.request.currentSnapshotId!);
+    const fresh = await getOwnedRequest(f.actor, f.request.id);
+    expect(fresh.snapshots[0]!.body).toContain("Ownerabc");
+    expect(fresh.snapshots[1]!.body).toContain("OwnerAbc");
+    await approveRequest(f.actor, {
+      ...f.command,
+      envelopeHash: fresh.snapshots[0]!.envelopeHash,
+    });
+    expect(await db.outboundEmail.count()).toBe(1);
+  });
+
+  it("cancels a leased send when a selected username changes case", async () => {
+    const f = await usernameDraft();
+    await approveRequest(f.actor, f.command);
+    const [lease] = await claimDueJobs("stale-value", 1);
+    expect(lease?.type).toBe("SEND_REQUEST");
+    await updateOwnedIdentifier(f.actor, f.identifier.id, {
+      type: "USERNAME",
+      value: "Ownerabc",
+    });
+    await sendApprovedRequest(
+      systemActor(lease!.id),
+      f.request.id,
+      1,
+      f.request.currentSnapshotId!,
+      lease!
+    );
+    expect(getMockOutbox()).toHaveLength(0);
+    const held = await getOwnedRequest(f.actor, f.request.id);
+    expect(held).toMatchObject({ status: "NEEDS_USER_ACTION", approvedSnapshotId: null });
+    expect(held.snapshots[0]!.body).toBe(f.request.snapshots[0]!.body);
+    expect(await db.outboundEmail.findFirstOrThrow()).toMatchObject({
+      dispatchState: "CANCELLED",
+    });
+  });
+
+  it("keeps approval when only a private label and ciphertext change", async () => {
+    const f = await usernameDraft();
+    await approveRequest(f.actor, f.command);
+    const changed = await updateOwnedIdentifier(f.actor, f.identifier.id, {
+      type: "USERNAME",
+      value: "OwnerAbc",
+      label: "Work",
+    });
+    expect(changed.valueEnc).not.toBe(f.identifier.valueEnc);
+    const [lease] = await claimDueJobs("unchanged-value", 1);
+    expect(lease?.type).toBe("SEND_REQUEST");
+    await sendApprovedRequest(
+      systemActor(lease!.id),
+      f.request.id,
+      1,
+      f.request.currentSnapshotId!,
+      lease!
+    );
+    expect(getMockOutbox()).toHaveLength(1);
+  });
+});
 
 describe("live routing of sealed letters", () => {
   it("rejects a household draft if membership ends between rendering and commit", async () => {

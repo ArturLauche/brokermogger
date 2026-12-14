@@ -38,7 +38,7 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import type { JobLease } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
-import { readRequestIdentity } from "./identity";
+import { readRequestIdentity, reviewedInputDigest } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 
 import {
@@ -242,6 +242,7 @@ export async function renderFollowUpSnapshot(
     templateVersionId: template.version.id,
     legalRuleVersionId: rule.legalRuleVersionId,
     variables: {
+      reviewedInputDigest: reviewedInputDigest(profile, selectedIdentifiers),
       ...deliveryVariables(delivery),
       recipientDigest: recipientDigest(request),
       ...sendingIdentityVariables(sendingIdentity),

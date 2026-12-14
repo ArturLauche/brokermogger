@@ -12,6 +12,10 @@ import {
 } from "@/lib/requests/envelope";
 import { canTransition } from "@/lib/requests/stateMachine";
 import type { PreparedDraft } from "./requestGeneration";
+import {
+  assertReviewedInputsCurrent,
+  reviewedInputDigest,
+} from "@/lib/requests/identity";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { evaluateRequestManualReviewInTx } from "./requestFollowUp";
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
@@ -178,6 +182,8 @@ export async function replaceRequestDraft(
           code: "CONFLICT",
           message: "Select valid identifiers before regenerating this draft.",
         });
+      if (!freshSnapshot)
+        assertReviewedInputsCurrent(previous.variables, request.profile, identifiers);
       if (!freshSnapshot && previous.identifierDigest !== identifierDigest(identifiers))
         throw new AppError({
           code: "CONFLICT",
@@ -251,6 +257,7 @@ export async function replaceRequestDraft(
           legalRuleVersionId:
             freshSnapshot?.legalRuleVersionId ?? request.legalRuleVersionId,
           variables: freshSnapshot?.variables ?? {
+            reviewedInputDigest: reviewedInputDigest(request.profile, identifiers),
             sendingIdentityDigest: previousSendingDigest,
             recipientDigest: recipientDigest(request),
             followUpNumber: String(request.followUpCount),

@@ -12,7 +12,7 @@ import {
   matchesApprovedSnapshot,
 } from "@/lib/requests/actionAvailability";
 import { canonicalJson } from "@/lib/security/crypto";
-import { hasRequestIdentity } from "@/lib/requests/identity";
+import { assertReviewedInputsCurrent, hasRequestIdentity } from "@/lib/requests/identity";
 import { readSnapshotText } from "@/lib/requests/snapshot";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { sendingIdentityInTx } from "./inboundMailboxes";
@@ -55,6 +55,7 @@ export async function readReviewedMessageInTx(
       ? { fromAddress: envelope.fromAddress, replyTo: envelope.replyTo }
       : await sendingIdentityInTx(tx, request.userId)
   );
+  assertReviewedInputsCurrent(snapshot.variables, request.profile, identifiers);
   // An older pending follow-up may still show the initial request's masks.
   // Never grant new approval against those fields or mutate an existing seal.
   if (
