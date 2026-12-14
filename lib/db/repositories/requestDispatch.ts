@@ -1,3 +1,4 @@
+import { lockJobLeaseInTx } from "./jobLease";
 import { createNotificationInTx } from "./notifications";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { prisma } from "@/lib/db/client";
@@ -22,11 +23,12 @@ import { loadRequestForDecision } from "./requestDecision";
 import { applyRequestStatusInTx } from "./requests";
 
 async function leaseInTx(tx: PrismaTransaction, job: JobLease, requestId: string) {
-  const rows = await tx.$queryRaw<{ payloadJson: unknown }[]>`
-    SELECT "payloadJson" FROM "BackgroundJob" WHERE id = ${job.id} AND "leaseToken" = ${job.leaseToken}
-      AND type = 'SEND_REQUEST' AND "relatedRequestId" = ${requestId} AND status = 'RUNNING' AND "lockExpiresAt" > NOW() FOR UPDATE
-  `;
-  return rows[0] ? parseJobPayload("SEND_REQUEST", rows[0].payloadJson) : null;
+  const lease = await lockJobLeaseInTx(tx, job, "SEND_REQUEST", {
+    removalRequestId: requestId,
+  });
+  return lease?.relatedRequestId === requestId
+    ? parseJobPayload("SEND_REQUEST", lease.payloadJson)
+    : null;
 }
 
 export interface DispatchCommand {

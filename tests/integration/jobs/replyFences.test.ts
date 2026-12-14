@@ -108,6 +108,41 @@ describe("replies received after submission", () => {
     expect(getMockOutbox()).toHaveLength(0);
   });
 
+  it("lets a partial outcome supersede a cancelled final reminder without reviving its lease", async () => {
+    const f = await submittedRequest();
+    const initial = await f.current();
+    await prepareFollowUp(f.actor, f.id);
+    await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+    await f.approve();
+    await f.submit();
+    const submitted = (await f.current()).currentSnapshotId!;
+    await prepareFollowUp(f.actor, f.id, "FINAL_REMINDER", submitted);
+    const expired = await takeJob("PREPARE_FOLLOW_UP");
+    await expect(
+      prepareFollowUp(f.actor, f.id, "FOLLOW_UP", submitted)
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await f.reply("PARTIALLY_COMPLETED", true);
+    expect(
+      await db.backgroundJob.findUniqueOrThrow({ where: { id: expired.id } })
+    ).toMatchObject({ status: "CANCELLED", leaseToken: null });
+    await prepareFollowUp(f.actor, f.id, "FOLLOW_UP", submitted);
+    const replacement = await takeJob("PREPARE_FOLLOW_UP");
+    expect(replacement.id).toBe(expired.id);
+    expect(replacement.leaseToken).not.toBe(expired.leaseToken);
+    expect(replacement.payload.kind).toBe("FOLLOW_UP");
+    await handlers.PREPARE_FOLLOW_UP!(expired);
+    expect(await db.requestSnapshot.count()).toBe(2);
+    await handlers.PREPARE_FOLLOW_UP!(replacement);
+    await handlers.PREPARE_FOLLOW_UP!(replacement);
+    expect(await db.requestSnapshot.count()).toBe(3);
+    expect(await f.current()).toMatchObject({
+      followUpCount: 2,
+      deadlineAt: initial.deadlineAt,
+      deadlineSnapshotId: initial.deadlineSnapshotId,
+      approvedSnapshotId: null,
+    });
+  });
+
   it("distinguishes an acknowledgement from an outcome and keeps a second intentional follow-up possible", async () => {
     const f = await submittedRequest();
     const first = await f.current();

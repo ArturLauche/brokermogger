@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { markAccountDeletionRequested } from "@/lib/db/repositories/account";
 import { claimDueJobs, markJobCompleted } from "@/lib/db/repositories/jobs";
+import { beginApprovedDispatch } from "@/lib/db/repositories/requestDispatch";
 import { applyRequestStatus, getOwnedRequest } from "@/lib/db/repositories/requests";
 import { getEmailProvider } from "@/lib/email";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
@@ -18,7 +19,7 @@ import {
 import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { editRequestDraft } from "@/lib/requests/editing";
 import { testActor } from "../../helpers/actor";
-import { testPrisma } from "../../helpers/db";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 import { verifyAdultProfile, workflowFixture } from "../../helpers/workflow";
 
 afterEach(() => {
@@ -497,6 +498,30 @@ describe("atomic message approval and dispatch", () => {
       });
     }
   );
+
+  it("stops a send whose lease expires while waiting for the account lock", async () => {
+    const f = await approveAndClaim();
+    let attempt!: ReturnType<typeof beginApprovedDispatch>;
+    await testPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${f.user.id} FOR UPDATE`;
+      attempt = beginApprovedDispatch(systemActor(f.job.id), {
+        job: f.job,
+        requestId: f.request.id,
+        attempt: f.payload.attempt,
+        snapshotId: f.payload.snapshotId,
+      });
+      await waitForBlockedTransaction(tx);
+      await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() WHERE id = ${f.job.id}`;
+    });
+    expect(await attempt).toMatchObject({
+      kind: "stopped",
+      message: expect.stringMatching(/lease/),
+    });
+    expect((await testPrisma.outboundEmail.findFirstOrThrow()).dispatchState).toBe(
+      "PREPARED"
+    );
+    expect(getMockOutbox()).toHaveLength(0);
+  });
 
   it("keeps an uncertain attempt for reconciliation when a live gate changes", async () => {
     const fixture = await approveAndClaim();

@@ -63,6 +63,8 @@ A personal reminder is off until the owner sets a future calendar date on
 a submitted request. The job is due at the start of that day in the account
 time zone shown when saving. A later time zone change does not move it.
 Moving or cancelling the reminder invalidates the previous worker lease.
+The worker checks the database clock after acquiring its locks. If a retry
+runs early, the same occurrence remains scheduled for the original instant.
 The request keeps its original receipt and response target. Correcting a
 receipt does not replace a date the owner picked.
 
@@ -73,6 +75,9 @@ An explicit date supersedes them. A new reviewable draft, confirmed outcome,
 closure or loss of access stops the old reminder. An acknowledgement alone
 leaves it in place. A reply classified without applying its substantive
 outcome pauses follow-up work until the owner applies or corrects it.
+After a partial outcome cancels an unprepared final reminder, the owner can
+choose a regular follow-up for the unresolved part. A running preparation
+cannot be switched to a different kind.
 
 Moving to a different jurisdiction leaves the existing submission and target
 in place. Owners can still record replies and set personal reminders. A new

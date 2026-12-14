@@ -153,26 +153,20 @@ async function lockReminderLease(
   kind: FollowUpKind
 ) {
   const { id: requestId, deadlineAt } = request;
-  if (
-    !(await lockJobLeaseInTx(tx, job, "PREPARE_FOLLOW_UP", {
-      removalRequestId: requestId,
-      followUpNumber,
-    }))
-  )
-    return false;
-  const stored = await tx.backgroundJob.findUniqueOrThrow({
-    where: { id: job.id },
-    select: { payloadJson: true, relatedRequestId: true, relatedUserId: true },
+  const lease = await lockJobLeaseInTx(tx, job, "PREPARE_FOLLOW_UP", {
+    removalRequestId: requestId,
+    followUpNumber,
   });
-  if (stored.relatedUserId !== request.userId || stored.relatedRequestId !== requestId)
+  if (!lease) return false;
+  if (lease.relatedUserId !== request.userId || lease.relatedRequestId !== requestId)
     return false;
-  const payload = parseJobPayload("PREPARE_FOLLOW_UP", stored.payloadJson);
+  const payload = parseJobPayload("PREPARE_FOLLOW_UP", lease.payloadJson);
   return (
     (payload.kind ?? "FOLLOW_UP") === kind &&
     (payload.origin !== "DEADLINE" ||
       (!!deadlineAt &&
         deadlineAt.toISOString() === payload.expectedDeadlineAt &&
-        deadlineAt <= new Date()))
+        deadlineAt <= lease.checkedAt))
   );
 }
 
@@ -214,7 +208,13 @@ export async function queueFollowUpInTx(
       message:
         "This preparation is damaged. Explicitly choose a follow-up or final reminder to replace it.",
     });
-  const previousKind = previousPayload ? (previousPayload.kind ?? "FOLLOW_UP") : null;
+  // A reply can retire a preparation before it consumes a sequence number.
+  // A retry of a still-scheduled job must keep its kind. A new decision after
+  // cancellation belongs to the current request, even if it reuses that slot.
+  const superseded =
+    previous?.status === "CANCELLED" && request.status !== "FOLLOW_UP_SCHEDULED";
+  const previousKind =
+    previousPayload && !superseded ? (previousPayload.kind ?? "FOLLOW_UP") : null;
   const kind = requestedKind ?? previousKind ?? "FOLLOW_UP";
   if (previousKind && previousKind !== kind)
     throw new AppError({
