@@ -379,7 +379,11 @@ for (const scenario of cases) {
           ).toBeVisible();
           const denied = await page.request.get(`/api/requests/${id}/download`);
           expect(denied.status()).toBe(409);
-          expect(await denied.json()).toMatchObject({ error: "BROKER_NOT_SENDABLE" });
+          expect(await denied.json()).toEqual({
+            error: "CONFLICT",
+            message:
+              "The recipient or its verification changed. Regenerate and review the new draft.",
+          });
           const submissionDate = page.getByLabel("Submission date", { exact: true });
           await expect(submissionDate).toHaveValue("");
           await submissionDate.fill(date);
