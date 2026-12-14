@@ -12,6 +12,8 @@ import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
 import { systemActor } from "@/lib/permissions/actor";
+import { encryptedIdentifierFields } from "@/lib/profiles/fields";
+import { readSnapshotText } from "@/lib/requests/snapshot";
 import { prepareRequestDrafts } from "@/lib/requests/generation";
 import {
   approveRequest,
@@ -175,7 +177,12 @@ describe("exact reviewed values", () => {
     await regenerateRequestDraft(f.actor, f.request.id, f.request.currentSnapshotId!);
     const fresh = await getOwnedRequest(f.actor, f.request.id);
     expect(fresh.snapshots[0]!.body).toContain("Ownerabc");
-    expect(fresh.snapshots[1]!.body).toContain("OwnerAbc");
+    const previous = await db.requestSnapshot.findUniqueOrThrow({
+      where: { id: f.request.currentSnapshotId! },
+    });
+    expect(readSnapshotText(previous).body).toBe(f.request.snapshots[0]!.body);
+    expect(previous.envelopeHash).toBe(f.command.envelopeHash);
+    expect(JSON.stringify(previous.variables)).not.toContain("OwnerAbc");
     await approveRequest(f.actor, {
       ...f.command,
       envelopeHash: fresh.snapshots[0]!.envelopeHash,
@@ -183,30 +190,50 @@ describe("exact reviewed values", () => {
     expect(await db.outboundEmail.count()).toBe(1);
   });
 
-  it("cancels a leased send when a selected username changes case", async () => {
-    const f = await usernameDraft();
-    await approveRequest(f.actor, f.command);
-    const [lease] = await claimDueJobs("stale-value", 1);
-    expect(lease?.type).toBe("SEND_REQUEST");
-    await updateOwnedIdentifier(f.actor, f.identifier.id, {
-      type: "USERNAME",
-      value: "Ownerabc",
-    });
-    await sendApprovedRequest(
-      systemActor(lease!.id),
-      f.request.id,
-      1,
-      f.request.currentSnapshotId!,
-      lease!
-    );
-    expect(getMockOutbox()).toHaveLength(0);
-    const held = await getOwnedRequest(f.actor, f.request.id);
-    expect(held).toMatchObject({ status: "NEEDS_USER_ACTION", approvedSnapshotId: null });
-    expect(held.snapshots[0]!.body).toBe(f.request.snapshots[0]!.body);
-    expect(await db.outboundEmail.findFirstOrThrow()).toMatchObject({
-      dispatchState: "CANCELLED",
-    });
-  });
+  it.each(["Vault", "older writer"] as const)(
+    "cancels a leased send when the %s changes only the case of a selected username",
+    async (source) => {
+      const f = await usernameDraft();
+      await approveRequest(f.actor, f.command);
+      const [lease] = await claimDueJobs("stale-value", 1);
+      expect(lease?.type).toBe("SEND_REQUEST");
+      const edit = { type: "USERNAME", value: "Ownerabc" } as const;
+      if (source === "Vault") {
+        await updateOwnedIdentifier(f.actor, f.identifier.id, edit);
+        expect(
+          (await getOwnedRequest(f.actor, f.request.id)).approvedSnapshotId
+        ).toBeNull();
+      } else {
+        // An older writer can leave the lease intact for equal search keys.
+        const fields = encryptedIdentifierFields(f.identifier.id, edit);
+        expect(fields.valueBi).toBe(f.identifier.valueBi);
+        await db.profileIdentifier.update({
+          where: { id: f.identifier.id },
+          data: fields,
+        });
+        expect((await getOwnedRequest(f.actor, f.request.id)).approvedSnapshotId).toBe(
+          f.request.currentSnapshotId
+        );
+      }
+      await sendApprovedRequest(
+        systemActor(lease!.id),
+        f.request.id,
+        1,
+        f.request.currentSnapshotId!,
+        lease!
+      );
+      expect(getMockOutbox()).toHaveLength(0);
+      const held = await getOwnedRequest(f.actor, f.request.id);
+      expect(held).toMatchObject({
+        status: "NEEDS_USER_ACTION",
+        approvedSnapshotId: null,
+      });
+      expect(held.snapshots[0]!.body).toBe(f.request.snapshots[0]!.body);
+      expect(await db.outboundEmail.findFirstOrThrow()).toMatchObject({
+        dispatchState: "CANCELLED",
+      });
+    }
+  );
 
   it("keeps approval when only a private label and ciphertext change", async () => {
     const f = await usernameDraft();
