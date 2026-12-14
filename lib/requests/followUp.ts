@@ -9,9 +9,9 @@ import {
   withPostalReplyPurpose,
   identifierValue,
   missingPostalReply,
-  postalReplyChoice,
   selectPostalDetails,
 } from "./postalReply";
+import { postalReplyChoice } from "./replyContactChoice";
 import { allowsGermanyPostalRight, germanyPostalRight } from "@/lib/brokers/requirements";
 import { extractPlaceholders } from "@/lib/templates/variables";
 import { followUpKindSchema, type FollowUpKind } from "./followUpKind";

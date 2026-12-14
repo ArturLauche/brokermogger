@@ -36,7 +36,6 @@ export const GERMANY_POSTAL_RIGHTS = {
 } as const;
 export type GermanyPostalRight =
   (typeof GERMANY_POSTAL_RIGHTS)[keyof typeof GERMANY_POSTAL_RIGHTS];
-export const PRIVATE_POSTAL_REPLY = "private-alias";
 
 export function isCompanyNameIdentifier({
   type,

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GERMANY_POSTAL_RIGHTS, PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
+import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
+import { PRIVATE_POSTAL_REPLY } from "@/lib/requests/replyContactChoice";
 import {
   findPublishedTemplate,
   getInitialBrokerContext,

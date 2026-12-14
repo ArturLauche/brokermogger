@@ -1,6 +1,7 @@
 import { germanyPostalRight } from "@/lib/brokers/requirements";
 import { readApprovalEnvelope } from "./envelope";
-import { missingPostalReply, postalReplyChoice } from "./postalReply";
+import { missingPostalReply } from "./postalReply";
+import { postalReplyChoice } from "./replyContactChoice";
 import { z } from "zod";
 import { recordAudit } from "@/lib/audit/service";
 import { AppError } from "@/lib/core/errors";

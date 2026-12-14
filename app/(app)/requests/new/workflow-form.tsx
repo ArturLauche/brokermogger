@@ -19,7 +19,7 @@ import {
 } from "@/lib/requests/labels";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
-import { PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
+import { PRIVATE_POSTAL_REPLY } from "@/lib/requests/replyContactChoice";
 import { initialActionState } from "@/lib/validation/actionResult";
 import {
   createAccessWorkflow,

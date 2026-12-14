@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   type GermanyPostalRight,
   isCompanyNameIdentifier,
-  PRIVATE_POSTAL_REPLY,
 } from "@/lib/brokers/requirements";
+import { PRIVATE_POSTAL_REPLY } from "./replyContactChoice";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 import { decryptField } from "@/lib/security/crypto";
@@ -99,10 +99,6 @@ export function assertSamePostalReply(previous: PostalReply, current: PostalRepl
       message:
         "The selected letter reply contact changed. Start a new request to choose a current contact.",
     });
-}
-
-export function postalReplyChoice(reply: PostalReply) {
-  return reply.replyIdentifierId ?? PRIVATE_POSTAL_REPLY;
 }
 
 export function missingPostalReply(): never {
