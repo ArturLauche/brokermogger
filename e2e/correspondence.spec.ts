@@ -103,6 +103,13 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(editor).toHaveValue(`${letter}\n\nPlease confirm receipt in writing.`);
   await page.getByRole("button", { name: "Save and review" }).click();
   await expect(page).toHaveURL(/\/review/);
+  await expect(page.getByText("Template profile fields", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Selected matching details", { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText("Check the saved subject and body for edits", { exact: false })
+  ).toBeVisible();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/dashboard");

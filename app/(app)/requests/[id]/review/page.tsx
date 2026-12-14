@@ -164,18 +164,18 @@ export default async function ReviewRequestPage({
                   ),
                 },
                 {
-                  term: "Profile fields",
+                  term: "Template profile fields",
                   description:
                     profileFields.join(", ") || "Check the exact message below",
                 },
                 {
-                  term: "Matching details",
+                  term: "Selected matching details",
                   description: identifiers.length ? (
                     <ul className="space-y-1">
                       {identifiers.map((item, index) => (
                         <li key={index} className="flex flex-wrap items-baseline gap-x-2">
                           <span>{item.type}</span>
-                          <span className="font-mono text-xs text-muted-foreground">
+                          <span className="font-mono text-sm text-muted-foreground">
                             {item.masked}
                           </span>
                         </li>
@@ -236,8 +236,9 @@ export default async function ReviewRequestPage({
               </p>
             )}
           </section>
-          <p className="text-[13px] leading-5 text-muted-foreground">
-            Check the saved subject and body for edits or extra personal details.
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            The summary shows the template fields and your selections. Check the saved
+            subject and body for edits or extra personal details.
           </p>
           <details className="group border-t">
             <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
