@@ -145,13 +145,15 @@ export function AppShell({
             </Button>
           </SheetTrigger>
           <SheetContent side="left" className="w-72 max-w-[85vw] p-0">
-            <SheetHeader>
+            <SheetHeader className="pr-14">
               <SheetTitle className="flex items-center gap-2">
                 <BrandMark />
                 <span aria-hidden="true">Brokermogger</span>
                 <span className="sr-only">Navigation</span>
               </SheetTitle>
-              <SheetDescription>Sections of this instance.</SheetDescription>
+              <SheetDescription className="sr-only">
+                Sections of this instance.
+              </SheetDescription>
             </SheetHeader>
             <nav aria-label="Main" className="overflow-y-auto px-3 pb-6">
               {navigation}

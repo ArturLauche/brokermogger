@@ -59,7 +59,7 @@ function LocationNotice({ request }: { request: Request }) {
       A new follow-up needs a profile location that matches the original request. You can
       still record replies and receipts. The original response target stays the same.{" "}
       <Link
-        className="underline underline-offset-4"
+        className="inline-block underline underline-offset-4"
         href={request.profile.kind === "SELF" ? "/onboarding" : "/household"}
       >
         Check profile location
