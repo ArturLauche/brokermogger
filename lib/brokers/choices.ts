@@ -65,13 +65,13 @@ export function brokerChoice(
     requestType: context.requestType,
     channel,
   };
-  const suppression = germanyPostalSuppressionRoute(broker, route);
+  const suppression = germanyPostalSuppressionRoute(broker, route, now);
   if (suppression === "unverified") return null;
   const germanyPostalSuppressionPilot = suppression === "reviewed";
   const postalRight = germanyPostalRight(broker);
   const templateAvailable = postalRight
     ? context.postalRightTemplateAvailable &&
-      allowsGermanyPostalRight(broker, postalRight, route)
+      allowsGermanyPostalRight(broker, postalRight, route, now)
     : context.channels.includes(channel) ||
       (context.pilotPostalTemplateAvailable && germanyPostalSuppressionPilot);
   if (!templateAvailable) return null;

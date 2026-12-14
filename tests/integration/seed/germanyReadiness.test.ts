@@ -10,6 +10,9 @@ import {
   importGermanyPostalRightsCatalogue,
 } from "@/prisma/catalogue/germany";
 import { generateRequests } from "@/lib/requests/lifecycle";
+import { regenerateRequestDraft } from "@/lib/requests/editing";
+import { addIdentifier } from "@/lib/db/repositories/profiles";
+import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
 import { testPrisma as db } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
@@ -128,6 +131,52 @@ describe("Germany route inventory", () => {
     });
     expect(await status()).toMatchObject({ status: "Available" });
     expect(await choices()).toContain(broker.id);
+  });
+
+  it("blocks regeneration after the selected postal contact loses verification", async () => {
+    const { actor, profile, input } = await install();
+    const broker = await db.broker.update({
+      where: { slug: "az-direct" },
+      data: { isActive: true },
+    });
+    const address = await addIdentifier(actor, profile.id, {
+      type: "POSTAL_ADDRESS",
+      value: "Sample Street 1, 12345 Sample City, Germany",
+    });
+    const {
+      requestIds: [id],
+    } = await generateRequests(actor, {
+      ...input,
+      brokerIds: [broker.id],
+      requestType: "SUPPRESSION",
+      identifierIds: [address.id],
+    });
+    const before = await getOwnedRequest(actor, id!);
+    const method = await db.brokerContactMethod.findFirstOrThrow({
+      where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+    });
+    const toggle = (isVerified: boolean) =>
+      db.brokerContactMethod.update({
+        where: { id: method.id },
+        data: { isVerified },
+      });
+    await toggle(false);
+    expect(
+      (await listGermanyReadiness(maintainer)).find((row) => row.broker?.id === broker.id)
+        ?.status
+    ).toBe("Blocked");
+    await expect(
+      regenerateRequestDraft(actor, id!, before.currentSnapshotId!)
+    ).rejects.toMatchObject({
+      code: "BROKER_NOT_SENDABLE",
+    });
+    expect((await getOwnedRequest(actor, id!)).currentSnapshotId).toBe(
+      before.currentSnapshotId
+    );
+    expect(await db.requestSnapshot.count()).toBe(1);
+    await toggle(true);
+    await regenerateRequestDraft(actor, id!, before.currentSnapshotId!);
+    expect(await db.requestSnapshot.count()).toBe(2);
   });
 
   it("checks a withdrawn rule even if another instance warmed the catalogue cache", async () => {

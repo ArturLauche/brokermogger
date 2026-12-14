@@ -652,7 +652,20 @@ describe("Germany postal access and erasure catalogue", () => {
       const changed = isAccess ? await changeEmployer("North GmbH") : null;
       await prepareFollowUp(actor, id!);
       const [job] = await claimDueJobs("synthetic-postal-follow-up", 1);
-      await prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
+      const prepare = () => prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
+      const method = await testPrisma.brokerContactMethod.findFirstOrThrow({
+        where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+      });
+      const setSource = (sourceUrl: string | null) =>
+        testPrisma.brokerContactMethod.update({
+          where: { id: method.id },
+          data: { sourceUrl },
+        });
+      await setSource(null);
+      await expect(prepare()).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+      expect((await currentDraft()).id).toBe(draft.id);
+      await setSource(method.sourceUrl);
+      await prepare();
       const reminder = await currentDraft();
       expect(reminder.id).not.toBe(draft.id);
       expect(reminder.body).toContain(

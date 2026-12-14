@@ -6,6 +6,8 @@ import type {
   RequestType,
 } from "@prisma/client";
 import { requiresReviewedCoverage } from "./coverage";
+import { contactVerificationComplete, type ReadinessContact } from "./readiness";
+import { preferredContact } from "./sendable";
 
 export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
   acxiom:
@@ -55,6 +57,18 @@ type ReviewedBroker = {
   seedSources: readonly { sourceUrl: string | null }[];
 };
 
+type PostalBroker = ReviewedBroker & { contactMethods: readonly ReadinessContact[] };
+
+/** A broker-level review does not certify a replaced or withdrawn destination. */
+function hasReviewedPostalMethod(broker: PostalBroker, now: Date) {
+  const contact = preferredContact(broker);
+  return (
+    requiresReviewedCoverage(broker) &&
+    contact?.type === "POSTAL" &&
+    contactVerificationComplete(contact, now)
+  );
+}
+
 type RequestRoute = {
   jurisdictionCode: string;
   requestType: RequestType;
@@ -71,22 +85,24 @@ export function germanyPostalRight(
 }
 
 export function allowsGermanyPostalRight(
-  broker: ReviewedBroker,
+  broker: PostalBroker,
   right: GermanyPostalRight,
-  { jurisdictionCode, requestType, channel }: RequestRoute
+  { jurisdictionCode, requestType, channel }: RequestRoute,
+  now = new Date()
 ) {
   return (
     jurisdictionCode === "DE" &&
     requestType === right.requestType &&
     channel === "POSTAL" &&
-    requiresReviewedCoverage(broker)
+    hasReviewedPostalMethod(broker, now)
   );
 }
 
 /** Downgrading a pilot method must not turn it into a generic suppression letter. */
 export function germanyPostalSuppressionRoute(
-  broker: ReviewedBroker,
-  { jurisdictionCode, requestType, channel }: RequestRoute
+  broker: PostalBroker,
+  { jurisdictionCode, requestType, channel }: RequestRoute,
+  now = new Date()
 ) {
   if (
     broker.isDemoData ||
@@ -98,7 +114,7 @@ export function germanyPostalSuppressionRoute(
     )
   )
     return null;
-  return requiresReviewedCoverage(broker) ? "reviewed" : "unverified";
+  return hasReviewedPostalMethod(broker, now) ? "reviewed" : "unverified";
 }
 
 /** Public catalogue instructions; unknown legacy properties are not rendered as HTML. */
