@@ -159,6 +159,14 @@ test("finds one access route, rejects a stale choice and records a reply finding
     await expect(
       finding.getByText("Broker reported no record", { exact: true }).first()
     ).toBeVisible();
+    // Reviewing the same meaning must not withdraw a separately attested finding.
+    await page.getByLabel(/I reviewed the reply and confirm/).check();
+    await page.getByRole("button", { name: "Confirm response", exact: true }).click();
+    await expect(page).toHaveURL(/saved=confirmed/);
+    await expect(
+      finding.getByText("Broker reported no record", { exact: true }).first()
+    ).toBeVisible();
+    expect(await requestStatus()).toBe(beforeReply);
     await finding.getByText("Correct this finding").press("Enter");
     await finding.getByRole("radio", { name: /Withdraw this finding/ }).check();
     await finding.getByRole("checkbox").check();

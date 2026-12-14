@@ -1,6 +1,6 @@
 import type { getOwnedResponse } from "@/lib/db/repositories/responses";
 import { formatIsoDate } from "@/lib/format/datetime";
-import { FINDING_LABELS } from "@/lib/responses/findings";
+import { FINDING_LABELS, findingIsCurrent } from "@/lib/responses/findings";
 import { FindingForm } from "../finding-form";
 
 export function Finding({
@@ -15,8 +15,7 @@ export function Finding({
   if (!response.finding || !response.removalRequestId) return null;
   const { blocker, history } = response.finding;
   const latest = history[0];
-  const current =
-    latest?.reviewRevision === response.classificationRevision ? latest : null;
+  const current = latest && findingIsCurrent(response, latest) ? latest : null;
   const outcome = current?.outcome ?? "UNCONFIRMED";
   const sourceDate = response.receivedOn
     ? formatIsoDate(response.receivedOn)

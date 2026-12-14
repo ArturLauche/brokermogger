@@ -5,7 +5,7 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { readResponseContent } from "@/lib/responses/content";
-import { findingSchema } from "@/lib/responses/findings";
+import { findingIsCurrent, findingSchema } from "@/lib/responses/findings";
 import { parseWithSchema } from "@/lib/validation/form";
 import { appendAuditLogInTransaction } from "./audit";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -71,7 +71,7 @@ export async function recordAccessFinding(actor: ActorContext, raw: unknown) {
     const revision = (latest?.revision ?? 0) + 1;
     const same =
       latest &&
-      latest.reviewRevision === input.expectedReviewRevision &&
+      findingIsCurrent(response, latest) &&
       readFinding(latest).outcome === input.outcome;
     if ((latest?.revision ?? 0) !== input.expectedFindingRevision) {
       if (same && latest.revision === input.expectedFindingRevision + 1) return;
@@ -80,7 +80,7 @@ export async function recordAccessFinding(actor: ActorContext, raw: unknown) {
     if (same) return;
     if (
       input.outcome === "UNCONFIRMED" &&
-      (!latest || latest.reviewRevision !== input.expectedReviewRevision)
+      (!latest || !findingIsCurrent(response, latest))
     )
       conflict("This reply has no current finding to withdraw.");
 
@@ -151,6 +151,7 @@ export async function listRequestFindings(actor: ActorContext, rawId: string) {
       brokerId: true,
       removalRequest: { select: { brokerId: true } },
       classificationRevision: true,
+      classificationSinceRevision: true,
       receivedOn: true,
       receivedAt: true,
       accessFindings: {
@@ -171,10 +172,7 @@ export async function listRequestFindings(actor: ActorContext, rawId: string) {
         responseId: row.id,
         receivedOn: row.receivedOn,
         receivedAt: row.receivedAt,
-        finding:
-          latest.reviewRevision === row.classificationRevision
-            ? readFinding(latest)
-            : null,
+        finding: findingIsCurrent(row, latest) ? readFinding(latest) : null,
       },
     ];
   });

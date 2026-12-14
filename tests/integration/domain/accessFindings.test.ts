@@ -148,6 +148,12 @@ describe("access findings belong to individual replies", () => {
       expect(await f.findings()).toMatchObject([{ finding: { id: first.id, outcome } }]);
       expect((await r.view()).finding?.history).toHaveLength(1);
       expect(await db.accessFinding.findMany()).toEqual([first]);
+      const copy = JSON.parse((await exportMaskedAccount(f.actor)).toString());
+      expect(copy.responses).toMatchObject([
+        { classificationRevision: 3, classificationSinceRevision: 1 },
+      ]);
+      expect(copy.accessFindings).toMatchObject([{ reviewRevision: 1 }]);
+      expect(copy.accessFindings[0]).not.toHaveProperty("outcome");
       // The finding is still current, but stale forms cannot write through a new review.
       const correction = {
         ...r.input,
@@ -236,6 +242,36 @@ describe("access findings belong to individual replies", () => {
       expect(await db.accessFinding.count()).toBe(0);
     }
   );
+
+  it("accepts a legacy access reply with a retained initial delivery record", async () => {
+    const f = await submittedRequest("EMAIL");
+    const { sentAt } = await f.current();
+    // Import synthetic proof only. The test itself uses the mock transport.
+    await db.broker.update({
+      where: { id: f.brokers[0]!.id },
+      data: { isDemoData: false },
+    });
+    await db.removalRequest.update({
+      where: { id: f.id },
+      data: { deadlineSnapshotId: null, deadlineBasis: "LEGACY_ESTIMATE", metadata: {} },
+    });
+    await db.outboundEmail.updateMany({
+      where: { removalRequestId: f.id },
+      data: { provider: "RESEND", sentAt },
+    });
+    const responseId = await f.reply("CONFIRMED_COMPLETED");
+    await recordAccessFinding(f.actor, {
+      requestId: f.id,
+      responseId,
+      expectedReviewRevision: 1,
+      expectedFindingRevision: 0,
+      outcome: "NO_RECORD",
+      confirmationAccepted: true,
+    });
+    expect(await listRequestFindings(f.actor, f.id)).toMatchObject([
+      { finding: { outcome: "NO_RECORD" } },
+    ]);
+  });
 
   it("uses explicit answers, separate sources, append-only corrections and withdrawal without changing delivery", async () => {
     const f = await fixture();
@@ -447,7 +483,14 @@ describe("access findings belong to individual replies", () => {
     });
     await db.removalRequest.update({
       where: { id: f.id },
-      data: { sentAt, deadlineBasis: "DISPATCH_ESTIMATE", deadlineTimezone: "UTC" },
+      // This fixture represents a real historical source. Practice origin is
+      // tested separately and must never be treated as a real submission.
+      data: {
+        sentAt,
+        deadlineBasis: "DISPATCH_ESTIMATE",
+        deadlineTimezone: "UTC",
+        metadata: { sendableReasons: [] },
+      },
     });
     const broker = f.brokers[0]!;
     const { contactMethods, jurisdictionCoverage, ...details } = accessBroker(

@@ -76,3 +76,10 @@ code can still erase the source and its findings. Use the matching application
 and worker again before generating copies that need finding history. Restore
 the database and matching keyring together as described in
 [backup and recovery](backup-and-recovery.md).
+
+The additive `20261214010000_reply_classification_history` migration stores
+the first review number for an uninterrupted classification. Earlier rows
+start with the last known review. No historical answer is inferred or copied.
+Deploy before accepting new reply reviews. If rolling back, pause reply
+reviews and exports until matching versions are running again. Retain the
+column and the original evidence.

@@ -51,6 +51,17 @@ export interface BrokerSendableDecision {
 export const DEMO_BROKER_SENDABILITY_REASON =
   "This is demo data. Replace it with a verified record before sending.";
 
+/** A later catalogue edit cannot turn a practice submission into real correspondence. */
+export function hasDemoOrigin(metadata: unknown): boolean {
+  return (
+    !!metadata &&
+    typeof metadata === "object" &&
+    "sendableReasons" in metadata &&
+    Array.isArray(metadata.sendableReasons) &&
+    metadata.sendableReasons.includes(DEMO_BROKER_SENDABILITY_REASON)
+  );
+}
+
 /** Shared by manually posted letters and the email sendability check. */
 export function brokerSourceIssues(
   broker: Pick<BrokerSendableInput, "sourceUrl" | "lastVerifiedAt">,

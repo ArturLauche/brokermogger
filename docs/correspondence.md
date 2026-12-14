@@ -75,9 +75,16 @@ changes the original submission or turns a postal date into a time of day.
 The finding records your interpretation of one reply on its received date.
 Replies can disagree. Use **Correct this finding** on the source reply to
 change or withdraw a result. Each correction keeps the earlier entry and
-links its event. Reviewing the classification again makes the old finding
-historical until you explicitly reconfirm. This has no effect on dispatch,
-the request status or the response target.
+links its event. Applying the same classification to the request keeps the
+finding. Changing the classification retires the finding, even if you later
+change the classification back. Review the reply before recording a new
+finding. Recording or correcting a finding never dispatches a message, changes
+the request status or resets the response target.
+
+A practice letter stays a practice letter after a catalogue edit. A historical
+email with an unknown or legacy response clock needs its original provider
+acceptance record. A simulated dispatch and an unverified timestamp cannot
+establish a finding. A retained original manual submission still counts.
 
 ## Optional Resend receiving
 

@@ -1,4 +1,5 @@
 import { availableProof, ownedEvidenceLinks } from "./evidenceScope";
+import { hasDemoOrigin } from "@/lib/brokers/sendable";
 import type { Prisma } from "@prisma/client";
 import { decryptField, encryptField } from "@/lib/security/crypto";
 import type { PrismaTransaction } from "@/lib/db/client";
@@ -13,8 +14,8 @@ import {
 
 /** Use the same submission proof for the review screen and the locked write. */
 export async function accessFindingBlocker(
-  db: Pick<PrismaTransaction, "manualSubmission">,
-  request: SubmittedRequest & SubmissionReference,
+  db: Pick<PrismaTransaction, "manualSubmission" | "outboundEmail">,
+  request: SubmittedRequest & SubmissionReference & { metadata: Prisma.JsonValue },
   response: FindingSource,
   hasSource: boolean
 ) {
@@ -27,6 +28,30 @@ export async function accessFindingBlocker(
       manual.submittedOn.getTime() === request.sentAt?.getTime())
       ? manual.submittedOn
       : null;
+  if (hasDemoOrigin(request.metadata))
+    return "This request was prepared for practice. It cannot establish a finding.";
+  // A legacy estimate or sent timestamp alone cannot distinguish a real email
+  // from a simulation. Only the original dispatch counts, never a later reminder.
+  if (
+    request.sentAt &&
+    !manualDay &&
+    (!request.deadlineBasis || request.deadlineBasis === "LEGACY_ESTIMATE")
+  ) {
+    const original = await db.outboundEmail.findFirst({
+      where: {
+        removalRequestId: request.id,
+        userId: request.userId,
+        purpose: "BROKER_REQUEST",
+        provider: "RESEND",
+        dispatchState: "ACCEPTED",
+        sentAt: request.sentAt,
+        snapshotId: request.deadlineSnapshotId ?? { not: null },
+      },
+      select: { id: true },
+    });
+    if (!original)
+      return "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
+  }
   return findingBlocker(request, response, hasSource, manualDay);
 }
 

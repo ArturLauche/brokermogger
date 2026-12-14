@@ -287,7 +287,7 @@ export default async function ResponsePage({
                   ? "Classifying this reply and recording what the broker holds are separate decisions."
                   : "A clear answer can include a statement that the broker found no record. Confirm the reply first, then record what it says about your data separately."}
                 {response.finding.history.length
-                  ? " Saving a new classification moves the current finding into history."
+                  ? " Changing the classification moves the current finding into history. Applying the same classification to the request keeps the finding."
                   : null}
               </p>
             ) : null}

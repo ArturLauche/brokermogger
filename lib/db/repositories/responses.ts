@@ -184,6 +184,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           brokerId: true,
           broker: { select: { isDemoData: true } },
           requestType: true,
+          metadata: true,
           deadlineSnapshotId: true,
           deadlineTimezone: true,
           deadlineBasis: true,
@@ -245,8 +246,18 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
     confirmedAt: row.confirmedAt,
     classification: row.classification,
     classificationRevision: row.classificationRevision,
+    classificationSinceRevision: row.classificationSinceRevision,
     suggestedClassification: row.suggestedClassification,
-    removalRequest: row.removalRequest,
+    removalRequest: request
+      ? {
+          id: request.id,
+          status: request.status,
+          requestType: request.requestType,
+          sentAt: request.sentAt,
+          externalReference: request.externalReference,
+          profile: { displayName: request.profile.displayName },
+        }
+      : null,
     broker: row.broker,
     evidenceFileId: evidence?.id ?? null,
     content,
@@ -446,6 +457,12 @@ export async function confirmOwnedResponse(
         confirmedAt: new Date(),
         confirmedById: actor.userId,
         classificationRevision: { increment: 1 },
+        // A status decision is a new review, not a new interpretation of the reply.
+        // Old rows start at their last confirmed review, never at an inferred revision.
+        classificationSinceRevision:
+          response.confirmedAt && response.classification === input.classification
+            ? (response.classificationSinceRevision ?? response.classificationRevision)
+            : null,
         appliedStatus: target ?? null,
         requiresUserAction: ["VERIFICATION_REQUESTED", "UNCLEAR", "REJECTED"].includes(
           input.classification

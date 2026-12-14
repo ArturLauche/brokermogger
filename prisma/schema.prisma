@@ -1247,6 +1247,8 @@ model BrokerResponse {
   confirmedAt              DateTime?
   confirmedById            String?
   classificationRevision   Int @default(0)
+  /// First review in the uninterrupted run of this classification. Null means this review only.
+  classificationSinceRevision Int?
   appliedStatus            RequestStatus?
   suggestedClassification  BrokerResponseClassification @default(UNCLEAR)
   providerEventId          String? @unique

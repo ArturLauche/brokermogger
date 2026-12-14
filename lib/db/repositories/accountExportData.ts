@@ -487,6 +487,7 @@ async function readSection(
           channel: true,
           classification: true,
           classificationRevision: true,
+          classificationSinceRevision: true,
           confirmedAt: true,
           appliedStatus: true,
           evidenceFileId: true,
@@ -509,6 +510,8 @@ async function readSection(
         channel: r.channel,
         classification: r.classification,
         classificationRevision: r.classificationRevision,
+        classificationSinceRevision:
+          r.classificationSinceRevision ?? r.classificationRevision,
         confirmedAt: r.confirmedAt,
         appliedStatus: r.appliedStatus,
         evidenceFileId: r.evidenceFileId,

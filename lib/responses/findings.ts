@@ -24,6 +24,21 @@ export const findingSchema = z
   })
   .strict();
 
+/** The review revision still fences every edit. Only a change of meaning retires a finding. */
+export function findingIsCurrent(
+  response: Pick<
+    BrokerResponse,
+    "classificationRevision" | "classificationSinceRevision"
+  >,
+  finding: { reviewRevision: number }
+) {
+  return (
+    finding.reviewRevision >=
+      (response.classificationSinceRevision ?? response.classificationRevision) &&
+    finding.reviewRevision <= response.classificationRevision
+  );
+}
+
 export type FindingSource = Pick<
   BrokerResponse,
   | "brokerId"
