@@ -122,6 +122,121 @@ async function fixture(submit = true) {
 }
 
 describe("access findings belong to individual replies", () => {
+  it.each(["HOLDS_DATA", "NO_RECORD"] as const)(
+    "preserves %s across a status-only review but never revives it after reclassification",
+    async (outcome) => {
+      const f = await fixture();
+      const r = await f.reply();
+      await recordAccessFinding(f.actor, { ...r.input, outcome });
+      const first = await db.accessFinding.findFirstOrThrow();
+      const apply = {
+        responseId: r.responseId,
+        expectedRevision: 1,
+        expectedRequestStatus: "WAITING_FOR_BROKER",
+        classification: "CONFIRMED_COMPLETED",
+        applyToRequest: true,
+        confirmationAccepted: true,
+      };
+      await confirmResponse(f.actor, apply);
+      expect((await f.request()).status).toBe("COMPLETED");
+      expect(await f.findings()).toMatchObject([{ finding: { id: first.id, outcome } }]);
+      await confirmResponse(f.actor, {
+        ...apply,
+        expectedRevision: 2,
+        expectedRequestStatus: "COMPLETED",
+      });
+      expect(await f.findings()).toMatchObject([{ finding: { id: first.id, outcome } }]);
+      expect((await r.view()).finding?.history).toHaveLength(1);
+      expect(await db.accessFinding.findMany()).toEqual([first]);
+      // The finding is still current, but stale forms cannot write through a new review.
+      const correction = {
+        ...r.input,
+        expectedFindingRevision: 1,
+        outcome: "UNCONFIRMED",
+      };
+      await expect(recordAccessFinding(f.actor, correction)).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      await recordAccessFinding(f.actor, {
+        ...r.input,
+        expectedFindingRevision: 1,
+        expectedReviewRevision: 3,
+        outcome,
+      });
+      expect(await db.accessFinding.count()).toBe(1);
+      await r.confirm("AUTO_ACKNOWLEDGEMENT", 3);
+      await r.confirm("CONFIRMED_COMPLETED", 4);
+      expect(await f.findings()).toMatchObject([{ finding: null }]);
+      await expect(
+        recordAccessFinding(f.actor, { ...correction, expectedReviewRevision: 5 })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await recordAccessFinding(f.actor, {
+        ...r.input,
+        expectedReviewRevision: 5,
+        expectedFindingRevision: 1,
+        outcome,
+      });
+      await r.confirm("CONFIRMED_COMPLETED", 5);
+      await recordAccessFinding(f.actor, {
+        ...correction,
+        expectedReviewRevision: 6,
+        expectedFindingRevision: 2,
+      });
+      expect(await f.findings()).toMatchObject([
+        { finding: { outcome: "UNCONFIRMED", revision: 3 } },
+      ]);
+    }
+  );
+
+  it.each([
+    "postal practice",
+    "legacy mock",
+    "legacy sandbox",
+    "legacy unknown",
+  ] as const)(
+    "keeps %s ineligible for a finding after a catalogue edit",
+    async (origin) => {
+      const practice = origin === "postal practice";
+      const f = await submittedRequest(practice ? "POSTAL" : "EMAIL");
+      await db.broker.update({
+        where: { id: f.brokers[0]!.id },
+        data: { isDemoData: false },
+      });
+      if (!practice) {
+        // Rehearse a historical message imported without the modern basis or demo marker.
+        await db.removalRequest.update({
+          where: { id: f.id },
+          data: {
+            deadlineSnapshotId: null,
+            deadlineBasis: origin === "legacy mock" ? "LEGACY_ESTIMATE" : null,
+            metadata: {},
+          },
+        });
+        if (origin === "legacy unknown")
+          await db.outboundEmail.deleteMany({ where: { removalRequestId: f.id } });
+        if (origin === "legacy sandbox")
+          await db.outboundEmail.updateMany({
+            where: { removalRequestId: f.id },
+            data: { provider: "SANDBOX" },
+          });
+      }
+      const responseId = await f.reply("CONFIRMED_COMPLETED");
+      const reply = await getOwnedResponse(f.actor, responseId);
+      expect.soft(reply.finding?.blocker).toBeTruthy();
+      await expect(
+        recordAccessFinding(f.actor, {
+          requestId: f.id,
+          responseId,
+          expectedReviewRevision: 1,
+          expectedFindingRevision: 0,
+          outcome: "HOLDS_DATA",
+          confirmationAccepted: true,
+        })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.accessFinding.count()).toBe(0);
+    }
+  );
+
   it("uses explicit answers, separate sources, append-only corrections and withdrawal without changing delivery", async () => {
     const f = await fixture();
     const first = await f.reply();
