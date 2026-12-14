@@ -46,6 +46,11 @@ the new version. Even a change in capitalization or a leading zero can matter
 when the masked preview looks the same. Renaming a private label alone does
 not change approval unless the label determines how the field can be used.
 
+An older draft may lack the information needed to verify the exact fields.
+Review its saved wording before choosing **Back to draft**, then **Regenerate
+from profile**. Check any custom edits you want to carry over. Approval of a
+previous version does not apply to a new one.
+
 Before posting, check the selected contact. A reviewed German postal route
 needs a verified destination with its own source. If that method is withdrawn,
 stop using the old letter. If you already posted it, you can still record the

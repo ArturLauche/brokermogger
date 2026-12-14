@@ -12,11 +12,11 @@ import { saveDraftAction, type DraftFields } from "./actions";
 export function DraftForm({
   initial,
   locale,
-  regenerateOnly = false,
+  regenerateOnly,
 }: {
   initial: DraftFields;
   locale: string | undefined;
-  regenerateOnly?: boolean;
+  regenerateOnly: "legacy" | "postal" | null;
 }) {
   const [state, action, pending] = useActionState(
     saveDraftAction,
@@ -29,8 +29,9 @@ export function DraftForm({
       <FormFeedback state={state} />
       {regenerateOnly ? (
         <p className="text-sm text-muted-foreground">
-          This postal route uses a reviewed template. Regenerate it with the selected
-          reply contact to prepare a new version.
+          {regenerateOnly === "legacy"
+            ? "This older draft cannot verify the exact fields used. Regenerate it and check the new letter. Reapply any edits you want to keep."
+            : "This postal route uses a reviewed template. Regenerate it with the selected reply contact to prepare a new version."}
         </p>
       ) : (
         <details className="group min-w-0">

@@ -666,6 +666,17 @@ describe("Germany postal access and erasure catalogue", () => {
       await expect(prepare()).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
       expect((await currentDraft()).id).toBe(draft.id);
       await setSource(method.sourceUrl);
+      const review = await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { lastVerifiedAt: null },
+      });
+      expect(review.lastVerifiedAt).toBeNull();
+      await expect(prepare()).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+      expect((await currentDraft()).id).toBe(draft.id);
+      await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { lastVerifiedAt: broker.lastVerifiedAt },
+      });
       await prepare();
       const reminder = await currentDraft();
       expect(reminder.id).not.toBe(draft.id);

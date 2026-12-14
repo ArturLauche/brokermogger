@@ -1,5 +1,6 @@
 import { REQUEST_CHANNEL_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { germanyPostalRight } from "@/lib/brokers/requirements";
+import { hasReviewedInputs } from "@/lib/requests/identity";
 import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,12 @@ export default async function EditDraftPage({
     germanyPostalRight(request.broker) ||
     (snapshot?.envelopeHash && readApprovalEnvelope(snapshot).postalReply)
   );
+  const regenerateOnly =
+    snapshot && !hasReviewedInputs(snapshot.variables)
+      ? "legacy"
+      : scopedPostal
+        ? "postal"
+        : null;
   const editable =
     (request.status === "DRAFT" || canTransition(request.status, "DRAFT", "USER")) &&
     !request.outboundEmails.length &&
@@ -90,10 +97,10 @@ export default async function EditDraftPage({
               initial={{
                 requestId: request.id,
                 previousSnapshotId: snapshot.id,
-                subject: scopedPostal ? "" : snapshot.subject,
-                body: scopedPostal ? "" : snapshot.body,
+                subject: regenerateOnly ? "" : snapshot.subject,
+                body: regenerateOnly ? "" : snapshot.body,
               }}
-              regenerateOnly={scopedPostal}
+              regenerateOnly={regenerateOnly}
               locale={snapshot.locale}
             />
           ) : (

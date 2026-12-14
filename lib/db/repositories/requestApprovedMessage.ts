@@ -55,7 +55,7 @@ export async function readReviewedMessageInTx(
       ? { fromAddress: envelope.fromAddress, replyTo: envelope.replyTo }
       : await sendingIdentityInTx(tx, request.userId)
   );
-  assertReviewedInputsCurrent(snapshot.variables, request.profile, identifiers);
+  assertReviewedInputsCurrent(snapshot.variables, request.profile, identifiers, purpose);
   // An older pending follow-up may still show the initial request's masks.
   // Never grant new approval against those fields or mutate an existing seal.
   if (

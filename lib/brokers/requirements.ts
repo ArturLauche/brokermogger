@@ -7,7 +7,11 @@ import type {
 } from "@prisma/client";
 import { requiresReviewedCoverage } from "./coverage";
 import { contactVerificationComplete, type ReadinessContact } from "./readiness";
-import { preferredContact } from "./sendable";
+import {
+  brokerSourceIssues,
+  preferredContact,
+  type BrokerSendableInput,
+} from "./sendable";
 
 export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
   acxiom:
@@ -56,13 +60,18 @@ type ReviewedBroker = {
   seedSources: readonly { sourceUrl: string | null }[];
 };
 
-type PostalBroker = ReviewedBroker & { contactMethods: readonly ReadinessContact[] };
+type PostalBroker = ReviewedBroker &
+  Pick<BrokerSendableInput, "lastVerifiedAt" | "sourceUrl" | "productionUnsafeFlag"> & {
+    contactMethods: readonly ReadinessContact[];
+  };
 
 /** A broker-level review does not certify a replaced or withdrawn destination. */
 function hasReviewedPostalMethod(broker: PostalBroker, now: Date) {
   const contact = preferredContact(broker);
   return (
     requiresReviewedCoverage(broker) &&
+    !broker.productionUnsafeFlag &&
+    !brokerSourceIssues(broker, now).length &&
     contact?.type === "POSTAL" &&
     contactVerificationComplete(contact, now)
   );
@@ -107,13 +116,14 @@ export function germanyPostalSuppressionRoute(
     broker.isDemoData ||
     jurisdictionCode !== "DE" ||
     requestType !== "SUPPRESSION" ||
-    channel !== "POSTAL" ||
     !broker.seedSources.some(({ sourceUrl }) =>
       Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES).some((url) => url === sourceUrl)
     )
   )
     return null;
-  return hasReviewedPostalMethod(broker, now) ? "reviewed" : "unverified";
+  return channel === "POSTAL" && hasReviewedPostalMethod(broker, now)
+    ? "reviewed"
+    : "unverified";
 }
 
 /** Public catalogue instructions; unknown legacy properties are not rendered as HTML. */

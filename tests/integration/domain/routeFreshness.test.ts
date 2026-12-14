@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -5,7 +6,11 @@ import {
   updateOwnedIdentifier,
   updateOwnedProfile,
 } from "@/lib/db/repositories/profiles";
-import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
+import { loadRequestForDecision } from "@/lib/db/repositories/requestDecision";
+import {
+  messageUseBlocker,
+  readReviewedMessageInTx,
+} from "@/lib/db/repositories/requestApprovedMessage";
 import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { createPreparedDrafts } from "@/lib/db/repositories/requestGeneration";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
@@ -13,7 +18,8 @@ import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
 import { systemActor } from "@/lib/permissions/actor";
 import { encryptedIdentifierFields } from "@/lib/profiles/fields";
-import { readSnapshotText } from "@/lib/requests/snapshot";
+import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
+import { readApprovalEnvelope, sealApprovalEnvelope } from "@/lib/requests/envelope";
 import { prepareRequestDrafts } from "@/lib/requests/generation";
 import {
   approveRequest,
@@ -107,6 +113,116 @@ async function usernameDraft() {
   };
   return { ...f, identifier, request, command };
 }
+
+// Model a restored envelope from the previous release without changing an
+// append-only row or opting out of any database protection.
+async function restoredDraft(custom: boolean) {
+  const f = await usernameDraft();
+  const saved = await db.requestSnapshot.findUniqueOrThrow({
+    where: { id: f.request.currentSnapshotId! },
+  });
+  const variables = saved.variables as Record<string, string>;
+  const old = custom
+    ? {
+        sendingIdentityDigest: variables.sendingIdentityDigest!,
+        followUpNumber: "0",
+        followUpKind: "FOLLOW_UP",
+      }
+    : Object.fromEntries(
+        Object.entries(variables).filter(
+          ([key]) => !["recipientDigest", "reviewedInputDigest"].includes(key)
+        )
+      );
+  const text = readSnapshotText(saved);
+  const id = randomUUID();
+  const previous = await db.requestSnapshot.create({
+    data: {
+      ...saved,
+      id,
+      version: saved.version + 1,
+      variables: old,
+      payloadEnc: encryptSnapshotText(id, text.subject, text.body),
+      ...sealApprovalEnvelope({ ...readApprovalEnvelope(saved), snapshotId: id }),
+    },
+  });
+  await db.removalRequest.update({
+    where: { id: f.request.id },
+    data: { currentSnapshotId: id },
+  });
+  return { ...f, previous };
+}
+
+describe("pre-upgrade letter review", () => {
+  it("preserves approved stock envelopes and allows history when a custom letter lacks recipient proof", async () => {
+    const f = await fixture("POSTAL");
+    await approveRequest(f.actor, f.command);
+    await db.$transaction(async (tx) => {
+      const current = await loadRequestForDecision(
+        tx,
+        f.actor,
+        f.request.id,
+        "request:recordOutcome"
+      );
+      const snap = await tx.requestSnapshot.findUniqueOrThrow({
+        where: { id: current.approvedSnapshotId! },
+      });
+      const stock = { ...snap, variables: { "broker.name": current.broker.legalName } };
+      const custom = { ...snap, variables: { followUpNumber: "0" } };
+      await expect(
+        readReviewedMessageInTx(tx, current, stock, "download")
+      ).resolves.toMatchObject({ text: { body: f.request.snapshots[0]!.body } });
+      await expect(
+        readReviewedMessageInTx(tx, current, custom, "download")
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(
+        readReviewedMessageInTx(tx, current, custom, "history")
+      ).resolves.toMatchObject({ text: { body: f.request.snapshots[0]!.body } });
+    });
+    expect((await getOwnedRequest(f.actor, f.request.id)).approvedSnapshotId).toBe(
+      f.request.currentSnapshotId
+    );
+  });
+  it.each(["approval", "editing"])(
+    "requires regeneration before %s if an exact input is unverifiable",
+    async (action) => {
+      const f = await restoredDraft(action === "editing");
+      const changed = await updateOwnedIdentifier(f.actor, f.identifier.id, {
+        type: "USERNAME",
+        value: "Ownerabc",
+      });
+      expect(changed.maskedPreview).toBe(f.identifier.maskedPreview);
+      expect(changed.valueBi).toBe(f.identifier.valueBi);
+      const attempt =
+        action === "editing"
+          ? editRequestDraft(f.actor, {
+              requestId: f.request.id,
+              previousSnapshotId: f.previous.id,
+              subject: "Access",
+              body: "My account is OwnerAbc. Please provide all records.",
+            })
+          : approveRequest(f.actor, {
+              ...f.command,
+              envelopeHash: f.previous.envelopeHash,
+            });
+      await expect(attempt).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(
+        await messageUseBlocker(f.actor, f.request.id, f.previous.id, "approval")
+      ).toBe("CONFLICT");
+      expect(await db.outboundEmail.count()).toBe(0);
+      expect(await db.requestSnapshot.count()).toBe(2);
+      await regenerateRequestDraft(f.actor, f.request.id, f.previous.id);
+      const current = (await getOwnedRequest(f.actor, f.request.id)).snapshots[0]!;
+      expect(current.body).toContain("Ownerabc");
+      expect(
+        readSnapshotText(
+          await db.requestSnapshot.findUniqueOrThrow({ where: { id: f.previous.id } })
+        ).body
+      ).toContain("OwnerAbc");
+      await approveRequest(f.actor, { ...f.command, envelopeHash: current.envelopeHash });
+      expect(await db.outboundEmail.count()).toBe(1);
+    }
+  );
+});
 
 describe("exact reviewed values", () => {
   it.each([

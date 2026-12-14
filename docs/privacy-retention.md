@@ -19,8 +19,12 @@ New snapshots keep a keyed digest of the exact profile name, contact email
 and selected identifiers, including a separate Vault reply contact when used.
 This catches changes that the search indexes deliberately treat as equivalent.
 The digest adds no plaintext values to the snapshot metadata. It is omitted
-from account exports and removed with the snapshot. Existing seals keep their
-original envelope checks. No historical message or approval is rewritten.
+from account exports and removed with the snapshot. Older drafts without
+this information require regeneration before a new approval or text edit.
+Existing approvals keep their original envelope and consent checks. A live
+delivery still needs evidence of the originally reviewed recipient. Earlier
+custom edits can lack that evidence and need a new review. Posted letters
+stay in the historical record. No saved message or approval is rewritten.
 
 Upgrade the app and worker together so both recheck the same inputs. Pause
 dispatch before a rollback. An older worker cannot verify the additional

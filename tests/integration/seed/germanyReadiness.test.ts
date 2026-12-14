@@ -133,51 +133,90 @@ describe("Germany route inventory", () => {
     expect(await choices()).toContain(broker.id);
   });
 
-  it("blocks regeneration after the selected postal contact loses verification", async () => {
-    const { actor, profile, input } = await install();
-    const broker = await db.broker.update({
-      where: { slug: "az-direct" },
-      data: { isActive: true },
-    });
-    const address = await addIdentifier(actor, profile.id, {
-      type: "POSTAL_ADDRESS",
-      value: "Sample Street 1, 12345 Sample City, Germany",
-    });
-    const {
-      requestIds: [id],
-    } = await generateRequests(actor, {
-      ...input,
-      brokerIds: [broker.id],
-      requestType: "SUPPRESSION",
-      identifierIds: [address.id],
-    });
-    const before = await getOwnedRequest(actor, id!);
-    const method = await db.brokerContactMethod.findFirstOrThrow({
-      where: { brokerId: broker.id, type: "POSTAL", isActive: true },
-    });
-    const toggle = (isVerified: boolean) =>
-      db.brokerContactMethod.update({
-        where: { id: method.id },
-        data: { isVerified },
+  it.each([
+    "unverified contact",
+    "no source",
+    "no review date",
+    "unsafe record",
+    "retired contact",
+    "different channel",
+  ] as const)(
+    "blocks regeneration after the selected postal method changes (%s)",
+    async (reason) => {
+      const { actor, profile, input } = await install();
+      const broker = await db.broker.update({
+        where: { slug: "az-direct" },
+        data: { isActive: true },
       });
-    await toggle(false);
-    expect(
-      (await listGermanyReadiness(maintainer)).find((row) => row.broker?.id === broker.id)
-        ?.status
-    ).toBe("Blocked");
-    await expect(
-      regenerateRequestDraft(actor, id!, before.currentSnapshotId!)
-    ).rejects.toMatchObject({
-      code: "BROKER_NOT_SENDABLE",
-    });
-    expect((await getOwnedRequest(actor, id!)).currentSnapshotId).toBe(
-      before.currentSnapshotId
-    );
-    expect(await db.requestSnapshot.count()).toBe(1);
-    await toggle(true);
-    await regenerateRequestDraft(actor, id!, before.currentSnapshotId!);
-    expect(await db.requestSnapshot.count()).toBe(2);
-  });
+      const address = await addIdentifier(actor, profile.id, {
+        type: "POSTAL_ADDRESS",
+        value: "Sample Street 1, 12345 Sample City, Germany",
+      });
+      const {
+        requestIds: [id],
+      } = await generateRequests(actor, {
+        ...input,
+        brokerIds: [broker.id],
+        requestType: "SUPPRESSION",
+        identifierIds: [address.id],
+      });
+      const before = await getOwnedRequest(actor, id!);
+      const method = await db.brokerContactMethod.findFirstOrThrow({
+        where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+      });
+      const toggle = async (restore: boolean) => {
+        if (
+          reason === "no source" ||
+          reason === "no review date" ||
+          reason === "unsafe record"
+        ) {
+          await db.broker.update({
+            where: { id: broker.id },
+            data: {
+              sourceUrl: !restore && reason === "no source" ? null : broker.sourceUrl,
+              lastVerifiedAt:
+                !restore && reason === "no review date" ? null : broker.lastVerifiedAt,
+              productionUnsafeFlag:
+                !restore && reason === "unsafe record"
+                  ? true
+                  : broker.productionUnsafeFlag,
+            },
+          });
+        } else {
+          await db.brokerContactMethod.update({
+            where: { id: method.id },
+            data: {
+              isVerified: restore || reason !== "unverified contact",
+              isActive: restore || reason !== "retired contact",
+              type: !restore && reason === "different channel" ? "EMAIL" : method.type,
+              value:
+                !restore && reason === "different channel"
+                  ? "route@example.org"
+                  : method.value,
+            },
+          });
+        }
+      };
+      await toggle(false);
+      expect(
+        (await listGermanyReadiness(maintainer)).find(
+          (row) => row.broker?.id === broker.id
+        )?.status
+      ).toBe("Blocked");
+      await expect(
+        regenerateRequestDraft(actor, id!, before.currentSnapshotId!)
+      ).rejects.toMatchObject({
+        code: "BROKER_NOT_SENDABLE",
+      });
+      expect((await getOwnedRequest(actor, id!)).currentSnapshotId).toBe(
+        before.currentSnapshotId
+      );
+      expect(await db.requestSnapshot.count()).toBe(1);
+      await toggle(true);
+      await regenerateRequestDraft(actor, id!, before.currentSnapshotId!);
+      expect(await db.requestSnapshot.count()).toBe(2);
+    }
+  );
 
   it("checks a withdrawn rule even if another instance warmed the catalogue cache", async () => {
     await install();
