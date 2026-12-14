@@ -13,6 +13,19 @@ Brokermogger stores the minimum needed to prepare and prove a privacy request.
 
 Not collected by default: date of birth, government ID, biometrics, financial data, children's data.
 
+### Checks on saved letters
+
+New snapshots keep a keyed digest of the exact profile name, contact email
+and selected identifiers, including a separate Vault reply contact when used.
+This catches changes that the search indexes deliberately treat as equivalent.
+The digest adds no plaintext values to the snapshot metadata. It is omitted
+from account exports and removed with the snapshot. Existing seals keep their
+original envelope checks. No historical message or approval is rewritten.
+
+Upgrade the app and worker together so both recheck the same inputs. Pause
+dispatch before a rollback. An older worker cannot verify the additional
+digest on newer letters.
+
 ## Retention defaults
 
 From `lib/config/systemSettings.ts`:

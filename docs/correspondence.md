@@ -37,6 +37,21 @@ need your own submission and a separate record of the date. If the route or
 profile changed, repeat the selection. No result or an empty list says
 anything about which companies hold a record for you.
 
+## When to review a letter again
+
+The summary lists template fields and selected matching details. Reveal the
+saved subject and body to check the exact wording, including any edits. If
+you change a selected value in the Vault, regenerate the letter and review
+the new version. Even a change in capitalization or a leading zero can matter
+when the masked preview looks the same. Renaming a private label alone does
+not change approval unless the label determines how the field can be used.
+
+Before posting, check the selected contact. A reviewed German postal route
+needs a verified destination with its own source. If that method is withdrawn,
+stop using the old letter. If you already posted it, you can still record the
+submission and receipt dates against the approved copy as long as your access,
+consent and matching details remain valid. Recording a date sends nothing.
+
 ## Recording an access finding
 
 Open a reply to the submitted access request and check its source. Confirm the
