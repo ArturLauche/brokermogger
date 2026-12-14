@@ -117,22 +117,23 @@ export async function persistRequestReceipt(
       timeZone: request.user.timezone,
     });
     const targetChanged = clock.deadlineAt?.getTime() !== request.deadlineAt?.getTime();
-    const pending = targetChanged
+    // A failed or operator-cancelled attempt can still own the next slot.
+    // The pinned origin, not the lease status, identifies automatic preparation.
+    const preparation = targetChanged
       ? await tx.backgroundJob.findFirst({
           where: {
             idempotencyKey: `follow-up:${request.id}:${request.followUpCount + 1}`,
             type: "PREPARE_FOLLOW_UP",
             relatedUserId: request.userId,
             relatedRequestId: request.id,
-            status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
           },
           select: { id: true, payloadJson: true },
         })
       : null;
-    const work = pending
-      ? readFollowUpWork(pending.payloadJson, request.id, request.followUpCount + 1)
+    const work = preparation
+      ? readFollowUpWork(preparation.payloadJson, request.id, request.followUpCount + 1)
       : null;
-    const cancelledAutomatic = !!pending && work?.origin === "DEADLINE";
+    const obsoleteId = work?.origin === "DEADLINE" ? preparation?.id : null;
     if (targetChanged) {
       // Only the old response target was superseded. The owner's separate
       // reminder and any explicitly requested preparation still apply.
@@ -150,7 +151,7 @@ export async function persistRequestReceipt(
           relatedRequestId: request.id,
           AND: supersededRequestWorkWhere,
           OR: [
-            ...(cancelledAutomatic ? [{ id: pending!.id }] : []),
+            ...(obsoleteId ? [{ id: obsoleteId }] : []),
             {
               type: "RECHECK_REMINDER",
               idempotencyKey: {
@@ -179,7 +180,7 @@ export async function persistRequestReceipt(
     }
     let currentStatus = request.status;
     if (
-      (cancelledAutomatic && request.status === "FOLLOW_UP_SCHEDULED") ||
+      (obsoleteId && request.status === "FOLLOW_UP_SCHEDULED") ||
       (request.status === "NO_RESPONSE" &&
         (!clock.deadlineAt || clock.deadlineAt > new Date()))
     ) {
@@ -202,7 +203,7 @@ export async function persistRequestReceipt(
           deadlineWarningForAt: null,
           deadlineHandledForAt: null,
           deadlineHandledFollowUpCount: null,
-          ...(cancelledAutomatic ? { nextFollowUpAt: null } : {}),
+          ...(obsoleteId ? { nextFollowUpAt: null } : {}),
         },
       });
     await appendRequestEventInTx(tx, {

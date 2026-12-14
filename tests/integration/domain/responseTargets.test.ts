@@ -156,6 +156,41 @@ describe("persisted response clocks and recorded receipts", () => {
     }
   );
 
+  it.each(["FAILED", "CANCELLED"] as const)(
+    "releases the obsolete preparation slot after a %s automatic attempt",
+    async (status) => {
+      const f = await leasedDeadlineNotice(-14);
+      const scheduled = await getOwnedRequest(f.actor, f.requestId);
+      expect(scheduled.status).toBe("FOLLOW_UP_SCHEDULED");
+      const where = { idempotencyKey: `follow-up:${f.requestId}:1` };
+      await testPrisma.backgroundJob.update({
+        where,
+        data: {
+          status,
+          lockedAt: null,
+          lockedBy: null,
+          lockExpiresAt: null,
+          leaseToken: null,
+        },
+      });
+      await recordRequestReceipt(f.actor, correction(scheduled, f.today));
+      expect(await getOwnedRequest(f.actor, f.requestId)).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        nextFollowUpAt: null,
+        currentSnapshotId: scheduled.currentSnapshotId,
+      });
+      expect((await testPrisma.backgroundJob.findUniqueOrThrow({ where })).status).toBe(
+        "CANCELLED"
+      );
+      expect(await f.readReminder()).toEqual(f.reminder);
+      await prepareFollowUp(f.actor, f.requestId, "FOLLOW_UP");
+      expect(await testPrisma.backgroundJob.findUnique({ where })).toMatchObject({
+        status: "PENDING",
+        payloadJson: { origin: "MANUAL" },
+      });
+    }
+  );
+
   it("cancels an obsolete automatic preparation and fences its worker when receipt moves the target into the future", async () => {
     const f = await prepared();
     await submit(f);
