@@ -5,12 +5,15 @@ import {
   assertEnvelopeMatchesRequest,
   readApprovalEnvelope,
   currentSendingIdentity,
+  matchingPreviews,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
 import {
   isAwaitingDraftReview,
   matchesApprovedSnapshot,
 } from "@/lib/requests/actionAvailability";
+import { canonicalJson } from "@/lib/security/crypto";
+import { hasRequestIdentity } from "@/lib/requests/identity";
 import { readSnapshotText } from "@/lib/requests/snapshot";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { sendingIdentityInTx } from "./inboundMailboxes";
@@ -39,7 +42,7 @@ export async function readReviewedMessageInTx(
       id: { in: request.includedIdentifierIds },
       deletedAt: null,
     },
-    select: snapshotIdentifierSelect,
+    select: { ...snapshotIdentifierSelect, maskedPreview: true },
   });
   assertEnvelopeMatchesRequest(
     envelope,
@@ -50,6 +53,25 @@ export async function readReviewedMessageInTx(
       ? currentSendingIdentity()
       : await sendingIdentityInTx(tx, request.userId)
   );
+  // An older pending follow-up may still show the initial request's masks.
+  // Never grant new approval against those fields or mutate an existing seal.
+  if (
+    purpose === "approval" &&
+    (!hasRequestIdentity(request.profile) ||
+      (request.followUpCount > 0 &&
+        canonicalJson(request.includedIdentifiers) !==
+          canonicalJson(
+            matchingPreviews(
+              request.includedIdentifierIds,
+              identifiers,
+              envelope.postalReply
+            )
+          )))
+  )
+    throw new AppError({
+      code: "CONFLICT",
+      message: "The matching details changed. Regenerate the draft and review it again.",
+    });
   const household = assertCurrentProfileConsent(request.profile);
   if (purpose !== "history") {
     if (request.followUpCount > 0) await assertFollowUpCurrentInTx(tx, request);

@@ -3,7 +3,7 @@ import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import {
   germanyPostalRight,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
-  isGermanyPostalSuppressionPilot,
+  germanyPostalSuppressionRoute,
   POSTAL_MATCHING_PROVENANCE,
 } from "@/lib/brokers/requirements";
 import { selectRequestDelivery, type RequestDelivery } from "@/lib/brokers/sendable";
@@ -58,6 +58,18 @@ export function assertCurrentRecipient(
 ) {
   const { broker } = request;
   assertBrokerRequestCompatible(broker, request.jurisdictionId, request.requestType);
+  if (
+    germanyPostalSuppressionRoute(broker, {
+      jurisdictionCode: request.jurisdiction.code,
+      requestType: request.requestType,
+      channel: request.channel,
+    }) === "unverified"
+  )
+    throw new AppError({
+      code: "BROKER_NOT_SENDABLE",
+      message:
+        "This Germany postal suppression method needs verification before it can be used.",
+    });
   const selected = selectRequestDelivery(broker);
   if (
     (!preparing && !selected.destinationValue) ||
@@ -117,11 +129,12 @@ export async function assertCurrentTemplateInTx(
     requestType,
     jurisdictionId,
     channel,
-    germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, {
-      jurisdictionCode: request.jurisdiction.code,
-      requestType,
-      channel,
-    }),
+    germanyPostalSuppressionPilot:
+      germanyPostalSuppressionRoute(broker, {
+        jurisdictionCode: request.jurisdiction.code,
+        requestType,
+        channel,
+      }) === "reviewed",
     germanyPostalRight: germanyPostalRight(broker),
   };
   const effective = await findPublishedTemplate(selection, tx);

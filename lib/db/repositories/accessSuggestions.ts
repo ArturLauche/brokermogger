@@ -15,6 +15,7 @@ import { prisma } from "@/lib/db/client";
 import { pageInputSchema, readTimeCursor } from "@/lib/pagination";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
+import { hasRequestIdentity } from "@/lib/requests/identity";
 import { isReplyIdentifier } from "@/lib/requests/postalReply";
 import { deliveryVariables, recipientDigest } from "@/lib/requests/rendering";
 import { sha256Hex } from "@/lib/security/crypto";
@@ -88,7 +89,7 @@ function suggestion(
   const contact = preferredContact(row);
   if (!choice || !contact?.sourceUrl || !row.lastVerifiedAt || !contact.verifiedAt)
     return null;
-  if (!profile.contactEmailBi || !profile.identifiers.length) return null;
+  if (!hasRequestIdentity(profile) || !profile.identifiers.length) return null;
   const right = germanyPostalRight(row);
   if (
     right &&
@@ -137,8 +138,10 @@ export async function listAccessSuggestions(
   const input = parseWithSchema(pageInputSchema.strict(), raw);
   const profile = await accessProfile(actor, profileId);
   const initial = await getInitialBrokerContext(profile, "current");
-  const context = await accessChoiceContext(initial);
   const jurisdiction = initial.resolved.jurisdiction.name;
+  if (!hasRequestIdentity(profile))
+    return { jurisdiction, items: [], nextCursor: null, needsIdentity: true };
+  const context = await accessChoiceContext(initial);
   if (!context) return { jurisdiction, items: [], nextCursor: null };
   const now = new Date();
   const candidates = brokerChoiceCandidates(context, "recommended", now);

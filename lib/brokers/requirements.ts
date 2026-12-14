@@ -83,20 +83,22 @@ export function allowsGermanyPostalRight(
   );
 }
 
-/** The source provenance survives directory activation and template changes. */
-export function isGermanyPostalSuppressionPilot(
+/** Downgrading a pilot method must not turn it into a generic suppression letter. */
+export function germanyPostalSuppressionRoute(
   broker: ReviewedBroker,
   { jurisdictionCode, requestType, channel }: RequestRoute
 ) {
-  return (
-    jurisdictionCode === "DE" &&
-    requestType === "SUPPRESSION" &&
-    channel === "POSTAL" &&
-    broker.seedSources.some(({ sourceUrl }) =>
+  if (
+    broker.isDemoData ||
+    jurisdictionCode !== "DE" ||
+    requestType !== "SUPPRESSION" ||
+    channel !== "POSTAL" ||
+    !broker.seedSources.some(({ sourceUrl }) =>
       Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES).some((url) => url === sourceUrl)
-    ) &&
-    requiresReviewedCoverage(broker)
-  );
+    )
+  )
+    return null;
+  return requiresReviewedCoverage(broker) ? "reviewed" : "unverified";
 }
 
 /** Public catalogue instructions; unknown legacy properties are not rendered as HTML. */

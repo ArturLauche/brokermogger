@@ -15,6 +15,7 @@ import {
   profileIdentityDigest,
   identifierDigest,
   currentSendingIdentity,
+  matchingPreviews,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
 import { randomUUID } from "node:crypto";
@@ -381,7 +382,7 @@ export async function insertSnapshot(
       id: { in: request.includedIdentifierIds },
       deletedAt: null,
     },
-    select: snapshotIdentifierSelect,
+    select: { ...snapshotIdentifierSelect, maskedPreview: true },
   });
   if (
     input.profileDigest !== profileIdentityDigest(request.profile) ||
@@ -432,7 +433,8 @@ export async function insertSnapshot(
     legalRuleVersionId: input.legalRuleVersionId,
     followUpNumber,
   });
-  return tx.requestSnapshot.create({
+  await tx.requestSnapshot.create({
+    select: { id: true },
     data: {
       id,
       removalRequestId: input.removalRequestId,
@@ -449,6 +451,14 @@ export async function insertSnapshot(
       createdByUserId: input.createdByUserId,
     },
   });
+  return {
+    currentSnapshotId: id,
+    includedIdentifiers: matchingPreviews(
+      request.includedIdentifierIds,
+      identifiers,
+      input.postalReply
+    ),
+  };
 }
 
 export async function patchRequest(

@@ -37,7 +37,6 @@ export interface PreparedDraft {
   destinationType: ContactMethodType | null;
   destinationValue: string | null;
   includedIdentifierIds: string[];
-  includedIdentifiers: { type: string; masked: string }[];
   externalReference: string;
   sendableReasons: string[];
   snapshot: Omit<SnapshotInput, "removalRequestId" | "createdByUserId" | "version">;
@@ -187,7 +186,7 @@ export async function createPreparedDrafts(
           );
           await tx.removalRequest.update({
             where: { id: draft.id },
-            data: { currentSnapshotId: stored.id },
+            data: stored,
           });
           await appendRequestEventInTx(tx, {
             removalRequestId: draft.id,

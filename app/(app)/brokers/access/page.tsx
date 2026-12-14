@@ -136,6 +136,12 @@ export default async function AccessSuggestionsPage({
       );
     throw error;
   }
+  if ("needsIdentity" in page && page.needsIdentity)
+    return setup(
+      "Add your full name and contact email so a broker can match your details and reply. Your profile label stays in this workspace.",
+      `/vault/profiles/${encodeURIComponent(active.id)}/edit`,
+      "Review profile details"
+    );
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {header}

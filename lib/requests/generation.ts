@@ -8,7 +8,7 @@ import {
   allowsGermanyPostalRight,
   germanyPostalRight,
   isCompanyNameIdentifier,
-  isGermanyPostalSuppressionPilot,
+  germanyPostalSuppressionRoute,
 } from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
@@ -61,7 +61,7 @@ import {
   assertBrokerRequestCompatible,
   confirmedRequestCoverage,
 } from "@/lib/brokers/coverage";
-import { decryptField } from "@/lib/security/crypto";
+import { readRequestIdentity } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
 import {
@@ -149,27 +149,7 @@ export async function prepareRequestDrafts(
     });
   }
 
-  const legalName = profile.legalNameEnc
-    ? decryptField(profile.legalNameEnc, {
-        table: "UserProfile",
-        column: "legalNameEnc",
-        recordId: profile.id,
-      })
-    : profile.displayName;
-  const contactEmail = profile.contactEmailEnc
-    ? decryptField(profile.contactEmailEnc, {
-        table: "UserProfile",
-        column: "contactEmailEnc",
-        recordId: profile.id,
-      })
-    : null;
-
-  if (!contactEmail) {
-    throw new AppError({
-      code: "VALIDATION_FAILED",
-      message: "This profile needs a contact email before a request can be generated.",
-    });
-  }
+  const { legalName, contactEmail } = readRequestIdentity(profile);
 
   const drafts: PreparedDraft[] = [];
   const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -198,7 +178,11 @@ export async function prepareRequestDrafts(
       channel: delivery.channel,
     };
     const postalRight = germanyPostalRight(broker);
-    if (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+    const suppression = germanyPostalSuppressionRoute(broker, route);
+    if (
+      suppression === "unverified" ||
+      (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+    )
       throw new AppError({
         code: "BROKER_NOT_SENDABLE",
         message:
@@ -208,7 +192,7 @@ export async function prepareRequestDrafts(
       broker,
       coverage,
       delivery,
-      germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, route),
+      germanyPostalSuppressionPilot: suppression === "reviewed",
       postalRight,
     };
   });
@@ -410,10 +394,6 @@ export async function prepareRequestDrafts(
       manualReviewRequired: review.required,
       manualReviewReasons: review.reasons,
       includedIdentifierIds: disclosedIdentifiers.map((item) => item.id),
-      includedIdentifiers: selectedIdentifiers.map((item) => ({
-        type: item.type,
-        masked: item.maskedPreview,
-      })),
       externalReference: reference,
       sendableReasons: sendable.reasons,
       snapshot: {

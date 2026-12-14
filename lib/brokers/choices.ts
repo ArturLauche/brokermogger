@@ -7,7 +7,7 @@ import { contactVerificationComplete, type BrokerReadinessInput } from "./readin
 import {
   allowsGermanyPostalRight,
   germanyPostalRight,
-  isGermanyPostalSuppressionPilot,
+  germanyPostalSuppressionRoute,
   type GermanyPostalRight,
 } from "./requirements";
 import {
@@ -65,7 +65,9 @@ export function brokerChoice(
     requestType: context.requestType,
     channel,
   };
-  const germanyPostalSuppressionPilot = isGermanyPostalSuppressionPilot(broker, route);
+  const suppression = germanyPostalSuppressionRoute(broker, route);
+  if (suppression === "unverified") return null;
+  const germanyPostalSuppressionPilot = suppression === "reviewed";
   const postalRight = germanyPostalRight(broker);
   const templateAvailable = postalRight
     ? context.postalRightTemplateAvailable &&

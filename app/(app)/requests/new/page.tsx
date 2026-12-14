@@ -13,6 +13,7 @@ import {
   listEligibleContextsForBroker,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
+import { hasRequestIdentity } from "@/lib/requests/identity";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { isCompanyNameIdentifier } from "@/lib/brokers/requirements";
 import { env } from "@/lib/config/env";
@@ -93,6 +94,25 @@ export default async function NewRequestPage({
       </div>
     );
   }
+  if (!hasRequestIdentity(profile))
+    return (
+      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+        {header}
+        <Alert>
+          <AlertTitle>Complete your profile details</AlertTitle>
+          <AlertDescription>
+            Add your full name and contact email so the broker can match your details and
+            reply. Your profile label stays in this workspace.{" "}
+            <Link
+              className="underline"
+              href={`/vault/profiles/${encodeURIComponent(profile.id)}/edit`}
+            >
+              Review profile details
+            </Link>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
   if (
     discovering &&
     Object.keys(params).some((key) => key !== "access" && key !== "route")

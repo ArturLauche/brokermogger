@@ -129,6 +129,25 @@ export const snapshotIdentifierSelect = {
   label: true,
 } as const;
 
+/** The reply contact has its own disclosure. Keep the letter's matching fields
+ * in selection order even when the database returns them in a different order. */
+export function matchingPreviews(
+  ids: readonly string[],
+  identifiers: readonly { id: string; type: IdentifierType; maskedPreview: string }[],
+  postalReply?: PostalReply
+) {
+  const indexed = new Map(identifiers.map((row) => [row.id, row]));
+  return (postalReply ? [postalReply.matchingIdentifierId] : ids).map((id) => {
+    const row = indexed.get(id);
+    if (!row)
+      throw new AppError({
+        code: "CONFLICT",
+        message: "A matching detail is no longer available. Regenerate the draft.",
+      });
+    return { type: row.type, masked: row.maskedPreview };
+  });
+}
+
 export function identifierDigest(
   identifiers: readonly DigestIdentifier[],
   postalReply?: PostalReply

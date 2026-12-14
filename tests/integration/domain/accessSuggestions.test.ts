@@ -4,6 +4,7 @@ import {
   requireAccessSuggestion,
 } from "@/lib/db/repositories/accessSuggestions";
 import { timeCursor } from "@/lib/pagination";
+import { eraseProfileContent } from "@/lib/db/repositories/profileErasure";
 import { addIdentifier } from "@/lib/db/repositories/profiles";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
@@ -249,7 +250,7 @@ describe("catalogue access suggestions", () => {
     expect(await db.backgroundJob.count({ where: { type: "SEND_REQUEST" } })).toBe(0);
   });
 
-  it("only offers the opted-in German access method with its matching detail and reply option", async () => {
+  async function germanAccessChoice() {
     const { actor, profile, identifier, input } = await workflowFixture({
       brokerCount: 0,
     });
@@ -276,17 +277,35 @@ describe("catalogue access suggestions", () => {
       },
     ]);
     const selection = { brokerId: broker.id, route: items[0]!.route };
-    const result = await generateRequests(
-      actor,
-      {
-        ...input,
-        brokerIds: [broker.id],
-        requestType: "ACCESS",
-        identifierIds: [employer.id],
-        replyContactId: identifier.id,
-      },
-      selection
-    );
+    const request = {
+      ...input,
+      brokerIds: [broker.id],
+      requestType: "ACCESS",
+      identifierIds: [employer.id],
+      replyContactId: identifier.id,
+    };
+    return { actor, profile, broker, list, selection, request };
+  }
+
+  it("never substitutes a profile label after erasure of the primary name", async () => {
+    const { actor, profile, list, selection, request } = await germanAccessChoice();
+    const name = await db.profileIdentifier.findFirstOrThrow({
+      where: { profileId: profile.id, type: "FULL_NAME", isPrimary: true },
+    });
+    await eraseProfileContent(actor, profile.id, name.id);
+    expect.soft((await list()).items).toHaveLength(0);
+    await expect
+      .soft(requireAccessSuggestion(actor, profile.id, selection))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    await expect
+      .soft(generateRequests(actor, request))
+      .rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(await db.requestSnapshot.count()).toBe(0);
+  });
+
+  it("only offers the opted-in German access method with its matching detail and reply option", async () => {
+    const { actor, broker, selection, request } = await germanAccessChoice();
+    const result = await generateRequests(actor, request, selection);
     const draft = await getOwnedRequest(actor, result.requestIds[0]!);
     expect(draft).toMatchObject({
       brokerId: broker.id,

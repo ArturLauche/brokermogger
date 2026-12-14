@@ -1,6 +1,10 @@
 import type { RequestType } from "@prisma/client";
 import { brokerChoice } from "@/lib/brokers/choices";
-import { confirmedRequestCoverage, requestCoverage } from "@/lib/brokers/coverage";
+import {
+  confirmedRequestCoverage,
+  requestCoverage,
+  requiresReviewedCoverage,
+} from "@/lib/brokers/coverage";
 import { contactVerificationComplete } from "@/lib/brokers/readiness";
 import {
   GERMANY_POSTAL_RIGHTS,
@@ -190,6 +194,12 @@ export async function listGermanyReadiness(actor: ActorContext) {
         return {
           status: "Blocked",
           reason: "Confirm this request type in the Germany coverage record.",
+        };
+      if (!requiresReviewedCoverage(broker))
+        return {
+          status: "Blocked",
+          reason:
+            "Verify the request method. A verified contact alone does not establish a postal route.",
         };
       if (choice?.route !== "manual")
         return {

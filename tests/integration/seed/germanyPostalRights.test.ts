@@ -619,6 +619,9 @@ describe("Germany postal access and erasure catalogue", () => {
         currentSnapshotId: draft.id,
       });
       await move("DE");
+      const changeEmployer = (value: string) =>
+        updateOwnedIdentifier(actor, matching.id, { type: "EMPLOYER", value });
+      const changed = isAccess ? await changeEmployer("North GmbH") : null;
       await prepareFollowUp(actor, id!);
       const [job] = await claimDueJobs("synthetic-postal-follow-up", 1);
       await prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
@@ -628,10 +631,33 @@ describe("Germany postal access and erasure catalogue", () => {
         `Please reply in writing to ${replyValue} and confirm`
       );
       expect(reminder.body).toContain(
-        isAccess ? `Employer name: ${companyName}` : `Postal address: ${postalAddress}`
+        isAccess ? "Employer name: North GmbH" : `Postal address: ${postalAddress}`
       );
+      const checkMask = async (masked: string) => {
+        expect
+          .soft((await getOwnedRequest(actor, id!)).includedIdentifiers)
+          .toEqual([{ type: "EMPLOYER", masked }]);
+      };
+      if (changed) {
+        await checkMask(changed.maskedPreview);
+        // Simulate a pre-upgrade follow-up with the original letter's display fields.
+        await testPrisma.removalRequest.update({
+          where: { id: id! },
+          data: {
+            includedIdentifiers: [
+              { type: matching.type, masked: matching.maskedPreview },
+            ],
+          },
+        });
+        await expect.soft(approve()).rejects.toMatchObject({ code: "CONFLICT" });
+      }
+      const revised = isAccess ? await changeEmployer("West AG") : null;
       await regenerateRequestDraft(actor, id!, reminder.id);
       const regeneratedReminder = await currentDraft();
+      if (revised) {
+        expect(regeneratedReminder.body).toContain("Employer name: West AG");
+        await checkMask(revised.maskedPreview);
+      }
       expect(readApprovalEnvelope(regeneratedReminder).postalReply).toEqual(
         envelope.postalReply
       );

@@ -210,6 +210,32 @@ test("finds one access route, rejects a stale choice and records a reply finding
     await expect(complete).toHaveCount(0);
     expect(await requestStatus()).toBe("COMPLETED");
     expect(await findings()).toBe(0);
+
+    // Clearing the primary name leaves the private profile label intact.
+    await page.goto("/vault");
+    await page.getByRole("button", { name: /^Delete full name / }).press("Enter");
+    const deletion = page.getByRole("alertdialog", { name: "Delete this identifier?" });
+    await deletion.getByLabel(/Type .* to confirm/).fill("DELETE");
+    await deletion.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page).toHaveURL(/saved=removed/);
+    const repair = page.getByRole("link", { name: "Review profile details" });
+    for (const path of ["/brokers/access", "/requests/new"]) {
+      await page.goto(path);
+      await expect(repair).toBeVisible();
+      await expect(
+        page.getByText(/Your profile label stays in this workspace/)
+      ).toBeVisible();
+      await expect(prepare).toHaveCount(0);
+    }
+    await repair.press("Enter");
+    await page.getByRole("button", { name: "Reveal to edit" }).press("Enter");
+    const fullName = page.getByLabel("Full legal name", { exact: true });
+    await expect(fullName).toHaveValue("");
+    await fullName.fill("Alex Access");
+    await page.getByRole("button", { name: "Save profile", exact: true }).click();
+    await expect(page).toHaveURL(/saved=profile/);
+    await page.goto("/brokers/access");
+    await expect(page.getByText(/reviewed access route for Germany/)).toBeVisible();
     expect(external).toEqual([]);
   } finally {
     if (brokerId)

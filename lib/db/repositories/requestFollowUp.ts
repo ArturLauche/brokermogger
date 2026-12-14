@@ -525,7 +525,7 @@ export async function commitFollowUpDraft(
     await tx.removalRequest.update({
       where: { id: request.id },
       data: {
-        currentSnapshotId: snapshot.id,
+        ...snapshot,
         followUpCount: input.followUpNumber,
         nextFollowUpAt: null,
         templateVersionId: input.snapshot.templateVersionId,

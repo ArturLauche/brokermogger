@@ -38,7 +38,7 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import type { JobLease } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
-import { decryptField } from "@/lib/security/crypto";
+import { readRequestIdentity } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 
 import {
@@ -127,27 +127,7 @@ export async function renderFollowUpSnapshot(
 ) {
   followUpKindSchema.parse(kind);
   const profile = await getOwnedProfile(actor, request.profileId);
-  const contactEmail = profile.contactEmailEnc
-    ? decryptField(profile.contactEmailEnc, {
-        table: "UserProfile",
-        column: "contactEmailEnc",
-        recordId: profile.id,
-      })
-    : null;
-  const legalName = profile.legalNameEnc
-    ? decryptField(profile.legalNameEnc, {
-        table: "UserProfile",
-        column: "legalNameEnc",
-        recordId: profile.id,
-      })
-    : profile.displayName;
-
-  if (!contactEmail) {
-    throw new AppError({
-      code: "VALIDATION_FAILED",
-      message: "This profile needs a contact email before a follow up can be prepared.",
-    });
-  }
+  const { legalName, contactEmail } = readRequestIdentity(profile);
 
   const selectedIdentifiers = profile.identifiers.filter((identifier) =>
     request.includedIdentifierIds.includes(identifier.id)

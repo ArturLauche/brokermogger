@@ -218,7 +218,6 @@ export async function replaceRequestDraft(
             legalBasisText: draft.legalBasisText,
             deadlineDays: draft.deadlineDays,
             includedIdentifierIds: selectedIds,
-            includedIdentifiers: draft.includedIdentifiers,
           },
         });
       if (input.regeneratedSnapshot) {
@@ -290,7 +289,7 @@ export async function replaceRequestDraft(
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
-          currentSnapshotId: snapshot.id,
+          ...snapshot,
           manualReviewRequired: reasons.length > 0,
           manualReviewReasons: reasons,
           manualReviewResolvedAt: null,
@@ -318,7 +317,7 @@ export async function replaceRequestDraft(
         actorUserId: actor.userId,
         message: "Review and approve this complete message before submission.",
       });
-      return { requestId: request.id, snapshotId: snapshot.id };
+      return { requestId: request.id, snapshotId: snapshot.currentSnapshotId };
     },
     { timeout: 15_000 }
   );
