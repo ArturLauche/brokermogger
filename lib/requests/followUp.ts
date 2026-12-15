@@ -52,14 +52,16 @@ export async function prepareFollowUp(
   actor: ActorContext,
   requestId: string,
   kind?: FollowUpKind,
-  expectedSnapshotId?: string
+  expectedSnapshotId?: string,
+  expectedOutcomeId: string | null = null
 ) {
   const result = await scheduleRequestFollowUp(
     actor,
     requestId,
     await getSetting("followUpMaxAttempts"),
     kind,
-    expectedSnapshotId
+    expectedSnapshotId,
+    expectedOutcomeId
   );
   await recordAudit({
     actor,

@@ -75,6 +75,11 @@ An explicit date supersedes them. A new reviewable draft, confirmed outcome,
 closure or loss of access stops the old reminder. An acknowledgement alone
 leaves it in place. A reply classified without applying its substantive
 outcome pauses follow-up work until the owner applies or corrects it.
+After each confirmed outcome, reload the request before setting another date
+or preparing a follow-up. This also applies when two consecutive partial
+replies leave the same status on screen. An acknowledgement alone does not
+invalidate an open form. Cancellation still uses the current reminder version.
+
 After a partial outcome cancels an unprepared final reminder, the owner can
 choose a regular follow-up for the unresolved part. A running preparation
 cannot be switched to a different kind.

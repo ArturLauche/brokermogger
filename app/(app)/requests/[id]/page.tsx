@@ -459,11 +459,12 @@ export default async function RequestDetailPage({
           {showReminder && request.currentSnapshotId ? (
             <div className="border-t pt-4">
               <PersonalReminder
-                key={`${request.status}:${reminder?.version ?? "off"}`}
+                key={`${request.status}:${work.lastOutcomeId ?? ""}:${reminder?.version ?? "off"}`}
                 initial={{
                   requestId: request.id,
                   snapshotId: request.currentSnapshotId,
                   expectedStatus: request.status,
+                  expectedOutcomeId: work.lastOutcomeId ?? "",
                   expectedVersion: reminder?.version ?? "",
                   remindOn: reminder?.active ? reminder.day : "",
                 }}

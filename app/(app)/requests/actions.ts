@@ -99,7 +99,8 @@ export async function prepareFollowUpAction(formData: FormData): Promise<void> {
       entityIdSchema,
       formString(formData, "snapshotId")
     );
-    await prepareFollowUp(actor, requestId, kind, snapshotId);
+    const outcomeId = formString(formData, "expectedOutcomeId");
+    await prepareFollowUp(actor, requestId, kind, snapshotId, outcomeId || null);
   } catch (error) {
     bounce(rawId, error, `/requests/${safeId(rawId)}`);
   }

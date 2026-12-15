@@ -56,6 +56,7 @@ export function PersonalReminder({
       <form action={action} className="space-y-2.5">
         <input type="hidden" name="requestId" value={initial.requestId} />
         <input type="hidden" name="snapshotId" value={initial.snapshotId} />
+        <input type="hidden" name="expectedOutcomeId" value={initial.expectedOutcomeId} />
         <input type="hidden" name="expectedStatus" value={initial.expectedStatus} />
         <input type="hidden" name="expectedVersion" value={initial.expectedVersion} />
         <FormFeedback state={state} />

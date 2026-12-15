@@ -19,7 +19,7 @@ import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { supersededRequestWorkWhere } from "./requestCancellation";
 import { nextRevisionDate } from "./revision";
-import { assertNoPendingOutcomeInTx } from "./followUpGuard";
+import { assertLatestOutcomeInTx, assertNoPendingOutcomeInTx } from "./followUpGuard";
 import { dismissNotificationsInTx } from "./notifications";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx } from "./requests";
@@ -29,6 +29,7 @@ const reminderInput = z
     requestId: entityIdSchema,
     snapshotId: entityIdSchema,
     expectedStatus: z.enum(RequestStatus),
+    expectedOutcomeId: entityIdSchema.nullable().default(null),
     expectedVersion: z
       .string()
       .regex(/^(active|failed|ended):[0-9a-f-]{36}$/)
@@ -118,6 +119,7 @@ export async function setPersonalReminder(actor: ActorContext, raw: unknown) {
     if (input.remindOn) {
       assertCurrentProfileConsent(request.profile);
       await assertNoPendingOutcomeInTx(tx, request);
+      await assertLatestOutcomeInTx(tx, request, input.expectedOutcomeId);
       if (
         !request.sentAt ||
         request.status !== input.expectedStatus ||

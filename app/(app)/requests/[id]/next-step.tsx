@@ -20,11 +20,13 @@ type Work = Awaited<ReturnType<typeof getRequestWork>>;
 
 function Prepare({
   request,
+  lastOutcomeId,
   kind,
   retry = false,
   secondary = false,
 }: {
   request: Request;
+  lastOutcomeId: Work["lastOutcomeId"];
   kind?: FollowUpKind;
   retry?: boolean;
   secondary?: boolean;
@@ -37,6 +39,7 @@ function Prepare({
       action={prepareFollowUpAction}
     >
       <input type="hidden" name="requestId" value={request.id} />
+      <input type="hidden" name="expectedOutcomeId" value={lastOutcomeId ?? ""} />
       <input type="hidden" name="snapshotId" value={request.currentSnapshotId ?? ""} />
       {kind ? <input type="hidden" name="kind" value={kind} /> : null}
       <SubmitButton
@@ -103,13 +106,21 @@ function Preparation({
         <div className="flex flex-wrap gap-2">
           {job?.invalidPayload ? (
             <>
-              <Prepare request={request} kind="FOLLOW_UP" />
+              <Prepare
+                request={request}
+                lastOutcomeId={work.lastOutcomeId}
+                kind="FOLLOW_UP"
+              />
               {work.hasSubmittedFollowUp ? (
-                <Prepare request={request} kind="FINAL_REMINDER" />
+                <Prepare
+                  request={request}
+                  lastOutcomeId={work.lastOutcomeId}
+                  kind="FINAL_REMINDER"
+                />
               ) : null}
             </>
           ) : (
-            <Prepare request={request} retry />
+            <Prepare request={request} lastOutcomeId={work.lastOutcomeId} retry />
           )}
         </div>
       ) : (
@@ -288,10 +299,19 @@ export function NextStep({
             )
           ) : null}
           {followUp ? (
-            <Prepare request={request} kind="FOLLOW_UP" secondary={!!unreviewed} />
+            <Prepare
+              request={request}
+              lastOutcomeId={work.lastOutcomeId}
+              kind="FOLLOW_UP"
+              secondary={!!unreviewed}
+            />
           ) : null}
           {followUp && work.hasSubmittedFollowUp ? (
-            <Prepare request={request} kind="FINAL_REMINDER" />
+            <Prepare
+              request={request}
+              lastOutcomeId={work.lastOutcomeId}
+              kind="FINAL_REMINDER"
+            />
           ) : null}
         </div>
       ) : null}

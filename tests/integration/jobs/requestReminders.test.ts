@@ -62,11 +62,13 @@ async function ready(email = false) {
   };
   const read = async () => (await getRequestWork(f.actor, f.id)).reminder;
   async function set(remindOn: string | null) {
+    const work = await getRequestWork(f.actor, f.id);
     await setPersonalReminder(f.actor, {
       ...input,
+      expectedOutcomeId: work.lastOutcomeId,
       expectedStatus: (await f.current()).status,
       remindOn,
-      expectedVersion: (await read())?.version ?? null,
+      expectedVersion: work.reminder?.version ?? null,
     });
   }
   async function claim(early = false) {

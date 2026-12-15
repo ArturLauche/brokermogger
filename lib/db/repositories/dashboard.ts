@@ -17,7 +17,7 @@ import {
   NEEDS_USER_ACTION_STATUSES,
   WAITING_STATUSES,
 } from "@/lib/requests/stateMachine";
-import { pendingOutcome } from "./followUpGuard";
+import { followUpJurisdictionCheck, pendingOutcome } from "./followUpGuard";
 import { dashboardSubmissionEvidence, listDashboardActivity } from "./dashboardActivity";
 import { findCurrentApprovalProofInTx } from "./requestApprovedMessage";
 import {
@@ -37,6 +37,7 @@ const attentionSelect = (pendingReply: Prisma.BrokerResponseWhereInput) =>
     status: true,
     userId: true,
     profileId: true,
+    jurisdictionId: true,
     channel: true,
     currentSnapshotId: true,
     approvedSnapshotId: true,
@@ -77,7 +78,7 @@ async function getDashboardAction(
   request: Prisma.RemovalRequestGetPayload<{
     select: ReturnType<typeof attentionSelect>;
   }>,
-  followUpLimit: number,
+  canFollowUp: boolean,
   now: Date
 ) {
   const resource = { ownerUserId: request.userId };
@@ -124,7 +125,7 @@ async function getDashboardAction(
       }))
     )
       return { label: "Submit manually", href: `${path}/submit` };
-    if (canUpdate && canOfferFollowUp(request, followUpLimit, false))
+    if (canUpdate && canFollowUp)
       return { label: "Prepare follow-up", href: `${path}#prepare-follow-up` };
     if (
       canUpdate &&
@@ -259,6 +260,10 @@ export async function getOwnedDashboard(
         take: 5,
       });
       const recent = await listDashboardActivity(tx, where, actor.userId, evidence);
+      const candidates = attention.filter((request) =>
+        canOfferFollowUp(request, followUpLimit, request.outboundEmails.length > 0)
+      );
+      const matchesLocation = await followUpJurisdictionCheck(tx, candidates);
       const actions = [];
       for (const request of attention)
         actions.push({
@@ -269,7 +274,13 @@ export async function getOwnedDashboard(
           // Keep the stored status for counts. A recorded reply changes what the owner needs to do.
           waitingWithReply:
             WAITING_STATUSES.includes(request.status) && request.responses.length > 0,
-          action: await getDashboardAction(tx, actor, request, followUpLimit, now),
+          action: await getDashboardAction(
+            tx,
+            actor,
+            request,
+            candidates.includes(request) && matchesLocation(request),
+            now
+          ),
         });
       return {
         total: groups.reduce((total, group) => total + group._count._all, 0),

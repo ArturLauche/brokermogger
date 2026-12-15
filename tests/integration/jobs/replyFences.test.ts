@@ -148,7 +148,13 @@ describe("replies received after submission", () => {
     expect(
       await db.backgroundJob.findUniqueOrThrow({ where: { id: expired.id } })
     ).toMatchObject({ status: "CANCELLED", leaseToken: null });
-    await prepareFollowUp(f.actor, f.id, "FOLLOW_UP", submitted);
+    await prepareFollowUp(
+      f.actor,
+      f.id,
+      "FOLLOW_UP",
+      submitted,
+      (await getRequestWork(f.actor, f.id)).lastOutcomeId
+    );
     const replacement = await takeJob("PREPARE_FOLLOW_UP");
     expect(replacement.id).toBe(expired.id);
     expect(replacement.leaseToken).not.toBe(expired.leaseToken);
@@ -186,7 +192,8 @@ describe("replies received after submission", () => {
       f.actor,
       f.id,
       "FOLLOW_UP",
-      (await f.current()).currentSnapshotId!
+      (await f.current()).currentSnapshotId!,
+      (await getRequestWork(f.actor, f.id)).lastOutcomeId
     );
     await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
     expect(await db.requestSnapshot.count()).toBe(3);

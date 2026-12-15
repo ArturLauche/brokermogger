@@ -1,6 +1,10 @@
 import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { currentProfileConsentSelect } from "./requestDecision";
-import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
+import {
+  lastOutcomeIdInTx,
+  pendingOutcomeInTx,
+  matchesFollowUpJurisdiction,
+} from "./followUpGuard";
 import { readPersonalReminderInTx } from "./requestReminders";
 import { prisma } from "@/lib/db/client";
 import { NotFoundError } from "@/lib/core/errors";
@@ -37,6 +41,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       send: null,
       hasSubmittedFollowUp: false,
       pendingReply: null,
+      lastOutcomeId: null,
       reminder: null,
       hasConsent: false,
       matchesJurisdiction: false,
@@ -54,6 +59,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     send,
     hasSubmittedFollowUp,
     pendingReply,
+    lastOutcomeId,
     reminder,
     matchesJurisdiction,
   ] = await Promise.all([
@@ -78,6 +84,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     }),
     hasSubmittedFollowUpInTx(prisma, requestId),
     request.sentAt ? pendingOutcomeInTx(prisma, request) : null,
+    request.sentAt ? lastOutcomeIdInTx(prisma, request) : null,
     request.sentAt ? readPersonalReminderInTx(prisma, request) : null,
     request.sentAt ? matchesFollowUpJurisdiction(prisma, request) : true,
   ]);
@@ -101,6 +108,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     send,
     hasSubmittedFollowUp,
     pendingReply,
+    lastOutcomeId,
     reminder,
     matchesJurisdiction,
     hasConsent: hasCurrentProfileConsent(request.profile),

@@ -24,6 +24,7 @@ import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
 import {
   assertFollowUpCurrentInTx,
+  assertLatestOutcomeInTx,
   pendingOutcomeInTx,
   matchesFollowUpJurisdiction,
 } from "./followUpGuard";
@@ -34,6 +35,7 @@ const scheduleSchema = z.object({
   maxFollowUps: z.number().int().min(0).max(5),
   kind: followUpKindSchema.optional(),
   expectedSnapshotId: entityIdSchema.optional(),
+  expectedOutcomeId: entityIdSchema.nullable(),
 });
 
 export async function evaluateRequestManualReviewInTx(
@@ -320,13 +322,15 @@ export async function scheduleRequestFollowUp(
   requestId: string,
   maxFollowUps: number,
   kind?: FollowUpKind,
-  expectedSnapshotId?: string
+  expectedSnapshotId?: string,
+  expectedOutcomeId: string | null = null
 ) {
   const input = parseWithSchema(scheduleSchema, {
     requestId,
     maxFollowUps,
     kind,
     expectedSnapshotId,
+    expectedOutcomeId,
   });
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(
@@ -345,6 +349,7 @@ export async function scheduleRequestFollowUp(
         message:
           "Another message has been prepared. Check the latest submission before following up.",
       });
+    await assertLatestOutcomeInTx(tx, request, input.expectedOutcomeId);
     return queueFollowUpInTx(
       tx,
       actor,
