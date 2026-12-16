@@ -4,6 +4,7 @@ import {
   requireAccessSuggestion,
 } from "@/lib/db/repositories/accessSuggestions";
 import { timeCursor } from "@/lib/pagination";
+import { listPublishedLegalRules } from "@/lib/db/repositories/catalog";
 import { addIdentifier } from "@/lib/db/repositories/profiles";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
@@ -192,6 +193,33 @@ describe("catalogue access suggestions", () => {
       data: { isActive: false },
     });
     expect((await f.list()).items).toHaveLength(0);
+  });
+
+  it("prepares a newly available route even when the directory cache predates publication", async () => {
+    const f = await fixture();
+    const where = { jurisdictionId: f.jurisdiction.id, isActive: true };
+    const rules = await db.legalRule.findMany({ where, select: { id: true } });
+    await db.legalRule.updateMany({ where, data: { isActive: false } });
+    const supportsAccess = async () =>
+      (await listPublishedLegalRules()).some(
+        (rule) =>
+          rule.jurisdictionId === f.jurisdiction.id &&
+          rule.supportedRequestTypes.includes("ACCESS")
+      );
+    expect(await supportsAccess()).toBe(false);
+    await db.legalRule.updateMany({
+      where: { id: { in: rules.map((row) => row.id) } },
+      data: { isActive: true },
+    });
+    const selected = await f.selection();
+    expect(await supportsAccess()).toBe(false);
+    const result = await generateRequests(f.actor, f.input, selected);
+    expect(result.requestIds).toHaveLength(1);
+    expect(await getOwnedRequest(f.actor, result.requestIds[0]!)).toMatchObject({
+      requestType: "ACCESS",
+      approvedAt: null,
+    });
+    expect(await db.outboundEmail.count()).toBe(0);
   });
 
   it("binds clicks to one owner, one profile, one access recipient and the current destination", async () => {

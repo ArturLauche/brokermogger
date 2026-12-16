@@ -57,7 +57,7 @@ export default async function LegalRuleHistoryPage({
     legalRuleId: legalRule.id,
     expectedUpdatedAt: legalRule.updatedAt.toISOString(),
   };
-  const now = new Date();
+  const now = result.asOf;
   return (
     <>
       <PageHeader

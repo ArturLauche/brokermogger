@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrokerResponseClassification } from "@prisma/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   listRequestFindings,
   recordAccessFinding,
@@ -122,6 +122,40 @@ async function fixture(submit = true) {
 }
 
 describe("access findings belong to individual replies", () => {
+  it("orders mixed reply dates before limiting the summary, including late backfill and ties", async () => {
+    const day = (ago: number) =>
+      new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const f = await fixture();
+    vi.setSystemTime(new Date(Date.now() + 6 * 86_400_000));
+    try {
+      async function add(ago: number, inbound = false) {
+        const reply = await f.reply(undefined, undefined, null, day(ago));
+        await db.brokerResponse.update({
+          where: { id: reply.responseId },
+          data: inbound
+            ? {
+                receivedOn: null,
+                receivedAt: new Date(day(ago) + "T12:00:00Z"),
+                channel: "EMAIL",
+              }
+            : { receivedAt: new Date(day(0) + "T12:00:00Z") },
+        });
+        await recordAccessFinding(f.actor, reply.input);
+        return reply.responseId;
+      }
+      const newest = await add(1, true);
+      const tied = [await add(2), await add(2)].sort().reverse();
+      await add(5);
+      await add(4);
+      expect((await f.findings()).map((row) => row.responseId)).toEqual([
+        newest,
+        ...tied,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses explicit answers, separate sources, append-only corrections and withdrawal without changing delivery", async () => {
     const f = await fixture();
     const first = await f.reply();
@@ -411,11 +445,31 @@ describe("access findings belong to individual replies", () => {
     const source = await f.reply("CONFIRMED_COMPLETED", "", file.id);
     await recordAccessFinding(f.actor, source.input);
     expect((await db.accessFinding.findFirstOrThrow()).sourceFileId).toBe(file.id);
+    const exported = async () =>
+      JSON.parse((await exportMaskedAccount(f.actor)).toString()).accessFindings;
+    expect(await exported()).toHaveLength(1);
+    const second = await db.broker.create({
+      data: accessBroker((await f.request()).jurisdictionId),
+    });
+    const other = await generateRequests(f.actor, {
+      ...f.input,
+      brokerIds: [second.id],
+      requestType: "ACCESS",
+    });
+    await db.evidenceFile.update({
+      where: { id: file.id },
+      data: { removalRequestId: other.requestIds[0]! },
+    });
+    expect(await f.findings()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
+    expect(await exported()).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: null },
     });
     expect(await f.findings()).toEqual([]);
+    expect(await exported()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: f.requestId },

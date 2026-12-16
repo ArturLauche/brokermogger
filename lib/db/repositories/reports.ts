@@ -6,11 +6,16 @@ import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
-import { createdBeforeCursor, cursorPage, pageInputSchema } from "@/lib/pagination";
+import {
+  timeCursor,
+  createdBeforeCursor,
+  cursorPage,
+  pageInputSchema,
+} from "@/lib/pagination";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { reportDateRange, reportInputSchema } from "@/lib/reports/validation";
-import { parseJobPayload } from "@/lib/jobs/payloads";
+import { parseJobPayload, JOB_PAYLOAD_SCHEMAS } from "@/lib/jobs/payloads";
 import { reportWithOwnedLinks } from "./reportScope";
 import { lockActiveAccount } from "./access";
 
@@ -58,19 +63,42 @@ export async function listOwnedReports(actor: ActorContext, raw: unknown = {}) {
               ],
             }
           : {};
-  const rows = await prisma.report.findMany({
-    where: {
-      ...(input.profileId ? { profileId: input.profileId } : {}),
-      AND: [
-        reportWithOwnedLinks(actor.userId),
-        filter,
-        createdBeforeCursor(input.cursor),
-      ],
-    },
-    select: reportSelect,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: input.limit + 1,
-  });
+  const rows: Prisma.ReportGetPayload<{ select: typeof reportSelect }>[] = [];
+  let cursor = input.cursor;
+  const take = input.limit + 1;
+  while (rows.length < take) {
+    const batch = await prisma.report.findMany({
+      where: {
+        ...(input.profileId ? { profileId: input.profileId } : {}),
+        AND: [reportWithOwnedLinks(actor.userId), filter, createdBeforeCursor(cursor)],
+      },
+      select: {
+        ...reportSelect,
+        job: {
+          select: { ...reportSelect.job.select, idempotencyKey: true, payloadJson: true },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take,
+    });
+    for (const { job, ...report } of batch) {
+      if (!job) {
+        rows.push({ ...report, job: null });
+        continue;
+      }
+      const { idempotencyKey, payloadJson, ...summary } = job;
+      const parsed = JOB_PAYLOAD_SCHEMAS.GENERATE_REPORT.safeParse(payloadJson);
+      if (
+        idempotencyKey === `report:${report.id}` &&
+        parsed.success &&
+        parsed.data.reportId === report.id
+      )
+        rows.push({ ...report, job: summary });
+    }
+    const last = batch.at(-1);
+    if (!last || batch.length < take) break;
+    cursor = timeCursor(last.id, last.createdAt);
+  }
   return cursorPage(rows, input.limit);
 }
 
@@ -78,7 +106,7 @@ export async function getOwnedReport(actor: ActorContext, rawId: unknown) {
   requirePermission(actor, "report:read", { ownerUserId: actor.userId });
   const id = parseWithSchema(entityIdSchema, rawId);
   const report = await prisma.report.findFirst({
-    where: { id, ...reportWithOwnedLinks(actor.userId) },
+    where: { id, ...reportWithOwnedLinks(actor.userId, id) },
     select: reportSelect,
   });
   if (!report) throw new NotFoundError("This report does not exist.");
@@ -193,7 +221,7 @@ export async function updateOwnedReportJob(actor: ActorContext, raw: unknown) {
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
     const report = await tx.report.findFirst({
-      where: { id: input.id, ...reportWithOwnedLinks(ref.userId) },
+      where: { id: input.id, ...reportWithOwnedLinks(ref.userId, input.id) },
       select: {
         id: true,
         userId: true,
@@ -240,25 +268,38 @@ export async function updateOwnedReportJob(actor: ActorContext, raw: unknown) {
       return;
     }
     if (available) return;
-    if (job && ["PENDING", "RETRYABLE", "RUNNING"].includes(job.status)) return;
-    const queued = job
-      ? await tx.backgroundJob.update({
-          where: { id: job.id },
-          data: {
-            status: "PENDING",
-            attemptCount: 0,
-            runAt: new Date(),
-            completedAt: null,
-            cancelledAt: null,
-            lastError: null,
-            leaseToken: null,
-            lockedBy: null,
-            lockedAt: null,
-            lockExpiresAt: null,
-          },
-          select: { id: true },
-        })
-      : await createReportJob(tx, ref.userId, report.id);
+    if (job?.status === "RUNNING") {
+      if (report.jobId === job.id) return;
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "A worker already claimed this job. Wait for the attempt to finish before retrying.",
+      });
+    }
+    // Preserve the queue's retry budget and backoff. An active lease must
+    // never acquire authority through a repair of an old report pointer.
+    const scheduled = job && (job.status === "PENDING" || job.status === "RETRYABLE");
+    if (scheduled && report.jobId === job.id) return;
+    const queued = scheduled
+      ? job
+      : job
+        ? await tx.backgroundJob.update({
+            where: { id: job.id },
+            data: {
+              status: "PENDING",
+              attemptCount: 0,
+              runAt: new Date(),
+              completedAt: null,
+              cancelledAt: null,
+              lastError: null,
+              leaseToken: null,
+              lockedBy: null,
+              lockedAt: null,
+              lockExpiresAt: null,
+            },
+            select: { id: true },
+          })
+        : await createReportJob(tx, ref.userId, report.id);
     await tx.report.update({
       where: { id: report.id },
       data: {
