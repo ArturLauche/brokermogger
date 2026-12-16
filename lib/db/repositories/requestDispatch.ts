@@ -275,6 +275,21 @@ export async function beginApprovedDispatch(
           kind: "stopped",
           message: "This worker has already started the provider operation.",
         };
+      // Lock the ledger before sampling the lease again. Template validation
+      // and the reservation itself can wait while this transaction prevents
+      // the worker from renewing its job. Do not overwrite a changed attempt.
+      if (reserveDispatch) {
+        const [current] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "OutboundEmail"
+          WHERE id = ${ledger.id} AND "dispatchState"::text = ${ledger.dispatchState}
+            AND "dispatchToken" IS NOT DISTINCT FROM ${ledger.dispatchToken}
+          FOR UPDATE
+        `;
+        if (!current)
+          return { kind: "stopped", message: "This send attempt has changed." };
+      }
+      if (!(await leaseInTx(tx, input.job, request.id)))
+        return { kind: "stopped", message: "The send job no longer holds its lease." };
       if (reserveDispatch)
         await tx.outboundEmail.update({
           where: { id: ledger.id },
