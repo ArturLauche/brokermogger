@@ -1,4 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { appendConsentRecord } from "@/lib/db/repositories/consent";
+import {
+  sealApprovalEnvelope,
+  readApprovalEnvelope,
+  profileIdentityDigest,
+} from "@/lib/requests/envelope";
+import { readSnapshotText, encryptSnapshotText } from "@/lib/requests/snapshot";
 import { decryptField } from "@/lib/security/crypto";
 import { getWebhookEventById } from "@/lib/db/repositories/outboundEmail";
 import {
@@ -66,6 +74,70 @@ async function prepared(channel: "WEB_FORM" | "EMAIL" = "WEB_FORM") {
 }
 
 describe("manual submission of approved messages", () => {
+  it("retains a historical approval without a primary name but refuses a new download", async () => {
+    const f = await prepared();
+    // Import a pre-upgrade seal whose identity matches the incomplete profile.
+    // Append its proof instead of changing any previous snapshot or consent.
+    const profile = await testPrisma.userProfile.update({
+      where: { id: f.profile.id },
+      data: { legalNameBi: null, legalNameEnc: null },
+    });
+    const original = await testPrisma.requestSnapshot.findUniqueOrThrow({
+      where: { id: f.input.snapshotId },
+    });
+    const text = readSnapshotText(original);
+    const id = randomUUID();
+    const variables = { ...(original.variables as Record<string, string>) };
+    delete variables.reviewedInputDigest;
+    const seal = sealApprovalEnvelope({
+      ...readApprovalEnvelope(original),
+      snapshotId: id,
+      profileDigest: profileIdentityDigest(profile),
+    });
+    const imported = await testPrisma.requestSnapshot.create({
+      data: {
+        ...original,
+        id,
+        version: original.version + 1,
+        variables,
+        payloadEnc: encryptSnapshotText(id, text.subject, text.body),
+        ...seal,
+      },
+    });
+    const proof = await appendConsentRecord({
+      profileId: f.profile.id,
+      actorUserId: f.user.id,
+      purpose: "REQUEST_SUBMISSION",
+      method: "SELF_ATTESTATION",
+      status: profile.consentStatus,
+      statementText: "Synthetic approval of the imported letter",
+      removalRequestId: f.request.id,
+      evidence: {
+        snapshotId: id,
+        envelopeHash: imported.envelopeHash,
+        contentHash: imported.contentHash,
+      },
+    });
+    await testPrisma.removalRequest.update({
+      where: { id: f.request.id },
+      data: {
+        currentSnapshotId: id,
+        approvedSnapshotId: id,
+        approvedEnvelopeHash: imported.envelopeHash,
+        approvalConsentRecordId: proof.id,
+      },
+    });
+    const read = () => getApprovedManualMessage(f.actor, f.request.id);
+    await expect(read()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await messageUseBlocker(f.actor, f.request.id, id, "record")).toBeNull();
+    await recordManualSubmission(f.actor, { ...f.input, snapshotId: id });
+    expect(await read()).toMatchObject({ subject: text.subject, body: text.body });
+    expect(await testPrisma.requestSnapshot.findUnique({ where: { id } })).toEqual(
+      imported
+    );
+    expect(await testPrisma.outboundEmail.count()).toBe(0);
+  });
+
   it("keeps the form and write blocked without the original consent proof", async () => {
     const f = await prepared();
     // Simulate an incomplete imported record. Never alter the consent ledger.
