@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { requireAdminPage } from "@/app/_lib/admin-page";
 import { isAppError } from "@/lib/core/errors";
 import { listPublishedLegalRules } from "@/lib/db/repositories/catalog";
+import { getGermanyPostalPreview } from "@/lib/db/repositories/germanyReadiness";
 import { primaryRuleForType } from "@/lib/jurisdiction/resolve";
 import { getTemplateVersionAdministration } from "@/lib/db/repositories/adminTemplates";
 import {
@@ -31,7 +32,7 @@ export default async function TemplateVersionPage({
   searchParams,
 }: {
   params: Promise<{ id: string; versionId: string }>;
-  searchParams: Promise<{ saved?: string | string[] }>;
+  searchParams: Promise<{ saved?: string | string[]; germanyPostal?: string | string[] }>;
 }) {
   const actor = await requireAdminPage("admin:template:read");
   const { id, versionId } = await params;
@@ -49,16 +50,22 @@ export default async function TemplateVersionPage({
       notFound();
     throw error;
   }
-  const { saved } = await searchParams;
+  const { saved, germanyPostal } = await searchParams;
+  const postal =
+    typeof germanyPostal === "string"
+      ? await getGermanyPostalPreview(actor, germanyPostal, id, versionId)
+      : null;
+  if (germanyPostal !== undefined && !postal) notFound();
   const scope = {
     templateId: id,
     versionId,
     expectedUpdatedAt: version.template.updatedAt.toISOString(),
   };
   const template = version.template;
-  const rule =
-    template.jurisdictionId &&
-    !["FOLLOW_UP", "FINAL_REMINDER"].includes(template.requestType)
+  const rule = postal
+    ? postal.rule
+    : template.jurisdictionId &&
+        !["FOLLOW_UP", "FINAL_REMINDER"].includes(template.requestType)
       ? primaryRuleForType(
           {
             rules: (await listPublishedLegalRules("current")).filter(
@@ -72,12 +79,15 @@ export default async function TemplateVersionPage({
   let prepared;
   let previewError = "";
   try {
-    prepared = prepareTemplateSource(version, {
-      key: template.key,
-      requestType: template.requestType,
-      jurisdiction: template.jurisdiction,
-      legalBasisText: rule?.legalBasisText ?? null,
-    });
+    prepared = prepareTemplateSource(
+      version,
+      postal?.example ?? {
+        key: template.key,
+        requestType: template.requestType,
+        jurisdiction: template.jurisdiction,
+        legalBasisText: rule?.legalBasisText ?? null,
+      }
+    );
   } catch (error) {
     if (!isAppError(error)) throw error;
     previewError = error.message;
@@ -155,7 +165,7 @@ export default async function TemplateVersionPage({
           className="space-y-4 border-t pt-6"
         >
           <h2 id="template-preview" className="text-lg font-semibold">
-            Saved preview
+            {postal ? "Germany postal preview" : "Saved preview"}
           </h2>
           <p className="text-sm text-muted-foreground">
             This saved example uses synthetic details. No personal records are read and no
