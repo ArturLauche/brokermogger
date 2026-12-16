@@ -171,6 +171,11 @@ export async function runRecheckReminder(
     return {
       message: "This reminder is no longer applicable or its worker lease expired.",
     };
+  if (created !== true)
+    return {
+      message: "The reminder is still scheduled for the selected date.",
+      deferUntil: created.deferUntil,
+    };
   await recordAudit({
     actor,
     action: "request.reminder_recorded",
