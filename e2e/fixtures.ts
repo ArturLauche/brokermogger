@@ -1,9 +1,13 @@
 import { expect, test as base } from "@playwright/test";
 
 /** Every browser journey runs against the same strict production policy. */
-export const test = base.extend<{ browserProblems: void }>({
+export const test = base.extend<{
+  browserProblems: void;
+  expectedReportFailure: boolean;
+}>({
+  expectedReportFailure: [false, { option: true }],
   browserProblems: [
-    async ({ page }, use) => {
+    async ({ page, expectedReportFailure }, use) => {
       const problems: string[] = [];
       await page.exposeFunction(
         "recordBrowserPolicyViolation",
@@ -40,7 +44,18 @@ export const test = base.extend<{ browserProblems: void }>({
         problems.push(message.text());
       });
       await use();
-      expect(problems, "Browser, hydration and CSP errors").toEqual([]);
+      // The recovery fixture deliberately fails one Server Component render.
+      // Require exactly that production React diagnostic. CSP, hydration and
+      // any additional console failures still fail the test.
+      expect(problems, "Browser, hydration and CSP errors").toEqual(
+        expectedReportFailure
+          ? [
+              expect.stringMatching(
+                /^Error: Minified React error #441; visit https:\/\/react\.dev\/errors\/441 /
+              ),
+            ]
+          : []
+      );
     },
     { auto: true },
   ],

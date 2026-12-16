@@ -23,7 +23,7 @@ export async function countAdminOverview(actor: ActorContext) {
   requirePermission(actor, "admin:console:access");
   const canReadJobs = can(actor, "admin:job:read").allowed;
   const canReadManualReviews = can(actor, "admin:manualReview:read").allowed;
-  const [unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews] =
+  const [unverifiedBrokers, rulesWithDrafts, failedJobs, pendingManualReviews] =
     await Promise.all([
       prisma.broker.count({
         where: {
@@ -31,7 +31,9 @@ export async function countAdminOverview(actor: ActorContext) {
           verificationStatus: { in: ["UNVERIFIED", "SOURCE_FOUND"] },
         },
       }),
-      prisma.legalRuleVersion.count({ where: { status: "DRAFT" } }),
+      prisma.legalRule.count({
+        where: { deletedAt: null, versions: { some: { status: "DRAFT" } } },
+      }),
       canReadJobs
         ? prisma.backgroundJob.count({ where: { status: "FAILED" } })
         : Promise.resolve(null),
@@ -42,7 +44,7 @@ export async function countAdminOverview(actor: ActorContext) {
         : Promise.resolve(null),
     ]);
 
-  return { unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews };
+  return { unverifiedBrokers, rulesWithDrafts, failedJobs, pendingManualReviews };
 }
 
 const jobListSchema = pageInputSchema.extend({

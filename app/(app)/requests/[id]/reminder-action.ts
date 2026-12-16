@@ -13,6 +13,7 @@ export type ReminderFields = {
   requestId: string;
   snapshotId: string;
   expectedStatus: string;
+  expectedOutcomeId: string;
   expectedVersion: string;
   remindOn: string;
 };
@@ -26,6 +27,7 @@ export async function reminderAction(
     requestId: formString(form, "requestId"),
     snapshotId: formString(form, "snapshotId"),
     expectedStatus: formString(form, "expectedStatus"),
+    expectedOutcomeId: formString(form, "expectedOutcomeId"),
     expectedVersion: formString(form, "expectedVersion"),
     remindOn: formString(form, "remindOn"),
   };
@@ -39,6 +41,7 @@ export async function reminderAction(
     await setPersonalReminder(actor, {
       ...values,
       expectedVersion: values.expectedVersion || null,
+      expectedOutcomeId: values.expectedOutcomeId || null,
       remindOn: cancelled ? null : values.remindOn,
     });
     path = `/requests/${encodeURIComponent(id)}`;

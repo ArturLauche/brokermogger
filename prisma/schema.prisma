@@ -1071,6 +1071,8 @@ model RemovalRequest {
   /// Pins the initial submitted message so follow-ups cannot restart the response clock.
   deadlineSnapshotId String?
   /// The target last warned about; a corrected response date can receive a fresh reminder.
+  /// Increments only when a receipt correction changes the response target.
+  deadlineRevision Int @default(0)
   deadlineWarningForAt DateTime?
   /// The exact target and submitted-reminder count handled by the deadline watcher.
   deadlineHandledForAt DateTime?
@@ -1232,6 +1234,8 @@ model BrokerResponse {
   receivedAt       DateTime
   /// User-supplied calendar date for manually recorded correspondence.
   receivedOn       DateTime? @db.Date
+  /// Account calendar at manual entry. Older replies and exact instants have no recorded zone.
+  receivedOnTimezone String?
   channel          RequestChannel @default(EMAIL)
 
   fromAddress String?

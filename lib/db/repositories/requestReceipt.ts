@@ -200,6 +200,7 @@ export async function persistRequestReceipt(
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
+          deadlineRevision: { increment: 1 },
           deadlineWarningForAt: null,
           deadlineHandledForAt: null,
           deadlineHandledFollowUpCount: null,

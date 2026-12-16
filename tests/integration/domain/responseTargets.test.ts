@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
@@ -73,9 +73,12 @@ function correction(
     confirmationAccepted: true,
   };
 }
-async function leasedDeadlineNotice(days: number) {
+async function leasedDeadlineNotice(days: number | "receipt") {
+  const withReceipt = days === "receipt";
+  if (withReceipt) vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 3 * 86400000 });
   const f = await prepared();
-  const original = await submit(f);
+  const original = await submit(f, withReceipt);
+  if (withReceipt) vi.useRealTimers();
   await testPrisma.user.update({
     where: { id: f.user.id },
     data: { emailVerified: new Date() },
@@ -86,24 +89,17 @@ async function leasedDeadlineNotice(days: number) {
     snapshotId: original.currentSnapshotId,
     expectedStatus: original.status,
     expectedVersion: null,
-    remindOn: addCalendarDays(f.today, 4),
+    remindOn: addCalendarDays(f.today, 5),
   });
   const readReminder = async () => (await getRequestWork(f.actor, f.requestId)).reminder;
   const reminder = await readReminder();
   expect(reminder?.active).toBe(true);
-  await testPrisma.removalRequest.update({
-    where: { id: f.requestId },
-    data: { deadlineAt: new Date(Date.now() + days * 86400_000) },
-  });
-  await enqueueJob({
-    type: "DEADLINE_WATCH",
-    payload: { windowDays: 14 },
-    idempotencyKey: `notice-watch:${randomUUID()}`,
-    priority: 0,
-  });
-  const [watch] = await claimDueJobs("receipt-notice-watch", 1);
-  await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
-  await markJobCompleted(watch!, { message: "Synthetic watch pass" }, 1);
+  if (typeof days === "number")
+    await testPrisma.removalRequest.update({
+      where: { id: f.requestId },
+      data: { deadlineAt: new Date(Date.now() + days * 86400_000) },
+    });
+  await runWarningWatch(withReceipt ? 90 : 14);
   const notice = await testPrisma.notification.findFirstOrThrow({
     where: { removalRequestId: f.requestId, dedupeKey: { startsWith: "deadline-" } },
   });
@@ -119,8 +115,58 @@ async function leasedDeadlineNotice(days: number) {
   return { ...f, email, notice, reminder, readReminder };
 }
 
+async function runWarningWatch(windowDays: number) {
+  await enqueueJob({
+    type: "DEADLINE_WATCH",
+    payload: { windowDays },
+    idempotencyKey: `notice-watch:${randomUUID()}`,
+    priority: 0,
+  });
+  const [watch] = await claimDueJobs("receipt-notice-watch", 1);
+  await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
+  await markJobCompleted(watch!, { message: "Synthetic watch pass" }, 1);
+}
 describe("persisted response clocks and recorded receipts", () => {
-  afterEach(clearMockOutbox);
+  afterEach(() => {
+    vi.useRealTimers();
+    clearMockOutbox();
+  });
+
+  it("creates one fresh warning after returning to the same target without reviving the old lease", async () => {
+    const f = await leasedDeadlineNotice("receipt");
+    const read = () => getOwnedRequest(f.actor, f.requestId);
+    const first = await read();
+    await recordRequestReceipt(f.actor, correction(first, addCalendarDays(f.today, 2)));
+    const second = await read();
+    expect(second.deadlineAt).not.toEqual(first.deadlineAt);
+    await recordRequestReceipt(f.actor, correction(second, f.today));
+    expect((await read()).deadlineAt).toEqual(first.deadlineAt);
+    await runWarningWatch(90);
+    await runWarningWatch(90);
+    const all = await testPrisma.notification.findMany({
+      where: { removalRequestId: f.requestId, type: "DEADLINE_APPROACHING" },
+    });
+    expect(all.find((n) => n.id === f.notice.id)).toMatchObject({
+      dismissedAt: expect.any(Date),
+      emailDispatchState: "CANCELLED",
+    });
+    const active = all.filter((n) => !n.dismissedAt);
+    expect(active).toHaveLength(1);
+    expect(active[0]!.dedupeKey).not.toBe(f.notice.dedupeKey);
+    await dispatchNotificationEmail(f.email);
+    expect(getMockOutbox()).toHaveLength(0);
+    const jobs = await claimDueJobs("renewed-warning", 10);
+    const fresh = jobs.find(
+      (j) =>
+        j.type === "DISPATCH_NOTIFICATION" &&
+        "notificationId" in j.payload &&
+        j.payload.notificationId === active[0]!.id
+    );
+    expect(fresh).toBeDefined();
+    await dispatchNotificationEmail(fresh as ClaimedJob<"DISPATCH_NOTIFICATION">);
+    expect(getMockOutbox()).toHaveLength(1);
+    expect(await f.readReminder()).toEqual(f.reminder);
+  });
 
   it.each([2, -14])(
     "dismisses a superseded deadline notice (%i days) while keeping a personal reminder",
