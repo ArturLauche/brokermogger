@@ -1,5 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startDraft, saveDraft, publishTemplate } from "@/lib/admin/templates";
+import { updateTemplateMetadata } from "@/lib/db/repositories/adminTemplates";
+import { DEFAULT_TEMPLATE_SOURCE } from "@/lib/templates/authoring";
+import { testActor } from "../../helpers/actor";
 import { verifyAuditChain } from "@/lib/audit/service";
 import { resetEnvCacheForTests } from "@/lib/config/env";
 import {
@@ -386,6 +390,57 @@ describe("Germany broker catalogue import", () => {
       });
       expect(selected?.template.key).toBe("generic.suppression");
     }
+
+    const operator = await testPrisma.user.create({
+      data: { role: "MAINTAINER", email: "letters@example.org" },
+    });
+    const editor = testActor(operator.id, "MAINTAINER");
+    const pilot = await testPrisma.requestTemplate.findUniqueOrThrow({
+      where: { key: templateKey },
+      include: { versions: { where: { status: "PUBLISHED" } } },
+    });
+    const scope = async () => ({
+      templateId: pilot.id,
+      expectedUpdatedAt: (
+        await testPrisma.requestTemplate.findUniqueOrThrow({ where: { id: pilot.id } })
+      ).updatedAt.toISOString(),
+    });
+    await updateTemplateMetadata(editor, {
+      ...(await scope()),
+      name: "Reviewed postal label",
+      description: pilot.description ?? "",
+    });
+    const sealed = () => getApprovedManualMessage(actor, earlier.id);
+    expect(await sealed()).toMatchObject({
+      subject: snapshot.subject,
+      body: snapshot.body,
+    });
+    const draft = await startDraft(editor, {
+      ...(await scope()),
+      versionId: pilot.versions[0]!.id,
+    });
+    await saveDraft(editor, {
+      ...DEFAULT_TEMPLATE_SOURCE,
+      ...(await scope()),
+      versionId: draft.versionId,
+      changeNotes: "Synthetic replacement.",
+    });
+    expect(await sealed()).toMatchObject({ body: snapshot.body });
+    const replacement = await testPrisma.requestTemplateVersion.findUniqueOrThrow({
+      where: { id: draft.versionId },
+    });
+    await publishTemplate(editor, {
+      ...(await scope()),
+      versionId: draft.versionId,
+      checksum: replacement.checksum,
+      reviewed: "yes",
+    });
+    await expect(sealed()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await getOwnedRequest(actor, earlier.id)).snapshots[0]).toMatchObject({
+      id: snapshot.id,
+      subject: snapshot.subject,
+      body: snapshot.body,
+    });
   });
 
   it.each(["POSTAL", "EMAIL"] as const)(
