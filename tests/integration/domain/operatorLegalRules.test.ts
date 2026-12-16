@@ -104,6 +104,34 @@ function checkLockedBasis(jurisdictionId: string, legalRuleVersionId: string) {
 }
 
 describe("operator legal rule authoring", () => {
+  it("uses one instant for rule selection and labels when a read crosses expiry", async () => {
+    const f = await fixture();
+    const until = new Date(Date.now() + 3600_000);
+    const rule = await createLegalRule(f.actor, {
+      ...f.command,
+      effectiveUntil: until.toISOString(),
+    });
+    await publish(f.actor, rule);
+    const before = new Date(until.getTime() - 1);
+    try {
+      vi.setSystemTime(before);
+      const pending = [
+        listLegalRuleAdministration(f.actor),
+        getLegalRuleAdministration(f.actor, { legalRuleId: rule.legalRuleId }),
+        getLegalVersionAdministration(f.actor, rule),
+      ] as const;
+      vi.setSystemTime(until);
+      const [list, history, detail] = await Promise.all(pending);
+      for (const row of [list, history, detail]) expect(row.asOf).toEqual(before);
+      for (const row of [list.items[0]!, history, detail])
+        expect(row.effective?.id).toBe(rule.versionId);
+      expect(detail.effectiveUntil!.getTime()).toBeGreaterThan(detail.asOf.getTime());
+      expect((await listLegalRuleAdministration(f.actor)).items[0]!.effective).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("identifies the matching publication beside a future rule and a newer draft", async () => {
     const f = await fixture();
     const original = await createLegalRule(f.actor, f.command);
