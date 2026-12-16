@@ -8,14 +8,15 @@ import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
 import { addCalendarDays, startOfCalendarDay } from "@/lib/format/calendar";
 import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import { createJobHandlers } from "@/lib/jobs/handlers";
-import { enqueueJob } from "@/lib/jobs/queue";
+import { parseJobPayload } from "@/lib/jobs/payloads";
+import { enqueueJob, runClaimedJob } from "@/lib/jobs/queue";
 import { dispatchNotificationEmail } from "@/lib/notifications/service";
 import { systemActor } from "@/lib/permissions/actor";
 import { closeRequest, prepareFollowUp } from "@/lib/requests/lifecycle";
 import { recordRequestReceipt } from "@/lib/requests/receipt";
 import { personalReminderKey } from "@/lib/requests/reminders";
 import { testActor } from "../../helpers/actor";
-import { testPrisma as db } from "../../helpers/db";
+import { testPrisma as db, waitForBlockedTransaction } from "../../helpers/db";
 import { submittedRequest, takeJob } from "../../helpers/submitted";
 
 const handlers = createJobHandlers();
@@ -64,12 +65,26 @@ async function ready(email = false) {
       expectedVersion: (await read())?.version ?? null,
     });
   }
-  async function claim() {
-    // PostgreSQL uses NOW() for the lease. Advance eligibility in the disposable
-    // queue only. The handler also checks the immutable occurrence's due time.
+  async function claim(early = false) {
+    // Advance the scheduled day in this disposable fixture. PostgreSQL still
+    // uses its own clock to claim and expire the lease. An early retry moves
+    // only the queue time and must keep the owner's date.
+    const where = { idempotencyKey: personalReminderKey(f.id) };
+    const stored = await db.backgroundJob.findUniqueOrThrow({ where });
+    const payload = parseJobPayload("RECHECK_REMINDER", stored.payloadJson);
+    const day = dateInTimeZone(new Date(), timeZone);
+    const due = startOfCalendarDay(day, timeZone);
     await db.backgroundJob.update({
-      where: { idempotencyKey: personalReminderKey(f.id) },
-      data: { runAt: new Date(0) },
+      where,
+      data: early
+        ? { runAt: new Date(0) }
+        : {
+            runAt: due,
+            payloadJson: {
+              ...payload,
+              personal: { ...payload.personal!, day, dueAt: due.toISOString() },
+            },
+          },
     });
     return takeJob("RECHECK_REMINDER");
   }
@@ -174,12 +189,24 @@ describe("one-time request reminders", () => {
       confirmationAccepted: true,
     });
     await f.reply("AUTO_ACKNOWLEDGEMENT");
-    const work = await f.claim();
-    await handlers.RECHECK_REMINDER!(work);
+    const early = await f.claim(true);
+    await runClaimedJob(early, handlers);
     expect(await notices()).toHaveLength(0);
-    vi.setSystemTime(startOfCalendarDay(f.tomorrow, f.timeZone));
+    expect(await rechecks()).toMatchObject([
+      {
+        id: early.id,
+        status: "PENDING",
+        runAt: startOfCalendarDay(f.tomorrow, f.timeZone),
+        leaseToken: null,
+      },
+    ]);
+    const work = await f.claim();
+    expect(work.leaseToken).not.toBe(early.leaseToken);
+    expect(work.payload.personal?.occurrenceId).toBe(
+      early.payload.personal?.occurrenceId
+    );
     await handlers.RECHECK_REMINDER!(work);
-    await handlers.RECHECK_REMINDER!(work);
+    await runClaimedJob(work, handlers);
     expect(await notices()).toMatchObject([
       { channel: "IN_APP", actionUrl: `/requests/${f.id}` },
     ]);
@@ -193,11 +220,45 @@ describe("one-time request reminders", () => {
     expect(await db.requestSnapshot.count()).toBe(1);
   });
 
+  it("publishes once when the worker is behind the database at the start of the chosen day", async () => {
+    const f = await ready();
+    await f.set(f.tomorrow);
+    const work = await f.claim();
+    vi.setSystemTime(new Date(Date.parse(work.payload.personal!.dueAt) - 60_000));
+    await runClaimedJob(work, handlers);
+    expect(await notices()).toMatchObject([
+      { channel: "IN_APP", actionUrl: "/requests/" + f.id },
+    ]);
+    expect(await rechecks()).toMatchObject([{ status: "COMPLETED", id: work.id }]);
+    await runClaimedJob(work, handlers);
+    expect(await notices()).toHaveLength(1);
+    expect(await db.outboundEmail.count()).toBe(0);
+  });
+
+  it("rechecks a lease that expires while waiting for the account lock", async () => {
+    const f = await ready();
+    await f.set(f.tomorrow);
+    const stale = await f.claim();
+    let pending!: Promise<void>;
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${f.user.id} FOR UPDATE`;
+      pending = runClaimedJob(stale, handlers);
+      await waitForBlockedTransaction(tx);
+      await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() WHERE id = ${stale.id}`;
+    });
+    await pending;
+    expect(await notices()).toHaveLength(0);
+    const current = await takeJob("RECHECK_REMINDER");
+    expect(current.id).toBe(stale.id);
+    expect(current.leaseToken).not.toBe(stale.leaseToken);
+    await runClaimedJob(current, handlers);
+    expect(await notices()).toHaveLength(1);
+  });
+
   it("sends a single generic, opted-in mock notification and never contacts the broker", async () => {
     const f = await ready(true);
     await f.set(f.tomorrow);
     const work = await f.claim();
-    vi.setSystemTime(startOfCalendarDay(f.tomorrow, f.timeZone));
     await handlers.RECHECK_REMINDER!(work);
     await handlers.RECHECK_REMINDER!(work);
     await markJobCompleted(work, { message: "Recorded" }, 1);
@@ -235,7 +296,6 @@ describe("one-time request reminders", () => {
         await prepareFollowUp(f.actor, f.id);
         await handlers.PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
       }
-      vi.setSystemTime(startOfCalendarDay(f.tomorrow, f.timeZone));
       await handlers.RECHECK_REMINDER!(work);
       expect(await notices()).toHaveLength(0);
       expect(getMockOutbox()).toHaveLength(0);
@@ -248,7 +308,6 @@ describe("one-time request reminders", () => {
       const f = await ready(true);
       await f.set(f.tomorrow);
       const work = await f.claim();
-      vi.setSystemTime(startOfCalendarDay(f.tomorrow, f.timeZone));
       await handlers.RECHECK_REMINDER!(work);
       const email = await claimNoticeEmail();
       if (reason === "close") await closeRequest(f.actor, f.id);
