@@ -1,3 +1,4 @@
+import { countAdminOverview } from "@/lib/db/repositories/admin";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -202,6 +203,26 @@ describe("operator legal rule authoring", () => {
     });
     await expect(publish(f.actor, first)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+  it("counts a rule with two drafts once, just as the linked queue does", async () => {
+    const f = await fixture();
+    const current = await createLegalRule(f.actor, f.command);
+    await publish(f.actor, current);
+    const year = new Date().getUTCFullYear() + 1;
+    await draftFor(f, current, year + "-04-01T00:00:00.000Z");
+    await draftFor(f, current, year + "-07-01T00:00:00.000Z");
+    expect(await testPrisma.legalRuleVersion.count({ where: { status: "DRAFT" } })).toBe(
+      2
+    );
+    const queue = await listLegalRuleAdministration(f.actor, { status: "draft" });
+    expect(queue.total).toBe(1);
+    expect((await countAdminOverview(f.actor)).rulesWithDrafts).toBe(queue.total);
+    await testPrisma.legalRule.update({
+      where: { id: current.legalRuleId },
+      data: { deletedAt: new Date() },
+    });
+    expect((await countAdminOverview(f.actor)).rulesWithDrafts).toBe(0);
+  });
+
   it("keeps drafts inactive and requires reviewed, saved source before publication", async () => {
     const f = await fixture();
     const result = await createLegalRule(f.actor, { ...f.command, changeNotes: "" });
