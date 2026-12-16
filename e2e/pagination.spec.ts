@@ -23,6 +23,7 @@ test("reaches older requests and retains broker choices across searches and page
   const db = new PrismaClient();
   let oldRequestId: string;
   const secondRequestId = randomUUID();
+  const acknowledgementId = randomUUID();
   const relatedRequestId = randomUUID();
   try {
     await seedJurisdictions(db);
@@ -102,7 +103,22 @@ test("reaches older requests and retains broker choices across searches and page
     });
     await db.brokerResponse.create({
       data: {
+        id: acknowledgementId,
         userId: user.id,
+        receivedAt: new Date(),
+        classification: "AUTO_ACKNOWLEDGEMENT",
+        confirmedAt: new Date(),
+        confirmedById: user.id,
+        classificationRevision: 1,
+      },
+    });
+    await db.brokerResponse.create({
+      data: {
+        userId: user.id,
+        classification: "PARTIALLY_COMPLETED",
+        confirmedAt: new Date(),
+        confirmedById: user.id,
+        classificationRevision: 1,
         receivedAt: new Date(),
         bodyPreview: "An imported preview without a clear request reference.",
       },
@@ -231,14 +247,46 @@ test("reaches older requests and retains broker choices across searches and page
   await expect(page.getByText(/0 matching requests/)).toBeVisible();
   await expect(request).toHaveValue(secondRequestId);
   await expect(request.locator("option")).toHaveCount(2);
+  const stale = await page.context().newPage();
+  try {
+    await stale.goto(`/evidence?requestId=${secondRequestId}`);
+    for (const tab of [stale, page]) {
+      await tab.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(
+        tab.getByRole("alertdialog", { name: "Delete this file?" })
+      ).toBeVisible();
+    }
+    for (const tab of [page, stale]) {
+      await tab
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      await expect(tab).toHaveURL(tab === page ? /removed=1/ : /error=delete/);
+      expect(new URL(tab.url()).searchParams.get("requestId")).toBe(secondRequestId);
+      await expect(tab.getByLabel("Request (optional)", { exact: true })).toHaveValue(
+        secondRequestId
+      );
+      await expect(tab.locator("#requestId-hint")).toContainText("Other adult");
+    }
+  } finally {
+    await stale.close();
+  }
   await page.goto("/evidence");
   await expect(page.getByText("R***.pdf", { exact: true })).toHaveCount(0);
   await expect(request.locator(`option[value="${secondRequestId}"]`)).toHaveCount(0);
 
+  await page.goto(`/responses/${acknowledgementId}`);
+  await expect(page.getByRole("button", { name: "Assign to request" })).toBeVisible();
+  await expect(page.getByText(/Assigning this confirmed reply pauses/)).toHaveCount(0);
   await page.goto("/responses");
   await page.getByRole("link", { name: "Unmatched replies" }).click();
   await expect(page).toHaveURL(/filter=unmatched/);
-  await page.getByRole("link", { name: /Match reply from/ }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Part of the request completed" })
+    .getByRole("link", { name: /Match reply from/ })
+    .click();
+  await expect(page.getByText(/Assigning this confirmed reply pauses/)).toBeVisible();
   const search = page.getByLabel("Search your requests", { exact: true });
   await search.fill("BM-missing");
   await search.press("Enter");

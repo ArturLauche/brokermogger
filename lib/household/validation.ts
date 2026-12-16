@@ -1,6 +1,28 @@
-import { HouseholdRelationship } from "@prisma/client";
+import { entityIdSchema, optionalEntityIdSchema } from "@/lib/validation/ids";
+import { HouseholdRelationship, HouseholdConsentStatus } from "@prisma/client";
 import { z } from "zod";
 import { profileInputSchema } from "@/lib/profiles/validation";
+
+export const invitationVersionSchema = z
+  .object({
+    memberId: entityIdSchema,
+    profileId: entityIdSchema,
+    consentId: optionalEntityIdSchema,
+    expectedStatus: z.union([z.enum(HouseholdConsentStatus), z.literal("NONE")]),
+  })
+  .strict();
+export const withdrawalSchema = invitationVersionSchema
+  .extend({
+    intent: z.enum(["cancel", "withdraw"]),
+  })
+  .refine(
+    (row) =>
+      row.consentId !== null &&
+      row.expectedStatus === (row.intent === "cancel" ? "PENDING" : "VERIFIED"),
+    "Review the current invitation first."
+  );
+export type InvitationVersion = z.infer<typeof invitationVersionSchema>;
+export type Withdrawal = z.infer<typeof withdrawalSchema>;
 
 export const invitationTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43,128}$/);
 export const householdInvitationSchema = z.object({

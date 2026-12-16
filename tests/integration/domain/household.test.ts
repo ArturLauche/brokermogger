@@ -47,7 +47,54 @@ async function invited() {
   return { ...fixture, ...result, token: latestToken() };
 }
 
+async function reviewed({
+  memberId,
+  profileId,
+}: {
+  memberId: string;
+  profileId: string;
+}) {
+  const consent = await testPrisma.householdConsent.findFirstOrThrow({
+    where: { householdMemberId: memberId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  return { memberId, profileId, consentId: consent.id, expectedStatus: consent.status };
+}
+
 describe("household consent lifecycle", () => {
+  it("does not turn a pending cancellation or resend into withdrawal after acceptance", async () => {
+    const f = await invited();
+    const pending = await reviewed(f);
+    await decideHouseholdConsent({ ...decision, token: f.token });
+    await expect(
+      revokeHouseholdConsent(f.actor, { ...pending, intent: "cancel" })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(resendHouseholdInvitation(f.actor, pending)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    const verified = await reviewed(f);
+    expect(verified.expectedStatus).toBe("VERIFIED");
+    await expect(
+      revokeHouseholdConsent(f.actor, { ...verified, intent: "cancel" })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await revokeHouseholdConsent(f.actor, { ...verified, intent: "withdraw" });
+    expect((await reviewed(f)).expectedStatus).toBe("REVOKED");
+  });
+
+  it("checks the invitation and profile even if the replacement is still pending", async () => {
+    const f = await invited();
+    const old = await reviewed(f);
+    await resendHouseholdInvitation(f.actor, old);
+    const current = await reviewed(f);
+    for (const stale of [old, { ...current, profileId: f.profile.id }]) {
+      await expect(
+        revokeHouseholdConsent(f.actor, { ...stale, intent: "cancel" })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(await reviewed(f)).toEqual(current);
+    await revokeHouseholdConsent(f.actor, { ...current, intent: "cancel" });
+    expect((await reviewed(f)).expectedStatus).toBe("REVOKED");
+  });
   it("does not create duplicate household profiles under a repeated invitation submission", async () => {
     const fixture = await workflowFixture();
     const results = await Promise.allSettled([
@@ -134,12 +181,12 @@ describe("household consent lifecycle", () => {
       new Error("Synthetic transport failure")
     );
     expect(
-      (await resendHouseholdInvitation(fixture.actor, fixture.memberId)).delivery
+      (await resendHouseholdInvitation(fixture.actor, await reviewed(fixture))).delivery
     ).toBe("failed");
     expect(await resolveConsentInvitation(fixture.token)).toMatchObject({
       status: "REVOKED",
     });
-    await resendHouseholdInvitation(fixture.actor, fixture.memberId);
+    await resendHouseholdInvitation(fixture.actor, await reviewed(fixture));
     const newToken = latestToken();
     expect(newToken).not.toBe(fixture.token);
     await expect(
@@ -203,11 +250,15 @@ describe("household consent lifecycle", () => {
     });
     const foreign = testActor("foreign");
     await expect(
-      resendHouseholdInvitation(foreign, fixture.memberId)
+      resendHouseholdInvitation(foreign, await reviewed(fixture))
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(revokeHouseholdConsent(foreign, fixture.memberId)).rejects.toMatchObject(
-      { code: "FORBIDDEN" }
-    );
+    await expect(
+      revokeHouseholdConsent(foreign, {
+        ...(await reviewed(fixture)),
+        expectedStatus: "PENDING",
+        intent: "cancel",
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(removeHouseholdMember(foreign, fixture.memberId)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
