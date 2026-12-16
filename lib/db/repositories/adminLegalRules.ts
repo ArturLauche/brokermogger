@@ -42,7 +42,7 @@ const listSchema = pageInputSchema.extend({
 });
 /** Match the request policy, including retirements and expiry. Fetch only
  * schedule metadata for the displayed parents, never the entire legal catalogue. */
-async function effectiveReferences(legalRuleIds: string[], now = new Date()) {
+async function effectiveReferences(legalRuleIds: string[], now: Date) {
   if (!legalRuleIds.length) return new Map<string, { id: string; version: number }>();
   const schedule = await prisma.legalRuleVersion.findMany({
     where: {
@@ -165,6 +165,7 @@ export async function listLegalRuleAdministration(
   );
   return {
     ...page,
+    asOf: now,
     total,
     items: page.items.map((row) => ({
       ...row,
@@ -173,6 +174,7 @@ export async function listLegalRuleAdministration(
   };
 }
 export async function getLegalRuleAdministration(actor: ActorContext, raw: unknown) {
+  const asOf = new Date();
   requirePermission(actor, "admin:legalRule:read");
   const input = parseWithSchema(
     pageInputSchema.extend({ legalRuleId: entityIdSchema }),
@@ -200,10 +202,12 @@ export async function getLegalRuleAdministration(actor: ActorContext, raw: unkno
       changeNotes: true,
     },
   });
-  const effective = (await effectiveReferences([legalRule.id])).get(legalRule.id) ?? null;
-  return { legalRule, versions: cursorPage(rows, input.limit), effective };
+  const effective =
+    (await effectiveReferences([legalRule.id], asOf)).get(legalRule.id) ?? null;
+  return { asOf, legalRule, versions: cursorPage(rows, input.limit), effective };
 }
 export async function getLegalVersionAdministration(actor: ActorContext, raw: unknown) {
+  const asOf = new Date();
   requirePermission(actor, "admin:legalRule:read");
   const input = parseWithSchema(
     z.object({ legalRuleId: entityIdSchema, versionId: entityIdSchema }),
@@ -234,8 +238,9 @@ export async function getLegalVersionAdministration(actor: ActorContext, raw: un
         })
       : [];
   const effective =
-    (await effectiveReferences([version.legalRuleId])).get(version.legalRuleId) ?? null;
-  return { ...version, sameDatePublications, effective };
+    (await effectiveReferences([version.legalRuleId], asOf)).get(version.legalRuleId) ??
+    null;
+  return { ...version, sameDatePublications, effective, asOf };
 }
 
 async function lockRule(
