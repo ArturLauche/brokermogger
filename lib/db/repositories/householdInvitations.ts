@@ -5,6 +5,8 @@ import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { CONSENT_STATEMENT } from "@/lib/household/copy";
 import {
   type HouseholdDecisionInput,
+  type InvitationVersion,
+  type Withdrawal,
   type HouseholdInvitationInput,
 } from "@/lib/household/validation";
 import type { ActorContext } from "@/lib/permissions/actor";
@@ -147,23 +149,70 @@ export async function createAdultInvitation(
   });
 }
 
+async function lockManagedMember(
+  tx: PrismaTransaction,
+  actor: ActorContext,
+  expected: InvitationVersion
+) {
+  const { memberId } = expected;
+  const ref = await tx.householdMember.findFirst({
+    where: { id: memberId, deletedAt: null },
+    select: { ownerUserId: true },
+  });
+  if (!ref) throw new NotFoundError();
+  requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
+  await lockActiveAccount(tx, ref.ownerUserId);
+  const member = await tx.householdMember.findFirst({
+    where: {
+      id: memberId,
+      ownerUserId: ref.ownerUserId,
+      deletedAt: null,
+      profile: { ownerUserId: ref.ownerUserId, kind: "HOUSEHOLD_ADULT", deletedAt: null },
+    },
+    include: {
+      profile: true,
+      consents: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: {
+          id: true,
+          profileId: true,
+          status: true,
+          requestedByUserId: true,
+          expiresAt: true,
+        },
+      },
+    },
+  });
+  if (!member) throw new NotFoundError();
+  const latest = member.consents[0];
+  if (
+    member.profileId !== expected.profileId ||
+    (latest?.id ?? null) !== expected.consentId ||
+    (latest?.status ?? "NONE") !== expected.expectedStatus ||
+    (latest &&
+      (latest.profileId !== member.profileId ||
+        latest.requestedByUserId !== ref.ownerUserId))
+  )
+    throw changedInvitation();
+  return member;
+}
+
+function changedInvitation() {
+  return new AppError({
+    code: "CONFLICT",
+    message:
+      "This invitation changed. Reload and review the current permission before continuing.",
+  });
+}
+
 export async function resendAdultInvitation(
   actor: ActorContext,
-  memberId: string,
+  expected: InvitationVersion,
   tokenHash: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const ref = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null },
-      select: { ownerUserId: true },
-    });
-    if (!ref) throw new NotFoundError();
-    requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
-    await lockActiveAccount(tx, ref.ownerUserId);
-    const member = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null, profile: { deletedAt: null } },
-      include: { profile: true },
-    });
+    const member = await lockManagedMember(tx, actor, expected);
     if (
       !member?.profile.contactEmailEnc ||
       !member.profile.legalNameEnc ||
@@ -189,15 +238,17 @@ export async function resendAdultInvitation(
   });
 }
 
-export async function revokeAdultConsent(actor: ActorContext, memberId: string) {
+export async function revokeAdultConsent(actor: ActorContext, expected: Withdrawal) {
   return prisma.$transaction(async (tx) => {
-    const ref = await tx.householdMember.findFirst({
-      where: { id: memberId, deletedAt: null },
-      select: { ownerUserId: true, profileId: true },
-    });
-    if (!ref) throw new NotFoundError();
-    requirePermission(actor, "household:manage", { ownerUserId: ref.ownerUserId });
-    await lockActiveAccount(tx, ref.ownerUserId);
+    const ref = await lockManagedMember(tx, actor, expected);
+    const latest = ref.consents[0];
+    if (
+      !latest ||
+      (expected.intent === "cancel"
+        ? latest.status !== "PENDING" || latest.expiresAt.getTime() <= Date.now()
+        : latest.status !== "VERIFIED")
+    )
+      throw changedInvitation();
     await revokeProfileConsentInTx(
       tx,
       ref.profileId,
