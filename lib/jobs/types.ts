@@ -88,6 +88,8 @@ export interface JobResult {
   metadata?: Record<string, unknown>;
   /** Ask the queue to run this job again later instead of completing it. */
   retryAfterSeconds?: number;
+  /** An early claim should remain pending until this absolute time. */
+  deferUntil?: Date;
   /**
    * Successful recurring pass: keep the same job row, reset attempts, and run
    * again after this many seconds. For a recurring job that exhausts
