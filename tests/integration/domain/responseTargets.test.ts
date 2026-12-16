@@ -99,7 +99,7 @@ async function leasedDeadlineNotice(days: number | "receipt") {
       where: { id: f.requestId },
       data: { deadlineAt: new Date(Date.now() + days * 86400_000) },
     });
-  await runWarningWatch(withReceipt ? 90 : 14);
+  await runWarningWatch(withReceipt ? original.deadlineAt! : undefined);
   const notice = await testPrisma.notification.findFirstOrThrow({
     where: { removalRequestId: f.requestId, dedupeKey: { startsWith: "deadline-" } },
   });
@@ -115,10 +115,18 @@ async function leasedDeadlineNotice(days: number | "receipt") {
   return { ...f, email, notice, reminder, readReminder };
 }
 
-async function runWarningWatch(windowDays: number) {
+async function runWarningWatch(target?: Date) {
+  // Resume a scan from the recorded warning window without moving PostgreSQL's lease clock.
+  const progress = target
+    ? {
+        now: new Date(target.getTime() - 2 * 86400000).toISOString(),
+        warningBefore: target.toISOString(),
+        warningsDone: false,
+      }
+    : undefined;
   await enqueueJob({
     type: "DEADLINE_WATCH",
-    payload: { windowDays },
+    payload: { windowDays: 14, progress },
     idempotencyKey: `notice-watch:${randomUUID()}`,
     priority: 0,
   });
@@ -141,8 +149,8 @@ describe("persisted response clocks and recorded receipts", () => {
     expect(second.deadlineAt).not.toEqual(first.deadlineAt);
     await recordRequestReceipt(f.actor, correction(second, f.today));
     expect((await read()).deadlineAt).toEqual(first.deadlineAt);
-    await runWarningWatch(90);
-    await runWarningWatch(90);
+    await runWarningWatch(first.deadlineAt!);
+    await runWarningWatch(first.deadlineAt!);
     const all = await testPrisma.notification.findMany({
       where: { removalRequestId: f.requestId, type: "DEADLINE_APPROACHING" },
     });
