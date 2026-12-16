@@ -60,8 +60,12 @@ test("retries a failed filtered report GET without resubmitting a form", async (
       });
     }
     const requests: string[] = [];
+    const navigations: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/reports") requests.push(request.method());
+      if (new URL(request.url()).pathname !== "/reports") return;
+      requests.push(request.method());
+      // The app also prefetches RSC payloads. Exactly one document must reload.
+      if (request.isNavigationRequest()) navigations.push(request.method());
     });
     await page.getByRole("button", { name: "Try again" }).press("Enter");
     await expect(
@@ -73,7 +77,8 @@ test("retries a failed filtered report GET without resubmitting a form", async (
     await expect(
       page.getByText("2025-01-01 to 2025-02-01", { exact: true })
     ).toBeVisible();
-    expect(requests).toEqual(["GET"]);
+    expect(navigations).toEqual(["GET"]);
+    expect(requests.filter((method) => method !== "GET")).toEqual([]);
   } finally {
     await db.$disconnect();
   }
