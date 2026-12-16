@@ -350,11 +350,31 @@ describe("access findings belong to individual replies", () => {
     const source = await f.reply("CONFIRMED_COMPLETED", "", file.id);
     await recordAccessFinding(f.actor, source.input);
     expect((await db.accessFinding.findFirstOrThrow()).sourceFileId).toBe(file.id);
+    const exported = async () =>
+      JSON.parse((await exportMaskedAccount(f.actor)).toString()).accessFindings;
+    expect(await exported()).toHaveLength(1);
+    const second = await db.broker.create({
+      data: accessBroker((await f.request()).jurisdictionId),
+    });
+    const other = await generateRequests(f.actor, {
+      ...f.input,
+      brokerIds: [second.id],
+      requestType: "ACCESS",
+    });
+    await db.evidenceFile.update({
+      where: { id: file.id },
+      data: { removalRequestId: other.requestIds[0]! },
+    });
+    expect(await f.findings()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
+    expect(await exported()).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: null },
     });
     expect(await f.findings()).toEqual([]);
+    expect(await exported()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: f.requestId },
