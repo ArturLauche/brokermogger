@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
+import { readApprovalEnvelope, sealApprovalEnvelope } from "@/lib/requests/envelope";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
@@ -78,6 +81,70 @@ function publishOverride(
 }
 
 describe("live routing of sealed letters", () => {
+  it.each(["approval", "editing"])(
+    "requires current recipient proof before %s of an old custom draft",
+    async (action) => {
+      const f = await fixture();
+      const saved = await db.requestSnapshot.findUniqueOrThrow({
+        where: { id: f.request.currentSnapshotId! },
+      });
+      const variables = saved.variables as Record<string, string>;
+      const old = {
+        sendingIdentityDigest: variables.sendingIdentityDigest!,
+        followUpNumber: "0",
+        followUpKind: "FOLLOW_UP",
+      };
+      const text = readSnapshotText(saved);
+      const id = randomUUID();
+      const previous = await db.requestSnapshot.create({
+        data: {
+          ...saved,
+          id,
+          version: saved.version + 1,
+          variables: old,
+          payloadEnc: encryptSnapshotText(id, text.subject, text.body),
+          ...sealApprovalEnvelope({ ...readApprovalEnvelope(saved), snapshotId: id }),
+        },
+      });
+      await db.removalRequest.update({
+        where: { id: f.request.id },
+        data: { currentSnapshotId: id },
+      });
+
+      await db.broker.update({
+        where: { id: f.request.brokerId },
+        data: { legalName: "Changed recipient", tradingNames: [] },
+      });
+      const attempt =
+        action === "editing"
+          ? editRequestDraft(f.actor, {
+              requestId: f.request.id,
+              previousSnapshotId: previous.id,
+              subject: "Access",
+              body: "Please provide a copy of my personal data.",
+            })
+          : approveRequest(f.actor, {
+              ...f.command,
+              envelopeHash: previous.envelopeHash,
+            });
+      await expect(attempt).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.requestSnapshot.count()).toBe(2);
+      expect(await db.outboundEmail.count()).toBe(0);
+      await regenerateRequestDraft(f.actor, f.request.id, previous.id);
+      const current = (await getOwnedRequest(f.actor, f.request.id)).snapshots[0]!;
+      expect(current.body).toContain("Changed recipient");
+      const retained = await db.requestSnapshot.findUniqueOrThrow({
+        where: { id: previous.id },
+      });
+      expect(retained).toEqual(previous);
+      expect(readSnapshotText(retained)).toMatchObject({
+        subject: text.subject,
+        body: text.body,
+      });
+      await approveRequest(f.actor, { ...f.command, envelopeHash: current.envelopeHash });
+    }
+  );
+
   it("rolls a rendered batch back when its effective template is withdrawn", async () => {
     const f = await workflowFixture();
     const { drafts, fairUse } = await prepareRequestDrafts(f.actor, {
