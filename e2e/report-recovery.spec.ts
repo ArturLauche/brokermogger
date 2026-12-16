@@ -46,14 +46,17 @@ test("retries a failed filtered report GET without resubmitting a form", async (
     // A PostgreSQL timestamp outside the JavaScript Date range makes this
     // synthetic row unreadable. Other users and the schema stay untouched.
     try {
-      await db.$executeRaw`UPDATE "Report" SET "generatedAt"=TIMESTAMP '290000-01-01' WHERE id=${report.id} AND "userId"=${user.id}`;
+      await db.$executeRaw`UPDATE "Report" SET "dateTo"=TIMESTAMP '290000-01-01' WHERE id=${report.id} AND "userId"=${user.id}`;
       await page.goto(path + "#report-history");
       await expect(
         page.getByRole("heading", { name: "Reports could not be loaded" })
       ).toBeVisible();
       await expect(page.getByRole("alert")).not.toContainText(/prisma|postgres|290000/i);
     } finally {
-      await db.report.update({ where: { id: report.id }, data: { generatedAt: null } });
+      await db.report.update({
+        where: { id: report.id },
+        data: { dateTo: new Date("2025-02-01") },
+      });
     }
     const requests: string[] = [];
     page.on("request", (request) => {
