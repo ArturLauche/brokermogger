@@ -1,3 +1,4 @@
+import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { AppError, NotFoundError } from "@/lib/core/errors";
@@ -142,37 +143,64 @@ export async function listRequestFindings(actor: ActorContext, rawId: string) {
     event: { removalRequestId: requestId, actorUserId: actor.userId },
     ...visibleFindingSource(actor.userId),
   };
-  const rows = await prisma.brokerResponse.findMany({
-    where: {
-      userId: actor.userId,
-      deletedAt: null,
-      removalRequestId: requestId,
-      removalRequest: {
+  // A manually recorded date has no time of day. Each ordered stream can
+  // contribute at most three rows to the combined result.
+  const read = (manual: boolean) =>
+    prisma.brokerResponse.findMany({
+      where: {
         userId: actor.userId,
-        requestType: "ACCESS",
         deletedAt: null,
-        user: { status: "ACTIVE", deletedAt: null, deletionRequestedAt: null },
-        profile: { ownerUserId: actor.userId, deletedAt: null },
+        removalRequestId: requestId,
+        removalRequest: {
+          userId: actor.userId,
+          requestType: "ACCESS",
+          deletedAt: null,
+          user: { status: "ACTIVE", deletedAt: null, deletionRequestedAt: null },
+          profile: { ownerUserId: actor.userId, deletedAt: null },
+        },
+        accessFindings: { some: scope },
+        receivedOn: manual ? { not: null } : null,
       },
-      accessFindings: { some: scope },
-    },
-    select: {
-      id: true,
-      brokerId: true,
-      removalRequest: { select: { brokerId: true } },
-      classificationRevision: true,
-      receivedOn: true,
-      receivedAt: true,
-      accessFindings: {
-        where: scope,
-        select: findingSelect,
-        orderBy: { revision: "desc" },
-        take: 1,
+      select: {
+        id: true,
+        brokerId: true,
+        removalRequest: { select: { brokerId: true } },
+        classificationRevision: true,
+        receivedOn: true,
+        receivedAt: true,
+        user: { select: { timezone: true } },
+        accessFindings: {
+          where: scope,
+          select: findingSelect,
+          orderBy: { revision: "desc" },
+          take: 1,
+        },
       },
-    },
-    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-    take: 3,
+      orderBy: [
+        ...(manual ? [{ receivedOn: "desc" as const }] : []),
+        { receivedAt: "desc" },
+        { id: "desc" },
+      ],
+      take: 3,
+    });
+  const [manual, inbound] = await prisma.$transaction([read(true), read(false)], {
+    isolationLevel: "RepeatableRead",
   });
+  const rows = [...manual, ...inbound]
+    .map((row) => ({
+      row,
+      day: row.receivedOn
+        ? formatIsoDate(row.receivedOn)
+        : dateInTimeZone(row.receivedAt, row.user.timezone),
+    }))
+    .sort(
+      (a, b) =>
+        b.day.localeCompare(a.day) ||
+        b.row.receivedAt.getTime() - a.row.receivedAt.getTime() ||
+        b.row.id.localeCompare(a.row.id)
+    )
+    .slice(0, 3)
+    .map((item) => item.row);
   return rows.flatMap((row) => {
     const latest = row.accessFindings[0];
     if (!latest || row.brokerId !== row.removalRequest?.brokerId) return [];
