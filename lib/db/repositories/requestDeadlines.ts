@@ -201,12 +201,10 @@ export async function recordRecheckReminder(
 ) {
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(tx, actor, requestId, "request:update");
-    if (
-      !(await lockJobLeaseInTx(tx, job, "RECHECK_REMINDER", {
-        removalRequestId: requestId,
-      }))
-    )
-      return false;
+    const lease = await lockJobLeaseInTx(tx, job, "RECHECK_REMINDER", {
+      removalRequestId: requestId,
+    });
+    if (!lease) return false;
     if (
       !request.sentAt ||
       !isRecheckReminderApplicable(request.status) ||
@@ -214,26 +212,19 @@ export async function recordRecheckReminder(
       (await pendingOutcomeInTx(tx, request))
     )
       return false;
-    const stored = await tx.backgroundJob.findUniqueOrThrow({
-      where: { id: job.id },
-      select: {
-        relatedUserId: true,
-        relatedRequestId: true,
-        payloadJson: true,
-        idempotencyKey: true,
-      },
-    });
-    if (stored.relatedUserId !== request.userId || stored.relatedRequestId !== requestId)
+    if (lease.relatedUserId !== request.userId || lease.relatedRequestId !== requestId)
       return false;
-    const { personal } = parseJobPayload("RECHECK_REMINDER", stored.payloadJson);
+    const { personal } = parseJobPayload("RECHECK_REMINDER", lease.payloadJson);
     if (personal) {
       if (
-        stored.idempotencyKey !== personalReminderKey(requestId) ||
-        request.currentSnapshotId !== personal.snapshotId ||
-        new Date(personal.dueAt) > new Date()
+        lease.idempotencyKey !== personalReminderKey(requestId) ||
+        request.currentSnapshotId !== personal.snapshotId
       )
         return false;
-    } else if (stored.idempotencyKey === personalReminderKey(requestId)) return false;
+      const dueAt = new Date(personal.dueAt);
+      // An early queue retry must neither notify nor consume this occurrence.
+      if (dueAt > lease.checkedAt) return { deferUntil: dueAt };
+    } else if (lease.idempotencyKey === personalReminderKey(requestId)) return false;
     const dedupeKey = personal
       ? reminderNoticeKey(requestId, personal.occurrenceId)
       : `recheck-reminder:${job.id}`;

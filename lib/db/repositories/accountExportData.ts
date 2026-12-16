@@ -107,6 +107,26 @@ async function scopeFileReferences<T extends { evidenceFileId: string | null }>(
   );
 }
 
+/** Prisma relation filters cannot compare columns across two different
+ * relations. Advance on the last inspected ID even if every link is invalid.
+ * A short returned page must mean the section really is exhausted. */
+async function readLinkedPage<T extends { id: string }>(
+  cursor: string | undefined,
+  read: (after: string | undefined) => Promise<T[]>,
+  matches: (row: T) => boolean
+) {
+  const page: T[] = [];
+  for (;;) {
+    const rows = await read(cursor);
+    for (const row of rows) {
+      if (matches(row)) page.push(row);
+      if (page.length === EXPORT_PAGE_SIZE) return page;
+    }
+    if (rows.length < EXPORT_PAGE_SIZE) return page;
+    cursor = rows[rows.length - 1]!.id;
+  }
+}
+
 async function readSection(
   tx: PrismaTransaction,
   input: {
@@ -517,30 +537,41 @@ async function readSection(
       }));
     }
     case "accessFindings": {
-      const entries = await tx.accessFinding.findMany({
-        where: {
-          ...pageWhere,
-          ...visibleFindingSource(userId),
-          response: {
-            userId,
-            deletedAt: null,
-            removalRequest: { ...ownedRequest, requestType: "ACCESS" },
-          },
-          event: { actorUserId: userId, removalRequest: ownedRequest },
-        },
-        ...paging,
-        select: {
-          ...findingSelect,
-          responseId: true,
-          sourceFileId: true,
-          event: { select: { removalRequestId: true, correctsEventId: true } },
-        },
-      });
-      return entries.map(({ responseId, sourceFileId, event, ...row }) => ({
+      const entries = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.accessFinding.findMany({
+            where: {
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+              ...visibleFindingSource(userId),
+              response: {
+                userId,
+                deletedAt: null,
+                removalRequest: { ...ownedRequest, requestType: "ACCESS" },
+              },
+              event: { actorUserId: userId, removalRequest: ownedRequest },
+            },
+            ...paging,
+            select: {
+              ...findingSelect,
+              responseId: true,
+              sourceFileId: true,
+              sourceFile: { select: { removalRequestId: true } },
+              response: { select: { removalRequestId: true } },
+              event: { select: { removalRequestId: true, correctsEventId: true } },
+            },
+          }),
+        (row) =>
+          row.response.removalRequestId === row.event.removalRequestId &&
+          (row.sourceFileId === null ||
+            row.sourceFile?.removalRequestId === row.event.removalRequestId)
+      );
+      return entries.map((row) => ({
         id: row.id,
-        responseId,
-        sourceFileId,
-        ...event,
+        responseId: row.responseId,
+        sourceFileId: row.sourceFileId,
+        ...row.event,
         revision: row.revision,
         reviewRevision: row.reviewRevision,
         createdAt: row.createdAt,
