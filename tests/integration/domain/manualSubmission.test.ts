@@ -6,6 +6,7 @@ import {
   processStoredEmailWebhook,
 } from "@/lib/jobs/emailWebhook";
 import { type ClaimedJob } from "@/lib/jobs/types";
+import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest, applyRequestStatus } from "@/lib/db/repositories/requests";
 import {
@@ -65,6 +66,24 @@ async function prepared(channel: "WEB_FORM" | "EMAIL" = "WEB_FORM") {
 }
 
 describe("manual submission of approved messages", () => {
+  it("keeps the form and write blocked without the original consent proof", async () => {
+    const f = await prepared();
+    // Simulate an incomplete imported record. Never alter the consent ledger.
+    await testPrisma.removalRequest.update({
+      where: { id: f.request.id },
+      data: { approvalConsentRecordId: "missing-proof" },
+    });
+    for (const purpose of ["download", "record"] as const) {
+      expect(
+        await messageUseBlocker(f.actor, f.request.id, f.input.snapshotId, purpose)
+      ).toBe("CONSENT_INVALID");
+    }
+    await expect(recordManualSubmission(f.actor, f.input)).rejects.toMatchObject({
+      code: "CONSENT_INVALID",
+    });
+    expect(await testPrisma.manualSubmission.count()).toBe(0);
+  });
+
   it("records concurrent submission once, pins the snapshot and requires a fresh follow-up", async () => {
     const f = await prepared();
     const letter = await getApprovedManualMessage(f.actor, f.request.id);
