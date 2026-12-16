@@ -289,6 +289,23 @@ describe("persisted response clocks and recorded receipts", () => {
     expect(followed.deadlineAt).toEqual(initial.deadlineAt);
     expect(followed.deadlineSnapshotId).toBe(initial.deadlineSnapshotId);
     expect(followed.sentAt).toEqual(initial.sentAt);
+    // Both letters were submitted on the same day. A historical request with no
+    // stored clock still has a genuine first submission, even after a follow-up.
+    await testPrisma.removalRequest.update({
+      where: { id: f.requestId },
+      data: { deadlineBasis: "LEGACY_ESTIMATE", deadlineSnapshotId: null },
+    });
+    expect(await getRequestReceiptContext(f.actor, f.requestId)).toEqual({
+      snapshotId: f.draft.currentSnapshotId,
+      submittedOn: f.today,
+    });
+    await recordRequestReceipt(
+      f.actor,
+      correction(await getOwnedRequest(f.actor, f.requestId), f.today)
+    );
+    expect((await getOwnedRequest(f.actor, f.requestId)).deadlineSnapshotId).toBe(
+      f.draft.currentSnapshotId
+    );
   });
 
   it("records one concurrent correction, rejects foreign and stale inputs, and preserves approved text", async () => {

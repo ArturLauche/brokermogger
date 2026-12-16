@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
+import { addCalendarDays } from "@/lib/format/calendar";
+import { confirmResponse, linkResponse, deleteResponse } from "@/lib/responses/service";
 import { createJobHandlers } from "@/lib/jobs/handlers";
 import { dispatchNotificationEmail } from "@/lib/notifications/service";
 import { prepareFollowUp } from "@/lib/requests/lifecycle";
@@ -14,6 +17,51 @@ afterEach(clearMockOutbox);
 const handlers = createJobHandlers();
 
 describe("replies received after submission", () => {
+  it.each(["PARTIALLY_COMPLETED", "AUTO_ACKNOWLEDGEMENT"] as const)(
+    "remembers the decision on a linked %s reply after its contents are deleted",
+    async (classification) => {
+      const f = await submittedRequest();
+      const before = await f.current();
+      const snapshotId = before.currentSnapshotId!;
+      const previous = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+      const { id: responseId } = await db.brokerResponse.create({
+        data: { userId: f.user.id, receivedAt: new Date() },
+      });
+      await confirmResponse(f.actor, {
+        responseId,
+        classification,
+        expectedRevision: 0,
+        expectedRequestStatus: null,
+        applyToRequest: false,
+        confirmationAccepted: true,
+      });
+      await linkResponse(f.actor, { responseId, requestId: f.id, expectedRevision: 1 });
+      await deleteResponse(f.actor, responseId);
+      const current = (await getRequestWork(f.actor, f.id)).lastOutcomeId;
+      const schedule = (expectedOutcomeId: string | null) =>
+        setPersonalReminder(f.actor, {
+          requestId: f.id,
+          snapshotId,
+          expectedStatus: before.status,
+          expectedOutcomeId,
+          expectedVersion: null,
+          remindOn: addCalendarDays(f.today, 2),
+        });
+      const prepare = (expectedOutcomeId: string | null) =>
+        prepareFollowUp(f.actor, f.id, "FOLLOW_UP", snapshotId, expectedOutcomeId);
+      if (classification === "PARTIALLY_COMPLETED") {
+        expect.soft(current).not.toBe(previous);
+        await expect.soft(schedule(previous)).rejects.toMatchObject({ code: "CONFLICT" });
+        await expect(prepare(previous)).rejects.toMatchObject({ code: "CONFLICT" });
+      } else {
+        expect(current).toBe(previous);
+      }
+      await schedule(current);
+      await prepare(current);
+      expect((await f.current()).status).toBe("FOLLOW_UP_SCHEDULED");
+    }
+  );
+
   it("does not revive a cancelled preparation from a tab opened before a partial outcome", async () => {
     const f = await submittedRequest();
     const snapshot = (await f.current()).currentSnapshotId!;

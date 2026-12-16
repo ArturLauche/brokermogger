@@ -11,6 +11,7 @@ import {
 } from "@/lib/db/repositories/account";
 import { eraseProfileContent } from "@/lib/db/repositories/profileErasure";
 import { deleteRequestHistoryForRetention } from "@/lib/db/repositories/retention";
+import { getRequestReceiptContext } from "@/lib/db/repositories/requestReceipt";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { getOwnedResponse } from "@/lib/db/repositories/responses";
 import { deleteEvidence, uploadEvidence } from "@/lib/evidence/service";
@@ -30,6 +31,7 @@ import {
   closeRequest,
   prepareFollowUp,
 } from "@/lib/requests/lifecycle";
+import { recordRequestReceipt } from "@/lib/requests/receipt";
 import { recordManualSubmission } from "@/lib/requests/manual";
 import { confirmResponse, recordResponse, deleteResponse } from "@/lib/responses/service";
 import { clearMemoryStorage } from "@/lib/storage";
@@ -119,6 +121,24 @@ async function fixture(submit = true) {
     reply,
     findings: () => listRequestFindings(f.actor, requestId),
   };
+}
+
+async function switchToPortal(
+  f: Awaited<ReturnType<typeof submittedRequest>>,
+  jurisdictionId: string
+) {
+  const broker = f.brokers[0]!;
+  const { contactMethods, jurisdictionCoverage, ...details } =
+    accessBroker(jurisdictionId);
+  await db.broker.update({ where: { id: broker.id }, data: details });
+  await db.brokerContactMethod.updateMany({
+    where: { brokerId: broker.id },
+    data: contactMethods.create,
+  });
+  await db.brokerJurisdictionCoverage.updateMany({
+    where: { brokerId: broker.id },
+    data: jurisdictionCoverage.create,
+  });
 }
 
 describe("access findings belong to individual replies", () => {
@@ -472,6 +492,104 @@ describe("access findings belong to individual replies", () => {
     expect(await db.accessFinding.count()).toBe(0);
   });
 
+  it.each(["later portal", "same-day portal", "accepted email"] as const)(
+    "never substitutes a %s follow-up for an unverified initial submission",
+    async (route) => {
+      const f = await submittedRequest("EMAIL");
+      const initial = await f.current();
+      // Rehearse a legacy mock with no snapshot pin. Include the calendar collision
+      // where the first email and the later manual day have the same timestamp.
+      const sentAt =
+        route === "same-day portal"
+          ? new Date(f.today)
+          : new Date("2025-03-04T15:00:00.000Z");
+      await db.removalRequest.update({
+        where: { id: f.id },
+        data: {
+          deadlineSnapshotId: null,
+          deadlineAnchorOn: null,
+          deadlineBasis: "LEGACY_ESTIMATE",
+          sentAt,
+          metadata: {},
+        },
+      });
+      if (route !== "accepted email") await switchToPortal(f, initial.jurisdictionId);
+      await prepareFollowUp(f.actor, f.id);
+      await createJobHandlers().PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
+      await f.approve();
+      const snapshotId = (await f.current()).currentSnapshotId!;
+      expect(snapshotId).not.toBe(initial.currentSnapshotId);
+      if (route === "accepted email") {
+        await f.submit();
+        // Only import provider metadata. Both messages used the mock transport.
+        const later = await db.outboundEmail.updateMany({
+          where: { removalRequestId: f.id, snapshotId, purpose: "BROKER_FOLLOW_UP" },
+          data: { provider: "RESEND", sentAt },
+        });
+        expect(later.count).toBe(1);
+        await db.broker.update({
+          where: { id: f.brokers[0]!.id },
+          data: { isDemoData: false },
+        });
+      } else {
+        await recordManualSubmission(f.actor, {
+          requestId: f.id,
+          snapshotId,
+          submittedOn: f.today,
+          receivedOn: null,
+          evidenceFileId: null,
+          confirmationAccepted: true,
+        });
+      }
+      const before = await f.current();
+      expect(before).toMatchObject({
+        deadlineBasis: "LEGACY_ESTIMATE",
+        deadlineSnapshotId: null,
+        sentAt,
+      });
+      expect.soft(await getRequestReceiptContext(f.actor, f.id)).toBeNull();
+      await expect
+        .soft(
+          recordRequestReceipt(f.actor, {
+            requestId: f.id,
+            previousBasis: before.deadlineBasis,
+            previousAnchorOn: null,
+            receivedOn: f.today,
+            confirmationAccepted: true,
+          })
+        )
+        .rejects.toMatchObject({ code: "CONFLICT" });
+      expect.soft(await f.current()).toMatchObject({
+        deadlineAt: before.deadlineAt,
+        deadlineBasis: before.deadlineBasis,
+        deadlineSnapshotId: null,
+        deadlineAnchorOn: null,
+        sentAt,
+      });
+
+      // Also fail closed if an earlier version already attached this follow-up.
+      await db.removalRequest.update({
+        where: { id: f.id },
+        data: { deadlineBasis: "RECORDED_RECEIPT", deadlineSnapshotId: snapshotId },
+      });
+      const responseId = await f.reply("CONFIRMED_COMPLETED");
+      expect
+        .soft((await getOwnedResponse(f.actor, responseId)).finding?.blocker)
+        .toBeTruthy();
+      await expect(
+        recordAccessFinding(f.actor, {
+          requestId: f.id,
+          responseId,
+          expectedReviewRevision: 1,
+          expectedFindingRevision: 0,
+          outcome: "HOLDS_DATA",
+          confirmationAccepted: true,
+        })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.accessFinding.count()).toBe(0);
+    }
+  );
+
   it("keeps the first dispatch instant after switching to a portal and retiring email logs", async () => {
     const f = await submittedRequest("EMAIL");
     const initial = await f.current();
@@ -492,19 +610,7 @@ describe("access findings belong to individual replies", () => {
         metadata: { sendableReasons: [] },
       },
     });
-    const broker = f.brokers[0]!;
-    const { contactMethods, jurisdictionCoverage, ...details } = accessBroker(
-      initial.jurisdictionId
-    );
-    await db.broker.update({ where: { id: broker.id }, data: details });
-    await db.brokerContactMethod.updateMany({
-      where: { brokerId: broker.id },
-      data: contactMethods.create,
-    });
-    await db.brokerJurisdictionCoverage.updateMany({
-      where: { brokerId: broker.id },
-      data: jurisdictionCoverage.create,
-    });
+    await switchToPortal(f, initial.jurisdictionId);
     await prepareFollowUp(f.actor, f.id);
     await createJobHandlers().PREPARE_FOLLOW_UP!(await takeJob("PREPARE_FOLLOW_UP"));
     expect(await f.current()).toMatchObject({
