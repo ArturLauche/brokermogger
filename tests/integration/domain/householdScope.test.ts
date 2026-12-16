@@ -149,7 +149,7 @@ it("skips a page of consents mismatched within one household and still exports t
       status: "DECLINED" as const,
       statementText: "Synthetic",
       statementHash: sha256Hex("Synthetic"),
-      expiresAt: new Date(0),
+      expiresAt: new Date(86400000),
       createdAt: new Date(0),
     })),
   });
