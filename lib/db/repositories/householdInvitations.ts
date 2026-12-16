@@ -265,6 +265,23 @@ export async function revokeAdultConsent(actor: ActorContext, expected: Withdraw
   });
 }
 
+// A consent is usable only for its recorded adult and the inviting account.
+function matchesInvitation(consent: {
+  requestedByUserId: string;
+  profileId: string;
+  profile: { ownerUserId: string; kind: string; deletedAt: Date | null };
+  householdMember: { ownerUserId: string; profileId: string; deletedAt: Date | null };
+}) {
+  return (
+    !consent.profile.deletedAt &&
+    !consent.householdMember.deletedAt &&
+    consent.profile.kind === "HOUSEHOLD_ADULT" &&
+    consent.profile.ownerUserId === consent.requestedByUserId &&
+    consent.householdMember.ownerUserId === consent.requestedByUserId &&
+    consent.householdMember.profileId === consent.profileId
+  );
+}
+
 export async function decideInvitationRecord(input: HouseholdDecisionInput) {
   return prisma.$transaction(async (tx) => {
     const ref = await tx.householdConsent.findUnique({
