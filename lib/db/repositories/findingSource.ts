@@ -2,8 +2,11 @@ import { availableProof, ownedEvidenceLinks } from "./evidenceScope";
 import { hasDemoOrigin } from "@/lib/brokers/sendable";
 import type { Prisma } from "@prisma/client";
 import { decryptField, encryptField } from "@/lib/security/crypto";
-import type { PrismaTransaction } from "@/lib/db/client";
-import { originalManualSubmission, type SubmissionReference } from "./responseTargets";
+import {
+  originalSubmission,
+  type SubmissionReader,
+  type SubmissionReference,
+} from "./responseTargets";
 import {
   findingBlocker,
   findingOutcome,
@@ -14,45 +17,17 @@ import {
 
 /** Use the same submission proof for the review screen and the locked write. */
 export async function accessFindingBlocker(
-  db: Pick<PrismaTransaction, "manualSubmission" | "outboundEmail">,
+  db: SubmissionReader,
   request: SubmittedRequest & SubmissionReference & { metadata: Prisma.JsonValue },
   response: FindingSource,
   hasSource: boolean
 ) {
-  const manual = request.sentAt ? await originalManualSubmission(db, request) : null;
-  // Before deadline snapshots were recorded a later manual submission can
-  // coexist with an earlier email. Only use a manual day matching the first send.
-  const manualDay =
-    manual &&
-    (request.deadlineSnapshotId ||
-      manual.submittedOn.getTime() === request.sentAt?.getTime())
-      ? manual.submittedOn
-      : null;
   if (hasDemoOrigin(request.metadata))
     return "This request was prepared for practice. It cannot establish a finding.";
-  // A legacy estimate or sent timestamp alone cannot distinguish a real email
-  // from a simulation. Only the original dispatch counts, never a later reminder.
-  if (
-    request.sentAt &&
-    !manualDay &&
-    (!request.deadlineBasis || request.deadlineBasis === "LEGACY_ESTIMATE")
-  ) {
-    const original = await db.outboundEmail.findFirst({
-      where: {
-        removalRequestId: request.id,
-        userId: request.userId,
-        purpose: "BROKER_REQUEST",
-        provider: "RESEND",
-        dispatchState: "ACCEPTED",
-        sentAt: request.sentAt,
-        snapshotId: request.deadlineSnapshotId ?? { not: null },
-      },
-      select: { id: true },
-    });
-    if (!original)
-      return "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
-  }
-  return findingBlocker(request, response, hasSource, manualDay);
+  const source = await originalSubmission(db, request, "finding");
+  if (request.sentAt && !source && request.deadlineBasis !== "SIMULATED_DISPATCH")
+    return "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
+  return findingBlocker(request, response, hasSource, source?.manualDay ?? null);
 }
 
 /** Metadata selectors keep private letter contents out of summaries and exports. */

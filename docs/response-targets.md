@@ -50,6 +50,12 @@ appends history in the same transaction as the clock. It uses the original
 submitted snapshot, even after a follow-up exists. Account, profile and
 identifier erasure remove these dates, their snapshot link and correction trail.
 
+For older requests without a linked snapshot, the desk checks the first send
+time against the owner's original manual submission or the provider's accepted
+initial request. A follow-up cannot supply that proof, even when both letters
+went out on the same day. If the original submission cannot be verified, the
+desk preserves the existing clock and withholds the correction form.
+
 A changed original receipt date cancels only preparation proven to have been
 scheduled automatically for the old response target, plus its obsolete recheck.
 It fences a running attempt and clears warning/handled markers so the new target
@@ -77,8 +83,9 @@ leaves it in place. A reply classified without applying its substantive
 outcome pauses follow-up work until the owner applies or corrects it.
 After each confirmed outcome, reload the request before setting another date
 or preparing a follow-up. This also applies when two consecutive partial
-replies leave the same status on screen. An acknowledgement alone does not
-invalidate an open form. Cancellation still uses the current reminder version.
+replies leave the same status on screen, or when an already reviewed reply
+is linked and later removed or reclassified. An acknowledgement alone does
+not invalidate an open form. Cancellation still uses the current reminder version.
 
 After a partial outcome cancels an unprepared final reminder, the owner can
 choose a regular follow-up for the unresolved part. A running preparation

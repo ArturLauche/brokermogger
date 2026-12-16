@@ -85,6 +85,8 @@ A practice letter stays a practice letter after a catalogue edit. A historical
 email with an unknown or legacy response clock needs its original provider
 acceptance record. A simulated dispatch and an unverified timestamp cannot
 establish a finding. A retained original manual submission still counts.
+If a previous receipt correction points to a follow-up letter, the desk
+preserves the history and blocks a new finding based on that correction.
 
 ## Optional Resend receiving
 

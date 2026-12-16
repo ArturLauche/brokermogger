@@ -1,5 +1,5 @@
 import { AppError, NotFoundError } from "@/lib/core/errors";
-import { prisma, type PrismaTransaction } from "@/lib/db/client";
+import { prisma } from "@/lib/db/client";
 import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -9,42 +9,28 @@ import { supersededRequestWorkWhere } from "./requestCancellation";
 import { loadRequestForDecision } from "./requestDecision";
 import {
   calculateResponseTargetInTx,
-  originalManualSubmission,
+  originalSubmission,
+  type SubmissionReader,
   type SubmissionReference,
 } from "./responseTargets";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
 
-async function originalSubmission(
-  tx: PrismaTransaction,
-  request: SubmissionReference & { deadlineTimezone: string | null },
-  timeZone: string
+async function receiptContext(
+  tx: SubmissionReader,
+  request: SubmissionReference & {
+    deadlineTimezone: string | null;
+    user: { timezone: string };
+  }
 ) {
-  const snapshotId = request.deadlineSnapshotId;
-  const manual = await originalManualSubmission(tx, request);
-  const email = await tx.outboundEmail.findFirst({
-    where: {
-      removalRequestId: request.id,
-      userId: request.userId,
-      provider: "RESEND",
-      dispatchState: "ACCEPTED",
-      sentAt: { not: null },
-      snapshotId: snapshotId ? snapshotId : { not: null },
-    },
-    orderBy: [{ sentAt: "asc" }, { id: "asc" }],
-    select: { snapshotId: true, sentAt: true },
-  });
-  if (manual && (!email?.sentAt || manual.submittedOn <= email.sentAt))
-    return {
-      snapshotId: manual.snapshotId,
-      submittedOn: formatIsoDate(manual.submittedOn),
-    };
-  if (email?.snapshotId && email.sentAt)
-    return {
-      snapshotId: email.snapshotId,
-      submittedOn: dateInTimeZone(email.sentAt, request.deadlineTimezone ?? timeZone),
-    };
-  return null;
+  const source = await originalSubmission(tx, request, "receipt");
+  if (!source) return null;
+  return {
+    snapshotId: source.snapshotId,
+    submittedOn: source.manualDay
+      ? formatIsoDate(source.manualDay)
+      : dateInTimeZone(source.sentAt, request.deadlineTimezone ?? request.user.timezone),
+  };
 }
 
 /** A receipt correction is available only for an actual initial submission owned by this account. */
@@ -56,18 +42,21 @@ export async function getRequestReceiptContext(actor: ActorContext, requestId: s
         id: requestId,
         userId: actor.userId,
         deletedAt: null,
-        user: { status: "ACTIVE", deletionRequestedAt: null },
+        user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+        profile: { ownerUserId: actor.userId, deletedAt: null },
       },
       select: {
         id: true,
         userId: true,
+        sentAt: true,
+        deadlineBasis: true,
         deadlineSnapshotId: true,
         deadlineTimezone: true,
         user: { select: { timezone: true } },
       },
     });
     if (!request) throw new NotFoundError();
-    return originalSubmission(tx, request, request.user.timezone);
+    return receiptContext(tx, request);
   });
 }
 
@@ -92,7 +81,7 @@ export async function persistRequestReceipt(
         message:
           "The response clock changed. Refresh the request before recording its receipt date.",
       });
-    const source = await originalSubmission(tx, request, request.user.timezone);
+    const source = await receiptContext(tx, request);
     if (!source)
       throw new AppError({
         code: "CONFLICT",

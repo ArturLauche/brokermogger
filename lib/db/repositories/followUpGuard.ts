@@ -33,7 +33,7 @@ export async function lastOutcomeIdInTx(
       removalRequestId: request.id,
       actorType: "USER",
       actorUserId: request.userId,
-      type: { in: ["NOTE", "CORRECTION"] },
+      type: { in: ["NOTE", "CORRECTION", "RESPONSE_RECEIVED"] },
       OR: outcomes.map((classification) => ({
         payload: { path: ["classification"], equals: classification },
       })),

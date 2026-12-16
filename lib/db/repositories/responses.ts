@@ -520,12 +520,11 @@ export async function linkOwnedResponse(actor: ActorContext, input: LinkResponse
         message:
           "This message was already matched or reviewed. Reload before assigning it.",
       });
-    if (
-      response.confirmedAt &&
-      response.classification &&
-      RESPONSE_STATUS[response.classification]
-    )
-      await pauseFollowUpsInTx(tx, request);
+    const reviewedOutcome =
+      response.confirmedAt && RESPONSE_STATUS[response.classification]
+        ? response.classification
+        : null;
+    if (reviewedOutcome) await pauseFollowUpsInTx(tx, request);
     await tx.brokerResponse.update({
       where: { id: response.id },
       data: {
@@ -543,7 +542,10 @@ export async function linkOwnedResponse(actor: ActorContext, input: LinkResponse
       actorUserId: actor.userId,
       message:
         "The account holder assigned an unmatched reply to this request. Its classification does not change the request automatically.",
-      payload: { responseId: response.id },
+      payload: {
+        responseId: response.id,
+        ...(reviewedOutcome ? { classification: reviewedOutcome } : {}),
+      },
     });
   });
 }

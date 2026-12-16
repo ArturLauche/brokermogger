@@ -279,6 +279,9 @@ describe("access findings belong to individual replies", () => {
       where: { removalRequestId: f.id },
       data: { provider: "RESEND", sentAt },
     });
+    expect(await getRequestReceiptContext(f.actor, f.id)).toMatchObject({
+      snapshotId: (await f.current()).currentSnapshotId,
+    });
     const responseId = await f.reply("CONFIRMED_COMPLETED");
     await recordAccessFinding(f.actor, {
       requestId: f.id,
@@ -493,7 +496,7 @@ describe("access findings belong to individual replies", () => {
   });
 
   it.each(["later portal", "same-day portal", "accepted email"] as const)(
-    "never substitutes a %s follow-up for an unverified initial submission",
+    "never substitutes the %s follow-up for an unverified initial submission",
     async (route) => {
       const f = await submittedRequest("EMAIL");
       const initial = await f.current();

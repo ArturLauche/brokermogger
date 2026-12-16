@@ -308,6 +308,21 @@ describe("persisted response clocks and recorded receipts", () => {
     );
   });
 
+  it("withholds the receipt form when its profile is no longer available", async () => {
+    const f = await prepared();
+    const before = await submit(f);
+    await testPrisma.userProfile.update({
+      where: { id: f.profile.id },
+      data: { deletedAt: new Date() },
+    });
+    await expect(getRequestReceiptContext(f.actor, f.requestId)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      recordRequestReceipt(f.actor, correction(before, f.today))
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("records one concurrent correction, rejects foreign and stale inputs, and preserves approved text", async () => {
     const f = await prepared();
     const initial = await submit(f);
