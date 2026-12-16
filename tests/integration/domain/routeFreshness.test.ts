@@ -132,7 +132,14 @@ describe("live routing of sealed letters", () => {
       await regenerateRequestDraft(f.actor, f.request.id, previous.id);
       const current = (await getOwnedRequest(f.actor, f.request.id)).snapshots[0]!;
       expect(current.body).toContain("Changed recipient");
-      expect(readSnapshotText(previous)).toEqual(text);
+      const retained = await db.requestSnapshot.findUniqueOrThrow({
+        where: { id: previous.id },
+      });
+      expect(retained).toEqual(previous);
+      expect(readSnapshotText(retained)).toMatchObject({
+        subject: text.subject,
+        body: text.body,
+      });
       await approveRequest(f.actor, { ...f.command, envelopeHash: current.envelopeHash });
     }
   );
