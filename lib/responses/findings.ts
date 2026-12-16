@@ -32,11 +32,12 @@ export type FindingSource = Pick<
   | "confirmedById"
   | "classification"
   | "receivedOn"
+  | "receivedOnTimezone"
   | "receivedAt"
 >;
 export type SubmittedRequest = Pick<
   RemovalRequest,
-  "brokerId" | "requestType" | "deadlineBasis" | "sentAt" | "deadlineTimezone"
+  "brokerId" | "requestType" | "deadlineBasis" | "sentAt"
 > & {
   broker: { isDemoData: boolean };
   user: { timezone: string };
@@ -56,8 +57,10 @@ export function findingBlocker(
   if (!request.sentAt) return "Record submission before recording a finding.";
   // A postal or portal day has no time of day. A dispatch stays an exact
   // instant even after its provider log has expired or a later draft changes route.
+  // A receipt correction can change the deadline timezone. It cannot change
+  // the calendar used to enter this reply. Legacy dates have no saved zone.
   const day = (date: Date) =>
-    dateInTimeZone(date, request.deadlineTimezone ?? request.user.timezone);
+    dateInTimeZone(date, response.receivedOnTimezone ?? request.user.timezone);
   const sentOn = manualSubmissionDay
     ? formatIsoDate(manualSubmissionDay)
     : day(request.sentAt);

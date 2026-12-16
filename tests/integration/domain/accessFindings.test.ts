@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrokerResponseClassification } from "@prisma/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   listRequestFindings,
   recordAccessFinding,
@@ -30,6 +30,7 @@ import {
   closeRequest,
   prepareFollowUp,
 } from "@/lib/requests/lifecycle";
+import { recordRequestReceipt } from "@/lib/requests/receipt";
 import { recordManualSubmission } from "@/lib/requests/manual";
 import { confirmResponse, recordResponse, deleteResponse } from "@/lib/responses/service";
 import { clearMemoryStorage } from "@/lib/storage";
@@ -122,6 +123,40 @@ async function fixture(submit = true) {
 }
 
 describe("access findings belong to individual replies", () => {
+  it("orders mixed reply dates before limiting the summary, including late backfill and ties", async () => {
+    const day = (ago: number) =>
+      new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const f = await fixture();
+    vi.setSystemTime(new Date(Date.now() + 6 * 86_400_000));
+    try {
+      async function add(ago: number, inbound = false) {
+        const reply = await f.reply(undefined, undefined, null, day(ago));
+        await db.brokerResponse.update({
+          where: { id: reply.responseId },
+          data: inbound
+            ? {
+                receivedOn: null,
+                receivedAt: new Date(day(ago) + "T12:00:00Z"),
+                channel: "EMAIL",
+              }
+            : { receivedAt: new Date(day(0) + "T12:00:00Z") },
+        });
+        await recordAccessFinding(f.actor, reply.input);
+        return reply.responseId;
+      }
+      const newest = await add(1, true);
+      const tied = [await add(2), await add(2)].sort().reverse();
+      await add(5);
+      await add(4);
+      expect((await f.findings()).map((row) => row.responseId)).toEqual([
+        newest,
+        ...tied,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses explicit answers, separate sources, append-only corrections and withdrawal without changing delivery", async () => {
     const f = await fixture();
     const first = await f.reply();
@@ -321,6 +356,79 @@ describe("access findings belong to individual replies", () => {
     expect(await db.accessFinding.count()).toBe(0);
   });
 
+  it("keeps the reply calendar stable across midnight, receipt updates and account timezone changes", async () => {
+    const f = await submittedRequest("EMAIL");
+    const initial = await f.current();
+    const sentAt = new Date("2025-03-05T00:30:00Z");
+    // This is synthetic imported delivery history. The transport stays mocked.
+    await db.broker.update({
+      where: { id: initial.brokerId },
+      data: { isDemoData: false },
+    });
+    await db.outboundEmail.updateMany({
+      where: { removalRequestId: f.id },
+      data: { provider: "RESEND", sentAt },
+    });
+    await db.removalRequest.update({
+      where: { id: f.id },
+      data: {
+        sentAt,
+        deadlineBasis: "DISPATCH_ESTIMATE",
+        deadlineTimezone: "UTC",
+        deadlineAnchorOn: new Date("2025-03-05"),
+      },
+    });
+    await db.user.update({
+      where: { id: f.user.id },
+      data: { timezone: "America/Los_Angeles" },
+    });
+    const { id: responseId } = await recordResponse(f.actor, {
+      requestId: f.id,
+      submissionKey: randomUUID(),
+      receivedOn: "2025-03-04",
+      channel: "EMAIL",
+      fromAddress: "privacy@example.org",
+      subject: "Answer",
+      body: "Synthetic access answer.",
+      evidenceFileId: null,
+    });
+    await confirmResponse(f.actor, {
+      responseId,
+      classification: "CONFIRMED_COMPLETED",
+      expectedRevision: 0,
+      expectedRequestStatus: null,
+      applyToRequest: false,
+      confirmationAccepted: true,
+    });
+    const input = {
+      requestId: f.id,
+      responseId,
+      expectedReviewRevision: 1,
+      expectedFindingRevision: 0,
+      outcome: "HOLDS_DATA",
+      confirmationAccepted: true,
+    };
+    const view = async () => (await getOwnedResponse(f.actor, responseId)).finding;
+    expect((await view())?.blocker).toBeNull();
+    await recordAccessFinding(f.actor, input);
+    await db.user.update({ where: { id: f.user.id }, data: { timezone: "Asia/Tokyo" } });
+    await recordRequestReceipt(f.actor, {
+      requestId: f.id,
+      receivedOn: "2025-03-05",
+      previousBasis: "DISPATCH_ESTIMATE",
+      previousAnchorOn: "2025-03-05",
+      confirmationAccepted: true,
+    });
+    expect((await f.current()).deadlineTimezone).toBe("Asia/Tokyo");
+    expect((await view())?.blocker).toBeNull();
+    await recordAccessFinding(f.actor, {
+      ...input,
+      expectedFindingRevision: 1,
+      outcome: "NO_RECORD",
+    });
+    expect((await view())?.history).toHaveLength(2);
+  });
+
   it("keeps the first dispatch instant after switching to a portal and retiring email logs", async () => {
     const f = await submittedRequest("EMAIL");
     const initial = await f.current();
@@ -411,11 +519,31 @@ describe("access findings belong to individual replies", () => {
     const source = await f.reply("CONFIRMED_COMPLETED", "", file.id);
     await recordAccessFinding(f.actor, source.input);
     expect((await db.accessFinding.findFirstOrThrow()).sourceFileId).toBe(file.id);
+    const exported = async () =>
+      JSON.parse((await exportMaskedAccount(f.actor)).toString()).accessFindings;
+    expect(await exported()).toHaveLength(1);
+    const second = await db.broker.create({
+      data: accessBroker((await f.request()).jurisdictionId),
+    });
+    const other = await generateRequests(f.actor, {
+      ...f.input,
+      brokerIds: [second.id],
+      requestType: "ACCESS",
+    });
+    await db.evidenceFile.update({
+      where: { id: file.id },
+      data: { removalRequestId: other.requestIds[0]! },
+    });
+    expect(await f.findings()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
+    expect(await exported()).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: null },
     });
     expect(await f.findings()).toEqual([]);
+    expect(await exported()).toEqual([]);
+    expect((await source.view()).finding?.history).toEqual([]);
     await db.evidenceFile.update({
       where: { id: file.id },
       data: { removalRequestId: f.requestId },
