@@ -19,6 +19,44 @@ export const pendingOutcome = {
   classification: { in: outcomes },
 };
 
+/**
+ * A partial reply can retire work without changing the status or snapshot.
+ * Use its immutable review event so deleting the reply or correcting it to
+ * an acknowledgement cannot make an earlier form current again.
+ */
+export async function lastOutcomeIdInTx(
+  tx: Pick<PrismaTransaction, "removalRequestEvent">,
+  request: { id: string; userId: string }
+) {
+  const event = await tx.removalRequestEvent.findFirst({
+    where: {
+      removalRequestId: request.id,
+      actorType: "USER",
+      actorUserId: request.userId,
+      type: { in: ["NOTE", "CORRECTION"] },
+      OR: outcomes.map((classification) => ({
+        payload: { path: ["classification"], equals: classification },
+      })),
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  return event?.id ?? null;
+}
+
+export async function assertLatestOutcomeInTx(
+  tx: PrismaTransaction,
+  request: { id: string; userId: string },
+  expectedOutcomeId: string | null
+) {
+  if ((await lastOutcomeIdInTx(tx, request)) !== expectedOutcomeId)
+    throw new AppError({
+      code: "CONFLICT",
+      message:
+        "A broker outcome was reviewed since this page opened. Reload the request before scheduling a reminder or preparing another letter.",
+    });
+}
+
 export function pendingOutcomeInTx(
   tx: PrismaTransaction,
   request: { id: string; userId: string }
