@@ -183,7 +183,12 @@ export async function replaceRequestDraft(
           message: "Select valid identifiers before regenerating this draft.",
         });
       if (!freshSnapshot)
-        assertReviewedInputsCurrent(previous.variables, request.profile, identifiers);
+        assertReviewedInputsCurrent(
+          previous.variables,
+          request.profile,
+          identifiers,
+          "edit"
+        );
       if (!freshSnapshot && previous.identifierDigest !== identifierDigest(identifiers))
         throw new AppError({
           code: "CONFLICT",

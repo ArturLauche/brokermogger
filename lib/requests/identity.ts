@@ -57,22 +57,31 @@ export function reviewedInputDigest(
   return blindIndex(sha256Hex(exact), "request:reviewed-inputs");
 }
 
-/** Pre-upgrade seals retain their existing envelope checks. New seals always carry this field. */
+function savedInputDigest(variables: Prisma.JsonValue) {
+  return variables && typeof variables === "object" && !Array.isArray(variables)
+    ? variables.reviewedInputDigest
+    : undefined;
+}
+
+export function hasReviewedInputs(variables: Prisma.JsonValue) {
+  return typeof savedInputDigest(variables) === "string";
+}
+
 export function assertReviewedInputsCurrent(
   variables: Prisma.JsonValue,
   profile: ReviewedProfile,
-  identifiers: readonly ReviewedIdentifier[]
+  identifiers: readonly ReviewedIdentifier[],
+  use: "approval" | "edit" | "dispatch" | "download" | "history"
 ) {
-  if (
-    variables &&
-    typeof variables === "object" &&
-    !Array.isArray(variables) &&
-    "reviewedInputDigest" in variables &&
-    variables.reviewedInputDigest !== reviewedInputDigest(profile, identifiers)
-  )
+  const digest = savedInputDigest(variables);
+  // A legacy approval still has its original envelope and consent checks.
+  // Never grant new authority or carry the old text into a new seal when
+  // only lossy search keys were recorded.
+  if (digest === undefined && use !== "approval" && use !== "edit") return;
+  if (typeof digest !== "string" || digest !== reviewedInputDigest(profile, identifiers))
     throw new AppError({
       code: "CONFLICT",
       message:
-        "Profile or matching details changed. Regenerate the draft and review it again.",
+        "The exact profile and matching details cannot be confirmed. Regenerate the draft and review it again.",
     });
 }
