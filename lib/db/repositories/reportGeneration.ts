@@ -24,7 +24,7 @@ async function currentReport(tx: PrismaTransaction, job: ReportJob) {
     return null;
   return tx.report.findFirst({
     where: {
-      ...reportWithOwnedLinks(ref.userId),
+      ...reportWithOwnedLinks(ref.userId, job.payload.reportId),
       id: job.payload.reportId,
       jobId: job.id,
     },

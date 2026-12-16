@@ -127,7 +127,9 @@ export default async function EvidencePage({
         <Alert variant="destructive">
           <AlertTitle>
             {params.error === "delete"
-              ? "File removal is pending"
+              ? params.code === "STORAGE_FAILED"
+                ? "File removal is pending"
+                : "File deletion could not be confirmed"
               : "The file could not be stored"}
           </AlertTitle>
           <AlertDescription>
@@ -255,7 +257,7 @@ export default async function EvidencePage({
                     )}
                     <ConfirmSubmitButton
                       action={deleteEvidenceAction}
-                      hidden={{ evidenceId: file.id }}
+                      hidden={{ evidenceId: file.id, requestId: selected?.id ?? "" }}
                       label="Delete"
                       title="Delete this file?"
                       description={`Remove ${file.filenameMasked ?? "the file"} stored on ${formatIsoDate(file.createdAt)}${file.removalRequest ? " for " + file.removalRequest.broker.legalName : ""}? This cannot be undone.`}
