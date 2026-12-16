@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { loadAccountExportPage } from "@/lib/db/repositories/accountExportData";
+import {
+  EXPORT_PAGE_SIZE,
+  loadAccountExportPage,
+} from "@/lib/db/repositories/accountExportData";
 import {
   createAdultInvitation,
   readPublicInvitation,
@@ -120,4 +123,64 @@ it("checks both the requesting account and member before displaying or accepting
     where: { id: invite.profileId, ownerUserId: me.user.id },
   });
   expect.soft(profile?.consentStatus).toBe("PENDING_CONSENT");
+});
+
+it("skips a page of consents mismatched within one household and still exports the correct pair", async () => {
+  const { me, invite, exported } = await setup();
+  const other = await db.userProfile.create({
+    data: {
+      ownerUserId: me.user.id,
+      kind: "HOUSEHOLD_ADULT",
+      displayName: "Second adult",
+      countryCode: "DE",
+      consentStatus: "PENDING_CONSENT",
+    },
+  });
+  await db.householdConsent.createMany({
+    data: Array.from({ length: EXPORT_PAGE_SIZE }, (_, index) => ({
+      id: "0000-invalid-" + index,
+      profileId: other.id,
+      requestedByUserId: me.user.id,
+      householdMemberId: invite.memberId,
+      contactEmailEnc: "unused",
+      contactEmailBi: "unused",
+      contactEmailMasked: "m***@example.org",
+      tokenHash: sha256Hex(randomToken()),
+      status: "DECLINED" as const,
+      statementText: "Synthetic",
+      statementHash: sha256Hex("Synthetic"),
+      expiresAt: new Date(0),
+      createdAt: new Date(0),
+    })),
+  });
+  expect((await exported("householdConsents")).map((row) => row.id)).toEqual([
+    invite.consentId,
+  ]);
+});
+
+it("shows permission only with a verified timestamp and active member, preserving terminal states", async () => {
+  const { me, token, invite } = await setup();
+  await decideInvitationRecord({
+    token,
+    decision: "agree",
+    adultConfirmed: true,
+    residencyConfirmed: true,
+    ipHash: null,
+    userAgentHash: null,
+  });
+  const state = async () => (await listHouseholdForOwner(me.actor))[0]!.invitationState;
+  expect((await state()).verified).toBe(true);
+  const where = { id: invite.consentId };
+  await db.householdConsent.update({ where, data: { verifiedAt: null } });
+  expect.soft((await state()).verified).toBe(false);
+  await db.householdConsent.update({ where, data: { verifiedAt: new Date() } });
+  await db.householdMember.update({
+    where: { id: invite.memberId },
+    data: { status: "PENDING" },
+  });
+  expect.soft((await state()).verified).toBe(false);
+  for (const status of ["DECLINED", "EXPIRED", "REVOKED"] as const) {
+    await db.householdConsent.update({ where, data: { status } });
+    expect((await state()).kind).toBe(status);
+  }
 });

@@ -3,6 +3,7 @@
  */
 import type { HouseholdConsentStatus } from "@prisma/client";
 
+import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { resolveHouseholdInvitationState } from "@/lib/household/status";
 import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { prisma } from "@/lib/db/client";
@@ -32,10 +33,20 @@ export async function listHouseholdForOwner(actor: ActorContext) {
       id: true,
       profileId: true,
       relationship: true,
+      status: true,
+      revokedAt: true,
+      deletedAt: true,
+      ownerUserId: true,
       invitedEmailMasked: true,
       profile: {
         select: {
           displayName: true,
+          id: true,
+          kind: true,
+          consentStatus: true,
+          onboardingCompletedAt: true,
+          ownerUserId: true,
+          deletedAt: true,
           legalNameBi: true,
           contactEmailBi: true,
           countryCode: true,
@@ -50,6 +61,8 @@ export async function listHouseholdForOwner(actor: ActorContext) {
           id: true,
           status: true,
           scope: true,
+          verifiedAt: true,
+          revokedAt: true,
           expiresAt: true,
           profileId: true,
           requestedByUserId: true,
@@ -58,7 +71,8 @@ export async function listHouseholdForOwner(actor: ActorContext) {
     },
     orderBy: { createdAt: "asc" },
   });
-  return members.map(({ profile, consents, ...member }) => {
+  return members.map((member) => {
+    const { profile, consents } = member;
     const latest = consents[0];
     const consent =
       latest?.profileId === member.profileId && latest.requestedByUserId === actor.userId
@@ -66,12 +80,24 @@ export async function listHouseholdForOwner(actor: ActorContext) {
         : undefined;
     const digest = (consent?.scope as { profileDigest?: string } | undefined)
       ?.profileDigest;
+    const verified =
+      consent?.status === "VERIFIED" &&
+      member.status === "ACTIVE" &&
+      hasCurrentProfileConsent({ ...profile, householdMember: member });
     return {
-      ...member,
+      id: member.id,
+      profileId: member.profileId,
+      relationship: member.relationship,
+      invitedEmailMasked: member.invitedEmailMasked,
       consent: consent ? { id: consent.id, status: consent.status } : null,
       profile: { displayName: profile.displayName },
       invitationState: resolveHouseholdInvitationState({
-        bound: digest === profileIdentityDigest(profile),
+        bound:
+          consent?.status === "VERIFIED"
+            ? verified
+            : consent?.status === "PENDING"
+              ? digest === profileIdentityDigest(profile)
+              : true,
         invitationExpired:
           consent?.status === "PENDING" && consent.expiresAt.getTime() <= Date.now(),
         consentStatus: consent?.status,

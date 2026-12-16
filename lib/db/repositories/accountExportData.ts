@@ -295,31 +295,38 @@ async function readSection(
       }));
     }
     case "householdConsents": {
-      const rows = await tx.householdConsent.findMany({
-        where: {
-          requestedByUserId: userId,
-          profile: ownedProfile,
-          householdMember: ownedHouseholdMemberWhere(userId),
-          ...pageWhere,
-        },
-        ...paging,
-        select: {
-          id: true,
-          profileId: true,
-          householdMemberId: true,
-          status: true,
-          contactEmailEnc: sensitive,
-          contactEmailMasked: true,
-          statementText: sensitive,
-          statementHash: true,
-          scope: sensitive,
-          expiresAt: true,
-          verifiedAt: true,
-          declinedAt: true,
-          revokedAt: true,
-          createdAt: true,
-        },
-      });
+      const rows = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.householdConsent.findMany({
+            where: {
+              requestedByUserId: userId,
+              profile: { ...ownedProfile, kind: "HOUSEHOLD_ADULT" },
+              householdMember: ownedHouseholdMemberWhere(userId),
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+            },
+            ...paging,
+            select: {
+              id: true,
+              profileId: true,
+              householdMemberId: true,
+              householdMember: { select: { profileId: true } },
+              status: true,
+              contactEmailEnc: sensitive,
+              contactEmailMasked: true,
+              statementText: sensitive,
+              statementHash: true,
+              scope: sensitive,
+              expiresAt: true,
+              verifiedAt: true,
+              declinedAt: true,
+              revokedAt: true,
+              createdAt: true,
+            },
+          }),
+        (row) => row.householdMember.profileId === row.profileId
+      );
       return rows.map((r) => ({
         id: r.id,
         profileId: r.profileId,
