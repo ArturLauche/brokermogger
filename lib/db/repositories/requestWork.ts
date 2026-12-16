@@ -23,6 +23,13 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       userId: true,
       followUpCount: true,
       currentSnapshotId: true,
+      // Filter before limiting, independently of the 25-row correspondence history.
+      responses: {
+        where: { userId: actor.userId, deletedAt: null, confirmedAt: null },
+        orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { id: true },
+      },
       sentAt: true,
       profile: { select: { ...currentProfileConsentSelect, ownerUserId: true } },
     },
@@ -36,6 +43,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       send: null,
       hasSubmittedFollowUp: false,
       pendingReply: null,
+      unconfirmedReply: null,
       reminder: null,
       hasConsent: false,
     };
@@ -92,6 +100,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     send,
     hasSubmittedFollowUp,
     pendingReply,
+    unconfirmedReply: request.responses[0] ?? null,
     reminder,
     hasConsent: hasCurrentProfileConsent(request.profile),
   };
