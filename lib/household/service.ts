@@ -20,6 +20,8 @@ import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import {
   householdDecisionSchema,
+  invitationVersionSchema,
+  withdrawalSchema,
   householdInvitationSchema,
   invitationTokenSchema,
 } from "./validation";
@@ -66,23 +68,23 @@ export async function inviteHouseholdAdult(actor: ActorContext, raw: unknown) {
   });
   return deliverInvitation(actor, invitation, token);
 }
-export async function resendHouseholdInvitation(actor: ActorContext, rawId: unknown) {
+export async function resendHouseholdInvitation(actor: ActorContext, raw: unknown) {
   const token = randomToken();
   const invitation = await resendAdultInvitation(
     actor,
-    parseWithSchema(entityIdSchema, rawId),
+    parseWithSchema(invitationVersionSchema, raw),
     sha256Hex(token)
   );
   return deliverInvitation(actor, invitation, token);
 }
-export async function revokeHouseholdConsent(actor: ActorContext, rawId: unknown) {
-  const id = parseWithSchema(entityIdSchema, rawId);
-  await revokeAdultConsent(actor, id);
+export async function revokeHouseholdConsent(actor: ActorContext, raw: unknown) {
+  const input = parseWithSchema(withdrawalSchema, raw);
+  await revokeAdultConsent(actor, input);
   await recordAudit({
     actor,
     action: "household.consent_revoked",
     resourceType: "household_member",
-    resourceId: id,
+    resourceId: input.memberId,
   });
 }
 export async function listHousehold(actor: ActorContext) {

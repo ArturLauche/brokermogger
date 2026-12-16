@@ -79,15 +79,23 @@ export async function manageMemberAction(
   const values = { memberId: formString(data, "memberId") };
   try {
     const intent = formString(data, "intent");
+    const version = {
+      ...values,
+      profileId: formString(data, "profileId"),
+      consentId: formString(data, "consentId"),
+      expectedStatus: formString(data, "expectedStatus"),
+    };
     let message: string;
     if (intent === "resend")
       message = deliveryMessage(
-        (await resendHouseholdInvitation(actor, values.memberId)).delivery
+        (await resendHouseholdInvitation(actor, version)).delivery
       );
-    else if (intent === "revoke") {
-      await revokeHouseholdConsent(actor, values.memberId);
+    else if (intent === "cancel" || intent === "withdraw") {
+      await revokeHouseholdConsent(actor, { ...version, intent });
       message =
-        "Permission withdrawn. New requests and queued sends are blocked. A message already accepted by a provider cannot be recalled.";
+        intent === "cancel"
+          ? "Invitation cancelled. This link can no longer be used."
+          : "Permission withdrawn. New requests and queued sends are blocked. A message already accepted by a provider cannot be recalled.";
     } else if (intent === "remove") {
       await removeHouseholdMember(actor, values.memberId);
       message =
