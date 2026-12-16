@@ -93,7 +93,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     }),
     hasSubmittedFollowUpInTx(prisma, requestId),
     request.sentAt ? pendingOutcomeInTx(prisma, request) : null,
-    request.sentAt ? lastOutcomeIdInTx(prisma, request) : null,
+    lastOutcomeIdInTx(prisma, request),
     request.sentAt ? readPersonalReminderInTx(prisma, request) : null,
     request.sentAt ? matchesFollowUpJurisdiction(prisma, request) : true,
   ]);
