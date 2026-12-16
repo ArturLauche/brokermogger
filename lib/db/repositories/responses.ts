@@ -1,3 +1,4 @@
+import { findingIsCurrent } from "@/lib/responses/findings";
 import { lockRequestProof, requestProofWhere } from "./evidenceScope";
 import { ownedReplyWhere } from "./responseScope";
 import {
@@ -215,7 +216,7 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
         })
       : null;
   const content = readResponseContent(row);
-  const finding =
+  const review =
     request?.requestType === "ACCESS" && request.brokerId === row.brokerId
       ? {
           blocker: await accessFindingBlocker(
@@ -238,6 +239,11 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           ).map(readFinding),
         }
       : null;
+  const latest = review?.history[0];
+  const finding = review && {
+    ...review,
+    current: !review.blocker && latest && findingIsCurrent(row, latest) ? latest : null,
+  };
   return {
     finding,
     id: row.id,

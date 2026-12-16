@@ -1,3 +1,4 @@
+import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
 import { randomUUID } from "node:crypto";
 import type { BrokerResponseClassification } from "@prisma/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +124,40 @@ async function fixture(submit = true) {
 }
 
 describe("access findings belong to individual replies", () => {
+  it.each(["HOLDS_DATA", "NO_RECORD"] as const)(
+    "keeps a retained practice finding (%s) historical on both screens",
+    async (outcome) => {
+      const f = await fixture();
+      const r = await f.reply();
+      await recordAccessFinding(f.actor, { ...r.input, outcome });
+      expect(await f.findings()).toMatchObject([{ finding: { outcome } }]);
+      const view = await r.view();
+      expect(view.finding?.current?.outcome).toBe(outcome);
+      const history = view.finding!.history;
+      expect(history).toMatchObject([{ outcome }]);
+      // Model a retained pre-upgrade finding with its original practice provenance.
+      await db.removalRequest.update({
+        where: { id: f.requestId },
+        data: { metadata: { sendableReasons: [DEMO_BROKER_SENDABILITY_REASON] } },
+      });
+      expect(await f.findings()).toMatchObject([
+        { responseId: r.responseId, finding: null },
+      ]);
+      expect((await r.view()).finding).toMatchObject({
+        blocker: expect.stringMatching(/practice/i),
+        current: null,
+        history,
+      });
+      await expect(
+        recordAccessFinding(f.actor, {
+          ...r.input,
+          expectedFindingRevision: 1,
+          outcome: "UNCONFIRMED",
+        })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.accessFinding.count()).toBe(1);
+    }
+  );
   it.each(["HOLDS_DATA", "NO_RECORD"] as const)(
     "preserves %s across a status-only review but never revives it after reclassification",
     async (outcome) => {

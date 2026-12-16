@@ -19,6 +19,15 @@ export async function accessFindingBlocker(
   response: FindingSource,
   hasSource: boolean
 ) {
+  const check = await findingEligibility(db, request);
+  return check(response, hasSource);
+}
+
+/** Resolve submission proof once per request, including summaries with several replies. */
+export async function findingEligibility(
+  db: Pick<PrismaTransaction, "manualSubmission" | "outboundEmail">,
+  request: SubmittedRequest & SubmissionReference & { metadata: Prisma.JsonValue }
+): Promise<(response: FindingSource, hasSource: boolean) => string | null> {
   const manual = request.sentAt ? await originalManualSubmission(db, request) : null;
   // Before deadline snapshots were recorded a later manual submission can
   // coexist with an earlier email. Only use a manual day matching the first send.
@@ -29,7 +38,7 @@ export async function accessFindingBlocker(
       ? manual.submittedOn
       : null;
   if (hasDemoOrigin(request.metadata))
-    return "This request was prepared for practice. It cannot establish a finding.";
+    return () => "This request was prepared for practice. It cannot establish a finding.";
   // A legacy estimate or sent timestamp alone cannot distinguish a real email
   // from a simulation. Only the original dispatch counts, never a later reminder.
   if (
@@ -50,9 +59,10 @@ export async function accessFindingBlocker(
       select: { id: true },
     });
     if (!original)
-      return "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
+      return () =>
+        "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
   }
-  return findingBlocker(request, response, hasSource, manualDay);
+  return (response, hasSource) => findingBlocker(request, response, hasSource, manualDay);
 }
 
 /** Metadata selectors keep private letter contents out of summaries and exports. */
