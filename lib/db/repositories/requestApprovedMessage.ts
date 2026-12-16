@@ -59,9 +59,12 @@ export async function readReviewedMessageInTx(
   // An older pending follow-up may still show the initial request's masks.
   // Never grant new approval against those fields or mutate an existing seal.
   if (
-    purpose === "approval" &&
+    !history &&
     (!hasRequestIdentity(request.profile) ||
-      (request.followUpCount > 0 &&
+      !request.profile.legalNameEnc ||
+      !request.profile.contactEmailEnc ||
+      (purpose === "approval" &&
+        request.followUpCount > 0 &&
         canonicalJson(request.includedIdentifiers) !==
           canonicalJson(
             matchingPreviews(

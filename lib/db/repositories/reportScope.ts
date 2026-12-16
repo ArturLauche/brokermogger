@@ -11,15 +11,30 @@ export function ownedReportWhere(userId: string): Prisma.ReportWhereInput {
   };
 }
 
-/** Jobs can be absent on historical reports. A present link must belong to this account. */
-export function reportWithOwnedLinks(userId: string): Prisma.ReportWhereInput {
+/** Narrow known IDs in SQL. Lists also validate the key and payload per row
+ * before pagination because the job's target depends on its parent ID. */
+export function reportWithOwnedLinks(
+  userId: string,
+  reportId?: string
+): Prisma.ReportWhereInput {
   return {
     ...ownedReportWhere(userId),
     AND: [
       {
         OR: [
           { jobId: null },
-          { job: { relatedUserId: userId, type: "GENERATE_REPORT" } },
+          {
+            job: {
+              relatedUserId: userId,
+              type: "GENERATE_REPORT",
+              ...(reportId
+                ? {
+                    idempotencyKey: `report:${reportId}`,
+                    payloadJson: { path: ["reportId"], equals: reportId },
+                  }
+                : {}),
+            },
+          },
         ],
       },
       { OR: [{ evidenceFileId: null }, { evidenceFile: { userId, kind: "REPORT" } }] },

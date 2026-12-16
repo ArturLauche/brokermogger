@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Prisma, RequestStatus } from "@prisma/client";
 import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
-import { appendRequestEvent } from "@/lib/db/repositories/requests";
+import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { getOwnedRequest, appendRequestEvent } from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
@@ -391,6 +392,22 @@ describe("dashboard scope and counts", () => {
         receivedAt: sentAt,
       },
     });
+    await testPrisma.brokerResponse.createMany({
+      data: Array.from({ length: 25 }, (_, offset) => ({
+        userId: fixture.user.id,
+        removalRequestId: replyRequest.id,
+        receivedAt: new Date(sentAt.getTime() + offset + 1),
+        classification: "AUTO_ACKNOWLEDGEMENT" as const,
+        confirmedAt: new Date(),
+        confirmedById: fixture.user.id,
+      })),
+    });
+    const history = await getOwnedRequest(fixture.actor, replyRequest.id);
+    expect(history.responsesTruncated).toBe(true);
+    expect(history.responses).toHaveLength(25);
+    expect(history.responses.every((row) => row.confirmedAt)).toBe(true);
+    const work = () => getRequestWork(fixture.actor, replyRequest.id);
+    expect((await work()).unconfirmedReply?.id).toBe(reply.id);
     const actions = async (now = new Date("2026-09-30")) => {
       const dashboard = await getOwnedDashboard(fixture.actor, fixture.profile.id, now);
       return new Map(dashboard.attention.map((row) => [row.id, row.action]));
@@ -439,6 +456,7 @@ describe("dashboard scope and counts", () => {
     expect(remaining.get(manual.id)).toBeNull();
     expect(remaining.has(followUp.id)).toBe(false);
     expect(remaining.has(replyRequest.id)).toBe(false);
+    expect((await work()).unconfirmedReply).toBeNull();
   });
 
   it("rejects a foreign profile filter, including an admin grant, and excludes all foreign rows", async () => {

@@ -1,8 +1,9 @@
 import { lockRequestProof } from "./evidenceScope";
+import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { AppError, NotFoundError } from "@/lib/core/errors";
-import { prisma } from "@/lib/db/client";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { readResponseContent } from "@/lib/responses/content";
 import { findingIsCurrent, findingSchema } from "@/lib/responses/findings";
@@ -12,6 +13,7 @@ import { requirePermission } from "@/lib/permissions/policy";
 import { entityIdSchema } from "@/lib/validation/ids";
 import {
   accessFindingBlocker,
+  findingEligibility,
   findingSelect,
   readFinding,
   sealOutcome,
@@ -132,48 +134,106 @@ export async function listRequestFindings(actor: ActorContext, rawId: string) {
     event: { removalRequestId: requestId, actorUserId: actor.userId },
     ...visibleFindingSource(actor.userId, requestId),
   };
-  const rows = await prisma.brokerResponse.findMany({
-    where: {
-      userId: actor.userId,
-      deletedAt: null,
-      removalRequestId: requestId,
-      removalRequest: {
+  // A manually recorded date has no time of day. Each ordered stream can
+  // contribute at most three rows to the combined result.
+  const read = (tx: PrismaTransaction, manual: boolean) =>
+    tx.brokerResponse.findMany({
+      where: {
         userId: actor.userId,
-        requestType: "ACCESS",
         deletedAt: null,
-        user: { status: "ACTIVE", deletedAt: null, deletionRequestedAt: null },
-        profile: { ownerUserId: actor.userId, deletedAt: null },
+        removalRequestId: requestId,
+        accessFindings: { some: scope },
+        receivedOn: manual ? { not: null } : null,
       },
-      accessFindings: { some: scope },
+      select: {
+        id: true,
+        brokerId: true,
+        userId: true,
+        confirmedAt: true,
+        confirmedById: true,
+        classification: true,
+        receivedOnTimezone: true,
+        classificationRevision: true,
+        classificationSinceRevision: true,
+        receivedOn: true,
+        receivedAt: true,
+
+        accessFindings: {
+          where: scope,
+          select: findingSelect,
+          orderBy: { revision: "desc" },
+          take: 1,
+        },
+      },
+      orderBy: [
+        ...(manual ? [{ receivedOn: "desc" as const }] : []),
+        { receivedAt: "desc" },
+        { id: "desc" },
+      ],
+      take: 3,
+    });
+  return prisma.$transaction(
+    async (tx) => {
+      const request = await tx.removalRequest.findFirst({
+        where: {
+          id: requestId,
+          userId: actor.userId,
+          requestType: "ACCESS",
+          deletedAt: null,
+          user: { status: "ACTIVE", deletedAt: null, deletionRequestedAt: null },
+          profile: { ownerUserId: actor.userId, deletedAt: null },
+        },
+        select: {
+          id: true,
+          userId: true,
+          requestType: true,
+          brokerId: true,
+          broker: { select: { isDemoData: true } },
+          deadlineSnapshotId: true,
+          deadlineBasis: true,
+          sentAt: true,
+          metadata: true,
+          user: { select: { timezone: true } },
+        },
+      });
+      if (!request) return [];
+      const manual = await read(tx, true);
+      const inbound = await read(tx, false);
+      if (!manual.length && !inbound.length) return [];
+      const check = await findingEligibility(tx, request);
+      const rows = [...manual, ...inbound]
+        .map((row) => ({
+          row,
+          day: row.receivedOn
+            ? formatIsoDate(row.receivedOn)
+            : dateInTimeZone(row.receivedAt, request.user.timezone),
+        }))
+        .sort(
+          (a, b) =>
+            b.day.localeCompare(a.day) ||
+            b.row.receivedAt.getTime() - a.row.receivedAt.getTime() ||
+            b.row.id.localeCompare(a.row.id)
+        )
+        .slice(0, 3)
+        .map((item) => item.row);
+      return rows.flatMap((row) => {
+        const latest = row.accessFindings[0];
+        if (!latest || row.brokerId !== request.brokerId) return [];
+        return [
+          {
+            responseId: row.id,
+            receivedOn: row.receivedOn,
+            receivedAt: row.receivedAt,
+            // The visibility predicate already requires retained proof for a
+            // file-only source. Avoid fetching or decrypting private reply bodies.
+            finding:
+              !check(row, true) && findingIsCurrent(row, latest)
+                ? readFinding(latest)
+                : null,
+          },
+        ];
+      });
     },
-    select: {
-      id: true,
-      brokerId: true,
-      removalRequest: { select: { brokerId: true } },
-      classificationRevision: true,
-      classificationSinceRevision: true,
-      receivedOn: true,
-      receivedAt: true,
-      accessFindings: {
-        where: scope,
-        select: findingSelect,
-        orderBy: { revision: "desc" },
-        take: 1,
-      },
-    },
-    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-    take: 3,
-  });
-  return rows.flatMap((row) => {
-    const latest = row.accessFindings[0];
-    if (!latest || row.brokerId !== row.removalRequest?.brokerId) return [];
-    return [
-      {
-        responseId: row.id,
-        receivedOn: row.receivedOn,
-        receivedAt: row.receivedAt,
-        finding: findingIsCurrent(row, latest) ? readFinding(latest) : null,
-      },
-    ];
-  });
+    { isolationLevel: "RepeatableRead" }
+  );
 }

@@ -1,6 +1,6 @@
 import type { getOwnedResponse } from "@/lib/db/repositories/responses";
 import { formatIsoDate } from "@/lib/format/datetime";
-import { FINDING_LABELS, findingIsCurrent } from "@/lib/responses/findings";
+import { FINDING_LABELS } from "@/lib/responses/findings";
 import { FindingForm } from "../finding-form";
 
 export function Finding({
@@ -13,9 +13,8 @@ export function Finding({
   saved: boolean;
 }) {
   if (!response.finding || !response.removalRequestId) return null;
-  const { blocker, history } = response.finding;
+  const { blocker, history, current } = response.finding;
   const latest = history[0];
-  const current = latest && findingIsCurrent(response, latest) ? latest : null;
   const outcome = current?.outcome ?? "UNCONFIRMED";
   const sourceDate = response.receivedOn
     ? formatIsoDate(response.receivedOn)
@@ -64,7 +63,9 @@ export function Finding({
             Recorded by you on {formatStamp(current.createdAt)}
           </p>
         ) : latest ? (
-          <p>The reply review changed. The previous finding is historical.</p>
+          <p>
+            The previous finding is historical. It no longer counts as a current answer.
+          </p>
         ) : null}
       </div>
       {blocker ? (

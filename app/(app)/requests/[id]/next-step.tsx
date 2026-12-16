@@ -221,7 +221,7 @@ export function NextStep({
     (status === "NEEDS_USER_ACTION" && !request.approvedSnapshotId && !uncertain);
   const unreviewed =
     canReviewReply && WAITING_STATUSES.includes(status) && !uncertain
-      ? request.responses.find((response) => !response.confirmedAt)
+      ? work.unconfirmedReply
       : null;
   const heading = requestNextStep({
     status,

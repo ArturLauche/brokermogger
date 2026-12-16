@@ -161,3 +161,12 @@ Account deletion includes unmatched replies and private aliases; request/profile
 erasure removes linked correspondence. Apply the storage upgrade backfill before
 restarting upgraded workers. Legacy previews are explicitly labeled incomplete
 and cannot alone justify a request outcome.
+
+### Calendar dates on access replies
+
+A manually entered reply keeps the account time zone used at entry. For an
+email dispatch, the finding check compares the send date in that calendar with
+the recorded day. A later receipt correction cannot redefine that day. Earlier
+entries without a recorded zone use the current account zone. Their original
+zone cannot be reconstructed. Postal and portal submission days stay literal,
+and two exact timestamps are compared as instants.

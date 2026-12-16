@@ -45,6 +45,7 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       userId: true,
       currentSnapshotId: true,
       deadlineAt: true,
+      deadlineRevision: true,
       followUpCount: true,
       jurisdictionId: true,
       status: true,
@@ -70,7 +71,8 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       WAITING_STATUSES.includes(request.status) &&
       !!request.deadlineAt &&
       request.deadlineAt > new Date() &&
-      notification.dedupeKey === deadlineWarningKey(request.id, request.deadlineAt)
+      notification.dedupeKey ===
+        deadlineWarningKey(request.id, request.deadlineAt, request.deadlineRevision)
     );
   if (!isRecheckReminderApplicable(request.status)) return false;
   if (notification.dedupeKey?.startsWith("deadline-handled:"))
@@ -78,7 +80,12 @@ async function isCurrentActionInTx(tx: PrismaTransaction, notification: Notifica
       !!request.deadlineAt &&
       request.deadlineAt <= new Date() &&
       notification.dedupeKey ===
-        deadlineHandledKey(request.id, request.followUpCount, request.deadlineAt)
+        deadlineHandledKey(
+          request.id,
+          request.followUpCount,
+          request.deadlineAt,
+          request.deadlineRevision
+        )
     );
   if (!notification.dedupeKey?.startsWith("personal-notice:")) return true;
   const reminder = await readPersonalReminderInTx(tx, request);

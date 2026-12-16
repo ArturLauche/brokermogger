@@ -1,6 +1,7 @@
 import { hasCurrentProfileConsent } from "@/lib/consent/current";
 import { currentProfileConsentSelect } from "./requestDecision";
 import {
+  assertLatestOutcomeInTx,
   lastOutcomeIdInTx,
   pendingOutcomeInTx,
   matchesFollowUpJurisdiction,
@@ -28,6 +29,13 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       followUpCount: true,
       jurisdictionId: true,
       currentSnapshotId: true,
+      // Filter before limiting, independently of the 25-row correspondence history.
+      responses: {
+        where: { userId: actor.userId, deletedAt: null, confirmedAt: null },
+        orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { id: true },
+      },
       sentAt: true,
       profile: { select: currentProfileConsentSelect },
     },
@@ -42,6 +50,7 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
       hasSubmittedFollowUp: false,
       pendingReply: null,
       lastOutcomeId: null,
+      unconfirmedReply: null,
       reminder: null,
       hasConsent: false,
       matchesJurisdiction: false,
@@ -109,8 +118,27 @@ export async function getRequestWork(actor: ActorContext, requestId: string) {
     hasSubmittedFollowUp,
     pendingReply,
     lastOutcomeId,
+    unconfirmedReply: request.responses[0] ?? null,
     reminder,
     matchesJurisdiction,
     hasConsent: hasCurrentProfileConsent(request.profile),
   };
+}
+
+/** Only the owner's detail page reads history. Bracket every visible read
+ * with the same immutable revision used at submit time. If an outcome
+ * changes mid-render, retry through the request error boundary. */
+export async function readRequestWithWork<T>(
+  actor: ActorContext,
+  requestId: string,
+  read: () => Promise<T>
+) {
+  const work = await getRequestWork(actor, requestId);
+  const detail = await read();
+  await assertLatestOutcomeInTx(
+    prisma,
+    { id: requestId, userId: actor.userId },
+    work.lastOutcomeId
+  );
+  return { work, detail };
 }

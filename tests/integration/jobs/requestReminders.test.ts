@@ -4,7 +4,8 @@ import { cancelJobRow, retryJobRow } from "@/lib/db/repositories/admin";
 import { markJobCompleted, markJobFailed } from "@/lib/db/repositories/jobs";
 import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
 import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
-import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
+import { readRequestWithWork, getRequestWork } from "@/lib/db/repositories/requestWork";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
 import { addCalendarDays, startOfCalendarDay } from "@/lib/format/calendar";
 import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
@@ -118,8 +119,22 @@ describe("one-time request reminders", () => {
       const admin = await db.user.create({
         data: { email: "retry@example.org", role: "INSTANCE_ADMIN" },
       });
-      if (member) await revokeHouseholdConsent(f.actor, member.id);
-      else if (reason === "owner cancellation") {
+      if (member) {
+        const consent = await db.householdConsent.findFirstOrThrow({
+          where: {
+            householdMemberId: member.id,
+            profileId: member.profileId,
+            status: "VERIFIED",
+          },
+        });
+        await revokeHouseholdConsent(f.actor, {
+          memberId: member.id,
+          profileId: member.profileId,
+          consentId: consent.id,
+          expectedStatus: "VERIFIED",
+          intent: "withdraw",
+        });
+      } else if (reason === "owner cancellation") {
         const failedForm = { ...f.input, expectedVersion: (await f.read())?.version };
         await f.set(null);
         await expect(setPersonalReminder(f.actor, failedForm)).rejects.toMatchObject({
@@ -137,6 +152,32 @@ describe("one-time request reminders", () => {
     }
   );
 
+  it("rejects a page interrupted between history and controls by a second partial outcome", async () => {
+    const f = await ready();
+    await f.reply("PARTIALLY_COMPLETED", true);
+    const history = async () => ({
+      request: await f.current(),
+      events: await listRequestEvents(f.actor, f.id),
+    });
+    const previous = await readRequestWithWork(f.actor, f.id, history);
+    await expect(
+      readRequestWithWork(f.actor, f.id, async () => {
+        const visible = await history();
+        await f.reply("PARTIALLY_COMPLETED", true);
+        return visible;
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const fresh = await readRequestWithWork(f.actor, f.id, history);
+    expect(fresh.detail.request.status).toEqual(previous.detail.request.status);
+    expect(fresh.detail.events.total).toBeGreaterThan(previous.detail.events.total);
+    expect(fresh.work.lastOutcomeId).not.toEqual(previous.work.lastOutcomeId);
+    await setPersonalReminder(f.actor, {
+      ...f.input,
+      expectedStatus: fresh.detail.request.status,
+      expectedOutcomeId: fresh.work.lastOutcomeId,
+    });
+    expect(await f.read()).toMatchObject({ active: true, day: f.tomorrow });
+  });
   it("rejects an off-state form after a second partial outcome without treating an acknowledgement as a change", async () => {
     const f = await ready();
     await f.reply("PARTIALLY_COMPLETED", true);

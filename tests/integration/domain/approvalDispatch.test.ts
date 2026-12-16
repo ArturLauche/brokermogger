@@ -523,6 +523,43 @@ describe("atomic message approval and dispatch", () => {
     expect(getMockOutbox()).toHaveLength(0);
   });
 
+  it("stops a send whose lease expires while waiting for the final ledger lock", async () => {
+    const f = await approveAndClaim();
+    let attempt!: ReturnType<typeof beginApprovedDispatch>;
+    await testPrisma.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp()+interval '2 seconds' WHERE id = ${f.job.id}`;
+    await testPrisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "OutboundEmail" WHERE "removalRequestId"=${f.request.id} FOR UPDATE`;
+        // Use the database clock. The worker holds the job row by the time it
+        // reaches this gate, so no artificial renewal or mutation is possible.
+        attempt = beginApprovedDispatch(systemActor(f.job.id), {
+          job: f.job,
+          requestId: f.request.id,
+          attempt: f.payload.attempt,
+          snapshotId: f.payload.snapshotId,
+        });
+        await waitForBlockedTransaction(tx);
+        const [row] = await tx.$queryRaw<
+          { remaining: number }[]
+        >`SELECT EXTRACT(epoch FROM "lockExpiresAt"-clock_timestamp())::float8 AS remaining FROM "BackgroundJob" WHERE id = ${f.job.id}`;
+        expect(row!.remaining).toBeGreaterThan(0);
+        await tx.$executeRaw`SELECT pg_sleep(${row!.remaining}+0.05)`;
+      },
+      { timeout: 10000 }
+    );
+    expect(await attempt).toMatchObject({
+      kind: "stopped",
+      message: expect.stringMatching(/lease/),
+    });
+    expect(await testPrisma.outboundEmail.findFirstOrThrow()).toMatchObject({
+      dispatchState: "PREPARED",
+      dispatchToken: null,
+      dispatchStartedAt: null,
+      lastDispatchAt: null,
+    });
+    expect(getMockOutbox()).toHaveLength(0);
+  });
+
   it("keeps an uncertain attempt for reconciliation when a live gate changes", async () => {
     const fixture = await approveAndClaim();
     vi.spyOn(getEmailProvider(), "sendEmail").mockRejectedValueOnce(
