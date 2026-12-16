@@ -10,6 +10,7 @@ import {
 } from "./helpers";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
+test.use({ expectedReportFailure: true });
 
 test("retries a failed filtered report GET without resubmitting a form", async ({
   page,
@@ -51,7 +52,7 @@ test("retries a failed filtered report GET without resubmitting a form", async (
       await expect(
         page.getByRole("heading", { name: "Reports could not be loaded" })
       ).toBeVisible();
-      await expect(page.getByRole("alert")).not.toContainText(/prisma|postgres|290000/i);
+      await expect(page.locator("body")).not.toContainText(/prisma|postgres|290000/i);
     } finally {
       await db.report.update({
         where: { id: report.id },
