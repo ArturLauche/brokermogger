@@ -47,6 +47,7 @@ export async function listHouseholdForOwner(actor: ActorContext) {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 1,
         select: {
+          id: true,
           status: true,
           scope: true,
           expiresAt: true,
@@ -67,6 +68,7 @@ export async function listHouseholdForOwner(actor: ActorContext) {
       ?.profileDigest;
     return {
       ...member,
+      consent: consent ? { id: consent.id, status: consent.status } : null,
       profile: { displayName: profile.displayName },
       invitationState: resolveHouseholdInvitationState({
         bound: digest === profileIdentityDigest(profile),

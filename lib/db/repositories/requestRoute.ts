@@ -67,22 +67,22 @@ export function assertCurrentRecipient(
         "The broker destination is missing or has changed. Regenerate the draft using a current contact.",
     });
 
-  // Old snapshots contain only the displayed name. Never rewrite a historical seal.
+  // Older generated letters recorded the displayed name. Older custom edits
+  // can lack both proofs and cannot authorize a new use of this destination.
   if (variables && typeof variables === "object" && !Array.isArray(variables)) {
     const current = variables.recipientDigest;
-    const name = variables["broker.name"];
     if (
-      typeof current === "string"
-        ? current !== recipientDigest(request)
-        : typeof name === "string" &&
-          name !== (broker.tradingNames[0] ?? broker.legalName)
+      current === undefined
+        ? variables["broker.name"] === (broker.tradingNames[0] ?? broker.legalName)
+        : current === recipientDigest(request)
     )
-      throw new AppError({
-        code: "CONFLICT",
-        message:
-          "The recipient or its verification changed. Regenerate and review the new draft.",
-      });
+      return;
   }
+  throw new AppError({
+    code: "CONFLICT",
+    message:
+      "The recipient or its verification changed. Regenerate and review the new draft.",
+  });
 }
 
 /** Re-evaluate the *effective* publication, including any more specific override.

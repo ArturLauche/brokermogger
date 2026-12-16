@@ -170,7 +170,7 @@ function RouteRow({
         <div className="space-y-1.5">
           {template ? (
             <Link
-              href={`/admin/templates/${template.id}/versions/${template.versionId}#preview`}
+              href={`/admin/templates/${template.id}/versions/${template.versionId}?germanyPostal=${encodeURIComponent(route.slug)}#preview`}
               className="block w-fit underline underline-offset-4"
             >
               Inspect letter v{template.version}

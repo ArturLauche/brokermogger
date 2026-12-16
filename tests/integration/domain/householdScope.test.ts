@@ -73,15 +73,21 @@ it("keeps a member with a mismatched profile out of summaries, renewal, withdraw
     where: { id: invite.memberId },
     data: { profileId: other.profile.id },
   });
+  const version = {
+    memberId: invite.memberId,
+    profileId: invite.profileId,
+    consentId: invite.consentId,
+    expectedStatus: "PENDING" as const,
+  };
   expect.soft(await listHouseholdForOwner(me.actor)).toHaveLength(0);
   expect.soft(await exported("householdMembers")).toHaveLength(0);
   expect.soft(await exported("householdConsents")).toHaveLength(0);
   expect.soft(await readPublicInvitation(sha256Hex(token))).toBeNull();
   await expect
-    .soft(resendAdultInvitation(me.actor, invite.memberId, sha256Hex(randomToken())))
+    .soft(resendAdultInvitation(me.actor, version, sha256Hex(randomToken())))
     .rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect
-    .soft(revokeAdultConsent(me.actor, invite.memberId))
+    .soft(revokeAdultConsent(me.actor, { ...version, intent: "cancel" }))
     .rejects.toMatchObject({ code: "NOT_FOUND" });
   const profile = await db.userProfile.findUniqueOrThrow({
     where: { id: other.profile.id },
