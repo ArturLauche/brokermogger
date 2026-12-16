@@ -42,7 +42,7 @@ export default async function AdminLegalRulesPage({
     return <ListInputErrorPage title="Legal rules" path="/admin/legal-rules" />;
   }
   const page = result.value;
-  const now = new Date();
+  const now = page.asOf;
   const versionLabel =
     filters.status === "review"
       ? "Version to review"

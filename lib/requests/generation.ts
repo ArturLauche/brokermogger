@@ -116,8 +116,13 @@ export async function prepareRequestDrafts(
   const profile = await getOwnedProfile(actor, input.profileId);
   assertCurrentProfileConsent(profile);
 
-  const jurisdictions = await listActiveJurisdictions();
-  const rules = await listPublishedLegalRules();
+  // An access suggestion may have just observed a publication from another
+  // process. Do not fall back to a directory cache while preparing its draft.
+  const read = input.requestType === "ACCESS" ? "current" : "cached";
+  const [jurisdictions, rules] = await Promise.all([
+    listActiveJurisdictions(read),
+    listPublishedLegalRules(read),
+  ]);
   const resolved = resolveJurisdiction(
     {
       countryCode: profile.countryCode,

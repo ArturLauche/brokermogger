@@ -109,6 +109,26 @@ async function scopeFileReferences<T extends { evidenceFileId: string | null }>(
   );
 }
 
+/** Prisma relation filters cannot compare columns across two different
+ * relations. Advance on the last inspected ID even if every link is invalid.
+ * A short returned page must mean the section really is exhausted. */
+async function readLinkedPage<T extends { id: string }>(
+  cursor: string | undefined,
+  read: (after: string | undefined) => Promise<T[]>,
+  matches: (row: T) => boolean
+) {
+  const page: T[] = [];
+  for (;;) {
+    const rows = await read(cursor);
+    for (const row of rows) {
+      if (matches(row)) page.push(row);
+      if (page.length === EXPORT_PAGE_SIZE) return page;
+    }
+    if (rows.length < EXPORT_PAGE_SIZE) return page;
+    cursor = rows[rows.length - 1]!.id;
+  }
+}
+
 async function readSection(
   tx: PrismaTransaction,
   input: {
@@ -275,31 +295,38 @@ async function readSection(
       }));
     }
     case "householdConsents": {
-      const rows = await tx.householdConsent.findMany({
-        where: {
-          requestedByUserId: userId,
-          profile: ownedProfile,
-          householdMember: ownedHouseholdMemberWhere(userId),
-          ...pageWhere,
-        },
-        ...paging,
-        select: {
-          id: true,
-          profileId: true,
-          householdMemberId: true,
-          status: true,
-          contactEmailEnc: sensitive,
-          contactEmailMasked: true,
-          statementText: sensitive,
-          statementHash: true,
-          scope: sensitive,
-          expiresAt: true,
-          verifiedAt: true,
-          declinedAt: true,
-          revokedAt: true,
-          createdAt: true,
-        },
-      });
+      const rows = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.householdConsent.findMany({
+            where: {
+              requestedByUserId: userId,
+              profile: { ...ownedProfile, kind: "HOUSEHOLD_ADULT" },
+              householdMember: ownedHouseholdMemberWhere(userId),
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+            },
+            ...paging,
+            select: {
+              id: true,
+              profileId: true,
+              householdMemberId: true,
+              householdMember: { select: { profileId: true } },
+              status: true,
+              contactEmailEnc: sensitive,
+              contactEmailMasked: true,
+              statementText: sensitive,
+              statementHash: true,
+              scope: sensitive,
+              expiresAt: true,
+              verifiedAt: true,
+              declinedAt: true,
+              revokedAt: true,
+              createdAt: true,
+            },
+          }),
+        (row) => row.householdMember.profileId === row.profileId
+      );
       return rows.map((r) => ({
         id: r.id,
         profileId: r.profileId,
@@ -370,6 +397,7 @@ async function readSection(
           deadlineNote: true,
           deadlinePolicyVersion: true,
           deadlineSnapshotId: true,
+          deadlineRevision: true,
           deadlineWarningForAt: true,
           currentSnapshotId: true,
           approvedSnapshotId: true,
@@ -484,6 +512,7 @@ async function readSection(
           brokerId: true,
           receivedAt: true,
           receivedOn: true,
+          receivedOnTimezone: true,
           channel: true,
           classification: true,
           classificationRevision: true,
@@ -507,6 +536,7 @@ async function readSection(
         brokerId: r.brokerId,
         receivedAt: r.receivedAt,
         receivedOn: r.receivedOn,
+        receivedOnTimezone: r.receivedOnTimezone,
         channel: r.channel,
         classification: r.classification,
         classificationRevision: r.classificationRevision,
@@ -527,30 +557,41 @@ async function readSection(
       }));
     }
     case "accessFindings": {
-      const entries = await tx.accessFinding.findMany({
-        where: {
-          ...pageWhere,
-          ...visibleFindingSource(userId),
-          response: {
-            userId,
-            deletedAt: null,
-            removalRequest: { ...ownedRequest, requestType: "ACCESS" },
-          },
-          event: { actorUserId: userId, removalRequest: ownedRequest },
-        },
-        ...paging,
-        select: {
-          ...findingSelect,
-          responseId: true,
-          sourceFileId: true,
-          event: { select: { removalRequestId: true, correctsEventId: true } },
-        },
-      });
-      return entries.map(({ responseId, sourceFileId, event, ...row }) => ({
+      const entries = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.accessFinding.findMany({
+            where: {
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+              ...visibleFindingSource(userId),
+              response: {
+                userId,
+                deletedAt: null,
+                removalRequest: { ...ownedRequest, requestType: "ACCESS" },
+              },
+              event: { actorUserId: userId, removalRequest: ownedRequest },
+            },
+            ...paging,
+            select: {
+              ...findingSelect,
+              responseId: true,
+              sourceFileId: true,
+              sourceFile: { select: { removalRequestId: true } },
+              response: { select: { removalRequestId: true } },
+              event: { select: { removalRequestId: true, correctsEventId: true } },
+            },
+          }),
+        (row) =>
+          row.response.removalRequestId === row.event.removalRequestId &&
+          (row.sourceFileId === null ||
+            row.sourceFile?.removalRequestId === row.event.removalRequestId)
+      );
+      return entries.map((row) => ({
         id: row.id,
-        responseId,
-        sourceFileId,
-        ...event,
+        responseId: row.responseId,
+        sourceFileId: row.sourceFileId,
+        ...row.event,
         revision: row.revision,
         reviewRevision: row.reviewRevision,
         createdAt: row.createdAt,

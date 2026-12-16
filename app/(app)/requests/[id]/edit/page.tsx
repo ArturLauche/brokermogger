@@ -23,16 +23,17 @@ export default async function EditDraftPage({
   const request = await loadPrivateRequest(actor, (await params).id);
   requirePermission(actor, "request:update", { ownerUserId: request.userId });
   const snapshot = request.snapshots[0];
-  const scopedPostal = Boolean(
-    germanyPostalRight(request.broker) ||
-    (snapshot?.envelopeHash && readApprovalEnvelope(snapshot).postalReply)
+  const postalReply = snapshot?.envelopeHash
+    ? readApprovalEnvelope(snapshot).postalReply
+    : undefined;
+  const needsReplyChoice = Boolean(
+    snapshot && germanyPostalRight(request.broker) && !postalReply
   );
-  const regenerateOnly =
-    snapshot && !hasReviewedInputs(snapshot.variables)
+  const regenerateOnly = postalReply
+    ? "postal"
+    : snapshot && !hasReviewedInputs(snapshot.variables)
       ? "legacy"
-      : scopedPostal
-        ? "postal"
-        : null;
+      : null;
   const editable =
     (request.status === "DRAFT" || canTransition(request.status, "DRAFT", "USER")) &&
     !request.outboundEmails.length &&
@@ -66,7 +67,7 @@ export default async function EditDraftPage({
               <dd>{REQUEST_CHANNEL_LABELS[request.channel]}</dd>
             </div>
           </dl>
-          {editable && (
+          {editable && !needsReplyChoice && (
             <p className="text-sm leading-6 text-muted-foreground">
               Saving a draft never submits it. Even if you approved a previous letter, you
               must approve the new version separately.
@@ -79,6 +80,21 @@ export default async function EditDraftPage({
               This draft can no longer be edited. Return to the request to check for a
               submission, a pending send or a closed request.
             </p>
+          ) : needsReplyChoice ? (
+            <div className="space-y-4 rounded-lg border border-border p-5 text-sm leading-6">
+              <p>
+                This older postal draft has no saved reply contact. Start a new request to
+                choose where the broker should reply. Check the active profile before
+                continuing. The earlier letter stays in this request’s history.
+              </p>
+              <Button asChild>
+                <Link
+                  href={`/requests/new?${new URLSearchParams({ brokers: request.brokerId, type: request.requestType })}`}
+                >
+                  Start a new request
+                </Link>
+              </Button>
+            </div>
           ) : request.status === "APPROVED" ? (
             <form
               action={returnToDraftAction}

@@ -144,7 +144,8 @@ export async function scheduleOverdueRequest(
           dedupeKey: deadlineHandledKey(
             request.id,
             request.followUpCount,
-            request.deadlineAt
+            request.deadlineAt,
+            request.deadlineRevision
           ),
         });
       await tx.removalRequest.update({
@@ -194,7 +195,11 @@ export async function recordDeadlineWarning(
         : "Response target approaching",
       body: "Review the response target and its receipt or calendar assumptions. This reminder does not promise a response or removal.",
       actionUrl: `/requests/${request.id}`,
-      dedupeKey: deadlineWarningKey(request.id, request.deadlineAt),
+      dedupeKey: deadlineWarningKey(
+        request.id,
+        request.deadlineAt,
+        request.deadlineRevision
+      ),
     });
     await tx.removalRequest.update({
       where: { id: request.id },
