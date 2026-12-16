@@ -8,6 +8,7 @@ import {
 import { contactVerificationComplete } from "@/lib/brokers/readiness";
 import {
   GERMANY_POSTAL_RIGHTS,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
   POSTAL_MATCHING_PROVENANCE,
 } from "@/lib/brokers/requirements";
 import { preferredContact } from "@/lib/brokers/sendable";
@@ -68,6 +69,7 @@ async function publication(
   const rule = primaryRuleForType(initial.resolved, requestType, "POSTAL");
   return {
     context,
+    previewRule: rule,
     rule: rule
       ? {
           id: rule.legalRuleId,
@@ -91,12 +93,47 @@ async function publication(
   };
 }
 
-/** One operator view of the same routes that a confirmed German profile could
- * select. A matching slug alone says nothing about a local record's provenance. */
-export async function listGermanyReadiness(actor: ActorContext) {
+function requireInventoryAccess(actor: ActorContext) {
   requirePermission(actor, "admin:broker:read");
   requirePermission(actor, "admin:template:read");
   requirePermission(actor, "admin:legalRule:read");
+}
+
+// The saved channel of an effective postal fallback may be EMAIL. Only use
+// postal examples while this exact version is selected for the reviewed route.
+export async function getGermanyPostalPreview(
+  actor: ActorContext,
+  slug: string,
+  templateId: string,
+  versionId: string
+) {
+  requireInventoryAccess(actor);
+  const seed = definitions.find((item) => item.slug === slug);
+  if (!seed) return null;
+  const requestType = seed.supportedRequestTypes[0]!;
+  const initial = await germanyContext();
+  if (!initial) return null;
+  const current = await publication(initial, requestType);
+  if (current?.template?.id !== templateId || current.template.versionId !== versionId)
+    return null;
+  const right = Object.values(GERMANY_POSTAL_RIGHTS).find(
+    (route) => route.requestType === requestType
+  );
+  return {
+    rule: current.previewRule,
+    example: {
+      key: right?.templateKey ?? GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+      jurisdiction: initial.resolved.jurisdiction,
+      requestType,
+      legalBasisText: current.previewRule?.legalBasisText ?? null,
+    },
+  };
+}
+
+/** One operator view of the same routes that a confirmed German profile could
+ * select. A matching slug alone says nothing about a local record's provenance. */
+export async function listGermanyReadiness(actor: ActorContext) {
+  requireInventoryAccess(actor);
   const [initial, rows] = await Promise.all([
     germanyContext(),
     prisma.broker.findMany({

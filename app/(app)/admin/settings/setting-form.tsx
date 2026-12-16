@@ -131,7 +131,9 @@ export function SettingForm({
                     saved +
                     " to " +
                     formatValue(next, setting.type, field.unit) +
-                    ". The next cleanup can permanently remove existing records that fall outside this window.",
+                    (setting.key === "retention.temporary_id_file_days"
+                      ? ". This sets the expiry for new uploads. Existing files keep their recorded expiry dates."
+                      : ". The next cleanup can permanently remove existing records that fall outside this window."),
                   confirmLabel: "Shorten retention",
                 }
               : {
