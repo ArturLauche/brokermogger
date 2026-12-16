@@ -25,6 +25,78 @@ async function queued() {
   return { actor, profile, user, id: report.id, jobId: row.jobId! };
 }
 
+it.each(["PENDING", "RETRYABLE"] as const)(
+  "rebinds a detached %s operation without replacing or cancelling it",
+  async (status) => {
+    const owner = await queued();
+    await db.report.update({
+      where: { id: owner.id },
+      data: { jobId: null, status: "FAILED" },
+    });
+    await db.backgroundJob.update({
+      where: { id: owner.jobId },
+      data: { status, attemptCount: 1 },
+    });
+    expect((await getOwnedReport(owner.actor, owner.id)).job).toBeNull();
+    await changeReportJob(owner.actor, { id: owner.id, operation: "retry" });
+    const report = await getOwnedReport(owner.actor, owner.id);
+    expect(report).toMatchObject({ status: "PENDING", job: { status, attemptCount: 1 } });
+    const [job] = (await claimDueJobs(
+      "reattached",
+      1
+    )) as ClaimedJob<"GENERATE_REPORT">[];
+    expect(job?.id).toBe(owner.jobId);
+    expect(await beginReportGeneration(job!)).toMatchObject({ id: owner.id });
+  }
+);
+
+it("never restores the authority of an already claimed detached job", async () => {
+  const owner = await queued();
+  const [job] = (await claimDueJobs("claimed", 1)) as ClaimedJob<"GENERATE_REPORT">[];
+  await db.report.update({ where: { id: owner.id }, data: { jobId: null } });
+  await expect(
+    changeReportJob(owner.actor, { id: owner.id, operation: "retry" })
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await beginReportGeneration(job!)).toBeNull();
+  expect((await getOwnedReport(owner.actor, owner.id)).job).toBeNull();
+});
+
+it.each(["key", "payload", "both"])(
+  "excludes a crossed same-owner job with a mismatched %s before returning a page",
+  async (field) => {
+    const owner = await queued();
+    const other = await requestReport(owner.actor, {
+      profileId: owner.profile.id,
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+      format: "JSON",
+      submissionKey: randomUUID(),
+    });
+    const linked = await db.report.findUniqueOrThrow({ where: { id: other.id } });
+    await db.report.update({ where: { id: other.id }, data: { jobId: null } });
+    if (field === "both")
+      await db.report.update({ where: { id: owner.id }, data: { jobId: linked.jobId } });
+    else
+      await db.backgroundJob.update({
+        where: { id: owner.jobId },
+        data:
+          field === "key"
+            ? { idempotencyKey: "report:" + randomUUID() }
+            : { payloadJson: { reportId: other.id } },
+      });
+    expect(
+      (await listReports(owner.actor, { limit: 1 })).items.map((row) => row.id)
+    ).toEqual([other.id]);
+    expect((await listReports(owner.actor, { filter: "working" })).items).toEqual([]);
+    await expect(getOwnedReport(owner.actor, owner.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      changeReportJob(owner.actor, { id: owner.id, operation: "cancel" })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+);
+
 it.each(["detached", "removed"])(
   "recovers a legacy report with a %s job",
   async (state) => {

@@ -38,7 +38,7 @@ import { NextStep } from "./next-step";
 import { PersonalReminder } from "./personal-reminder";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { ReceiptForm, ReconciliationForm, VerificationForm } from "./manual-forms";
-import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { readRequestWithWork } from "@/lib/db/repositories/requestWork";
 import { SubmitButton } from "@/components/common/submit-button";
 import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { RESPONSE_LABELS } from "@/lib/responses/labels";
@@ -147,17 +147,23 @@ export default async function RequestDetailPage({
         />
       </div>
     );
-  const request = await getOwnedRequest(actor, id).catch(accessError);
+  const {
+    work,
+    detail: { request, historyResult },
+  } = await readRequestWithWork(actor, id, async () => {
+    const request = await getOwnedRequest(actor, id);
 
-  const historyResult = await readListResult(
-    Promise.all([
-      listRequestEvents(actor, request.id, { cursor: historyCursor }),
-      listRequestSubmissions(actor, request.id, { cursor: submissionCursor }),
-      request.requestType === "ACCESS" && request._count.responses
-        ? listRequestFindings(actor, request.id)
-        : [],
-    ])
-  );
+    const historyResult = await readListResult(
+      Promise.all([
+        listRequestEvents(actor, request.id, { cursor: historyCursor }),
+        listRequestSubmissions(actor, request.id, { cursor: submissionCursor }),
+        request.requestType === "ACCESS" && request._count.responses
+          ? listRequestFindings(actor, request.id)
+          : [],
+      ])
+    );
+    return { request, historyResult };
+  }).catch(accessError);
   if (!historyResult.ok)
     return (
       <ListInputErrorPage
@@ -172,7 +178,6 @@ export default async function RequestDetailPage({
     canManage && request.sentAt
       ? await getRequestReceiptContext(actor, request.id)
       : null;
-  const work = await getRequestWork(actor, request.id);
   const followUpLimit = await getSetting("followUpMaxAttempts");
   const snapshot = request.snapshots[0];
   const today = dateInTimeZone(new Date(), timeZone);

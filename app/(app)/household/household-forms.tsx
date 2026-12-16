@@ -87,10 +87,16 @@ export function InvitationForm() {
 }
 export function MemberActions({
   memberId,
+  profileId,
+  consentId,
+  expectedStatus,
   stateKind,
   profileLabel,
 }: {
   memberId: string;
+  profileId: string;
+  consentId: string;
+  expectedStatus: string;
   stateKind: HouseholdInvitationUiState;
   profileLabel: string;
 }) {
@@ -100,11 +106,14 @@ export function MemberActions({
   );
   const [confirming, setConfirming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const version = { memberId, profileId, consentId, expectedStatus };
   const verified = stateKind === "VERIFIED";
   return (
     <div className="space-y-2">
       <form action={action} className="flex flex-wrap gap-2">
-        <input type="hidden" name="memberId" value={memberId} />
+        {Object.entries(version).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
         {!verified && (
           <Button name="intent" value="resend" variant="outline" disabled={pending}>
             {pending ? "Saving…" : "Send new invitation"}
@@ -134,8 +143,8 @@ export function MemberActions({
         destructive
         onConfirm={() => {
           const form = new FormData();
-          form.set("intent", "revoke");
-          form.set("memberId", memberId);
+          form.set("intent", verified ? "withdraw" : "cancel");
+          for (const [name, value] of Object.entries(version)) form.set(name, value);
           startTransition(() => action(form));
         }}
       />

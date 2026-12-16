@@ -22,12 +22,23 @@ export async function accessFindingBlocker(
   response: FindingSource,
   hasSource: boolean
 ) {
+  const check = await findingEligibility(db, request);
+  return check(response, hasSource);
+}
+
+/** Resolve submission proof once per request, including summaries with several replies. */
+export async function findingEligibility(
+  db: SubmissionReader,
+  request: SubmittedRequest & SubmissionReference & { metadata: Prisma.JsonValue }
+): Promise<(response: FindingSource, hasSource: boolean) => string | null> {
   if (hasDemoOrigin(request.metadata))
-    return "This request was prepared for practice. It cannot establish a finding.";
+    return () => "This request was prepared for practice. It cannot establish a finding.";
   const source = await originalSubmission(db, request, "finding");
   if (request.sentAt && !source && request.deadlineBasis !== "SIMULATED_DISPATCH")
-    return "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
-  return findingBlocker(request, response, hasSource, source?.manualDay ?? null);
+    return () =>
+      "The original submission cannot be verified. A practice or simulated request cannot establish a finding.";
+  return (response, hasSource) =>
+    findingBlocker(request, response, hasSource, source?.manualDay ?? null);
 }
 
 /** Metadata selectors keep private letter contents out of summaries and exports. */

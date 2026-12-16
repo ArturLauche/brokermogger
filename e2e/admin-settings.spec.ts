@@ -229,5 +229,27 @@ test("previews shorter retention before saving or restoring the default", async 
   await dialog.getByRole("button", { name: "Shorten retention" }).click();
   await expect(field.getByRole("status")).toHaveText("Default restored.");
   await expect(value).toHaveValue("24");
+  const temporary = section.locator('[id="retention.temporary_id_file_days"]');
+  const duration = temporary.getByLabel("Temporary identity documents");
+  await expect(duration).toHaveValue("30");
+  const change = async (from: number, to: number, reset = false) => {
+    if (!reset) await duration.fill(String(to));
+    await temporary
+      .getByRole("button", { name: reset ? "Use default" : "Save changes" })
+      .click();
+    await expect(dialog).toContainText(`${from} days to ${to} days`);
+    await expect(dialog).toContainText("new uploads");
+    await expect(dialog).toContainText("Existing files keep their recorded expiry dates");
+    await expect(dialog).not.toContainText("next cleanup");
+    await dialog.getByRole("button", { name: "Shorten retention" }).click();
+    await expect(temporary).toContainText(`Effective ${to} days`);
+  };
+  await change(30, 14);
+  await duration.fill("45");
+  await temporary.getByRole("button", { name: "Save changes" }).click();
+  await expect(temporary).toContainText("Effective 45 days");
+  await change(45, 30, true);
+  await expect(temporary.getByRole("status")).toHaveText("Default restored.");
+  await expect(duration).toHaveValue("30");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

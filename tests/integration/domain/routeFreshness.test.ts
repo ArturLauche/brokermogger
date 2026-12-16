@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
+import { readApprovalEnvelope, sealApprovalEnvelope } from "@/lib/requests/envelope";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -18,8 +20,6 @@ import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
 import { systemActor } from "@/lib/permissions/actor";
 import { encryptedIdentifierFields } from "@/lib/profiles/fields";
-import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
-import { readApprovalEnvelope, sealApprovalEnvelope } from "@/lib/requests/envelope";
 import { prepareRequestDrafts } from "@/lib/requests/generation";
 import {
   approveRequest,
@@ -116,23 +116,14 @@ async function usernameDraft() {
 
 // Model a restored envelope from the previous release without changing an
 // append-only row or opting out of any database protection.
-async function restoredDraft(custom: boolean) {
+async function restoredDraft() {
   const f = await usernameDraft();
   const saved = await db.requestSnapshot.findUniqueOrThrow({
     where: { id: f.request.currentSnapshotId! },
   });
   const variables = saved.variables as Record<string, string>;
-  const old = custom
-    ? {
-        sendingIdentityDigest: variables.sendingIdentityDigest!,
-        followUpNumber: "0",
-        followUpKind: "FOLLOW_UP",
-      }
-    : Object.fromEntries(
-        Object.entries(variables).filter(
-          ([key]) => !["recipientDigest", "reviewedInputDigest"].includes(key)
-        )
-      );
+  const old = { ...variables };
+  delete old.reviewedInputDigest;
   const text = readSnapshotText(saved);
   const id = randomUUID();
   const previous = await db.requestSnapshot.create({
@@ -185,7 +176,7 @@ describe("pre-upgrade letter review", () => {
   it.each(["approval", "editing"])(
     "requires regeneration before %s if an exact input is unverifiable",
     async (action) => {
-      const f = await restoredDraft(action === "editing");
+      const f = await restoredDraft();
       const changed = await updateOwnedIdentifier(f.actor, f.identifier.id, {
         type: "USERNAME",
         value: "Ownerabc",
@@ -388,6 +379,70 @@ describe("live routing of sealed letters", () => {
     expect(await db.removalRequest.count()).toBe(0);
     expect(await db.requestSnapshot.count()).toBe(0);
   });
+
+  it.each(["approval", "editing"])(
+    "requires current recipient proof before %s of an old custom draft",
+    async (action) => {
+      const f = await fixture();
+      const saved = await db.requestSnapshot.findUniqueOrThrow({
+        where: { id: f.request.currentSnapshotId! },
+      });
+      const variables = saved.variables as Record<string, string>;
+      const old = {
+        sendingIdentityDigest: variables.sendingIdentityDigest!,
+        followUpNumber: "0",
+        followUpKind: "FOLLOW_UP",
+      };
+      const text = readSnapshotText(saved);
+      const id = randomUUID();
+      const previous = await db.requestSnapshot.create({
+        data: {
+          ...saved,
+          id,
+          version: saved.version + 1,
+          variables: old,
+          payloadEnc: encryptSnapshotText(id, text.subject, text.body),
+          ...sealApprovalEnvelope({ ...readApprovalEnvelope(saved), snapshotId: id }),
+        },
+      });
+      await db.removalRequest.update({
+        where: { id: f.request.id },
+        data: { currentSnapshotId: id },
+      });
+
+      await db.broker.update({
+        where: { id: f.request.brokerId },
+        data: { legalName: "Changed recipient", tradingNames: [] },
+      });
+      const attempt =
+        action === "editing"
+          ? editRequestDraft(f.actor, {
+              requestId: f.request.id,
+              previousSnapshotId: previous.id,
+              subject: "Access",
+              body: "Please provide a copy of my personal data.",
+            })
+          : approveRequest(f.actor, {
+              ...f.command,
+              envelopeHash: previous.envelopeHash,
+            });
+      await expect(attempt).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.requestSnapshot.count()).toBe(2);
+      expect(await db.outboundEmail.count()).toBe(0);
+      await regenerateRequestDraft(f.actor, f.request.id, previous.id);
+      const current = (await getOwnedRequest(f.actor, f.request.id)).snapshots[0]!;
+      expect(current.body).toContain("Changed recipient");
+      const retained = await db.requestSnapshot.findUniqueOrThrow({
+        where: { id: previous.id },
+      });
+      expect(retained).toEqual(previous);
+      expect(readSnapshotText(retained)).toMatchObject({
+        subject: text.subject,
+        body: text.body,
+      });
+      await approveRequest(f.actor, { ...f.command, envelopeHash: current.envelopeHash });
+    }
+  );
 
   it("rolls a rendered batch back when its effective template is withdrawn", async () => {
     const f = await workflowFixture();

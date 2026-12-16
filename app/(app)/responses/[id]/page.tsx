@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
-import { RESPONSE_LABELS } from "@/lib/responses/labels";
+import { RESPONSE_LABELS, RESPONSE_STATUS } from "@/lib/responses/labels";
 import { ConfirmResponseForm, LinkResponseForm } from "../response-forms";
 import { Finding } from "./finding";
 import { deleteResponseAction } from "../actions";
@@ -242,6 +242,13 @@ export default async function ResponsePage({
                 </div>
                 <Button variant="outline">Search</Button>
               </form>
+              {response.confirmedAt && RESPONSE_STATUS[response.classification] ? (
+                <p className="text-sm font-medium">
+                  Assigning this confirmed reply pauses follow-ups and cancels pending
+                  reminders and queued follow-ups for the selected request. Its status
+                  stays the same.
+                </p>
+              ) : null}
               <LinkResponseForm
                 key={`${query.q ?? ""}:${query.cursor ?? ""}`}
                 initial={{
