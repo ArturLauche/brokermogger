@@ -355,6 +355,79 @@ describe("access findings belong to individual replies", () => {
     expect(await db.accessFinding.count()).toBe(0);
   });
 
+  it("keeps the reply calendar stable across midnight, receipt updates and account timezone changes", async () => {
+    const f = await submittedRequest("EMAIL");
+    const initial = await f.current();
+    const sentAt = new Date("2025-03-05T00:30:00Z");
+    // This is synthetic imported delivery history. The transport stays mocked.
+    await db.broker.update({
+      where: { id: initial.brokerId },
+      data: { isDemoData: false },
+    });
+    await db.outboundEmail.updateMany({
+      where: { removalRequestId: f.id },
+      data: { provider: "RESEND", sentAt },
+    });
+    await db.removalRequest.update({
+      where: { id: f.id },
+      data: {
+        sentAt,
+        deadlineBasis: "DISPATCH_ESTIMATE",
+        deadlineTimezone: "UTC",
+        deadlineAnchorOn: new Date("2025-03-05"),
+      },
+    });
+    await db.user.update({
+      where: { id: f.user.id },
+      data: { timezone: "America/Los_Angeles" },
+    });
+    const { id: responseId } = await recordResponse(f.actor, {
+      requestId: f.id,
+      submissionKey: randomUUID(),
+      receivedOn: "2025-03-04",
+      channel: "EMAIL",
+      fromAddress: "privacy@example.org",
+      subject: "Answer",
+      body: "Synthetic access answer.",
+      evidenceFileId: null,
+    });
+    await confirmResponse(f.actor, {
+      responseId,
+      classification: "CONFIRMED_COMPLETED",
+      expectedRevision: 0,
+      expectedRequestStatus: null,
+      applyToRequest: false,
+      confirmationAccepted: true,
+    });
+    const input = {
+      requestId: f.id,
+      responseId,
+      expectedReviewRevision: 1,
+      expectedFindingRevision: 0,
+      outcome: "HOLDS_DATA",
+      confirmationAccepted: true,
+    };
+    const view = async () => (await getOwnedResponse(f.actor, responseId)).finding;
+    expect((await view())?.blocker).toBeNull();
+    await recordAccessFinding(f.actor, input);
+    await db.user.update({ where: { id: f.user.id }, data: { timezone: "Asia/Tokyo" } });
+    await recordRequestReceipt(f.actor, {
+      requestId: f.id,
+      receivedOn: "2025-03-05",
+      previousBasis: "DISPATCH_ESTIMATE",
+      previousAnchorOn: "2025-03-05",
+      confirmationAccepted: true,
+    });
+    expect((await f.current()).deadlineTimezone).toBe("Asia/Tokyo");
+    expect((await view())?.blocker).toBeNull();
+    await recordAccessFinding(f.actor, {
+      ...input,
+      expectedFindingRevision: 1,
+      outcome: "NO_RECORD",
+    });
+    expect((await view())?.history).toHaveLength(2);
+  });
+
   it("keeps the first dispatch instant after switching to a portal and retiring email logs", async () => {
     const f = await submittedRequest("EMAIL");
     const initial = await f.current();
