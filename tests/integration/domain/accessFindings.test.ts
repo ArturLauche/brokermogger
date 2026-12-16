@@ -1,4 +1,5 @@
 import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
+import { readRequestWithWork } from "@/lib/db/repositories/requestWork";
 import { randomUUID } from "node:crypto";
 import type { BrokerResponseClassification } from "@prisma/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -684,6 +685,11 @@ describe("access findings belong to individual replies", () => {
   it("requires a submitted access request and full source material", async () => {
     const f = await fixture(false);
     const r = await f.reply();
+    // A reply may be classified before submission. Only a new revision
+    // during the read should interrupt the page, never a stable old one.
+    const page = await readRequestWithWork(f.actor, f.requestId, f.request);
+    expect(page.detail.sentAt).toBeNull();
+    expect(page.work.lastOutcomeId).toBeTruthy();
     await expect(recordAccessFinding(f.actor, r.input)).rejects.toMatchObject({
       code: "CONFLICT",
     });
