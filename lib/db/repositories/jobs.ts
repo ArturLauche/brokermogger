@@ -206,16 +206,17 @@ export async function markJobCompleted(
   result: JobResult,
   durationMs: number
 ): Promise<boolean> {
-  const repeatAt =
-    result.repeatAfterSeconds && result.repeatAfterSeconds > 0
+  const nextRun =
+    result.deferUntil ??
+    (result.repeatAfterSeconds && result.repeatAfterSeconds > 0
       ? new Date(Date.now() + result.repeatAfterSeconds * 1000)
-      : null;
+      : null);
   return finishAttempt(
     job,
-    repeatAt
+    nextRun
       ? {
           status: "PENDING",
-          runAt: repeatAt,
+          runAt: nextRun,
           attemptCount: 0,
           completedAt: null,
           lastError: null,
