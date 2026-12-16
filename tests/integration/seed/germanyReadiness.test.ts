@@ -4,7 +4,11 @@ import {
   listBrokersForChoice,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
-import { listGermanyReadiness } from "@/lib/db/repositories/germanyReadiness";
+import { prepareTemplateSource } from "@/lib/templates/authoring";
+import {
+  getGermanyPostalPreview,
+  listGermanyReadiness,
+} from "@/lib/db/repositories/germanyReadiness";
 import {
   importGermanyCatalogue,
   importGermanyPostalRightsCatalogue,
@@ -84,6 +88,85 @@ describe("Germany route inventory", () => {
     ).toMatchObject({ status: "Blocked", template: null, broker: { active: true } });
     expect(await db.removalRequest.count()).toBe(0);
     expect(await db.backgroundJob.count()).toBe(0);
+  });
+
+  it("uses the current postal rule and matching example for an email fallback", async () => {
+    await install();
+    const { id: jurisdictionId } = await db.jurisdiction.findUniqueOrThrow({
+      where: { code: "DE" },
+    });
+    for (const channel of ["EMAIL", "POSTAL"]) {
+      await db.legalRule.create({
+        data: {
+          jurisdictionId,
+          key: "a-" + channel,
+          lawName: "Example",
+          shortName: "Example",
+          versions: {
+            create: {
+              version: 1,
+              status: "PUBLISHED",
+              supportedRequestTypes: ["ACCESS"],
+              verificationRequirements: { allowedChannels: [channel] },
+              legalBasisText: channel + " wording",
+              escalationPath: "Example",
+              riskNotes: "Example",
+              sourceUrl: "https://example.org",
+              sourceTitle: "Test",
+              lastReviewedAt: new Date(),
+              reviewedBy: "Test",
+              effectiveFrom: new Date("2025-01-01"),
+              changeNotes: "Example",
+            },
+          },
+        },
+      });
+    }
+    const source = prepareTemplateSource({
+      locale: "de",
+      changeNotes: "Example",
+      subjectTemplate: "Access",
+      bodyTemplate: "{{request.legalBasis}} {{identifiers.list}} {{reply.address}}",
+    });
+    const template = await db.requestTemplate.create({
+      data: {
+        key: "de.custom-example",
+        name: "Example",
+        jurisdictionId,
+        channel: "EMAIL",
+        requestType: "ACCESS",
+        versions: {
+          create: {
+            ...source.source,
+            version: 1,
+            status: "PUBLISHED",
+            checksum: source.checksum,
+          },
+        },
+      },
+      include: { versions: true },
+    });
+    const row = (await listGermanyReadiness(maintainer)).find(
+      (item) => item.requestType === "ACCESS"
+    )!;
+    const version = template.versions[0]!;
+    expect(row.template?.id).toBe(template.id);
+    const preview = (slug = row.slug) =>
+      getGermanyPostalPreview(maintainer, slug, template.id, version.id);
+    const postal = await preview();
+    expect(postal?.rule?.legalRuleVersionId).toBe(row.rule?.versionId);
+    expect(prepareTemplateSource(version, postal!.example).preview.body).toContain(
+      "POSTAL wording - Employer name: Example Company GmbH"
+    );
+    expect(await preview("az-direct")).toBeNull();
+    await expect(
+      getGermanyPostalPreview(testActor("other"), row.slug, template.id, version.id)
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await db.requestTemplate.update({
+      where: { id: template.id },
+      data: { isActive: false },
+    });
+    expect(await preview()).toBeNull();
   });
 
   it("checks a withdrawn rule even if another instance warmed the catalogue cache", async () => {
