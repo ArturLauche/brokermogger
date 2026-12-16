@@ -31,6 +31,8 @@ export default async function ManualSubmissionPage({
   const blocker = ready
     ? await messageUseBlocker(actor, id, snapshot.id, "download")
     : null;
+  const recordBlocker =
+    ready && blocker ? await messageUseBlocker(actor, id, snapshot.id, "record") : null;
   const today = dateInTimeZone(new Date(), timeZone);
   const confirmationLabel =
     request.channel === "DROP"
@@ -51,19 +53,30 @@ export default async function ManualSubmissionPage({
           </Link>
         }
         title={
-          request.channel === "DROP"
-            ? "Complete your approved DROP steps"
-            : "Submit your approved request"
+          !ready || recordBlocker
+            ? "Submission unavailable"
+            : blocker
+              ? "Record a past submission"
+              : request.channel === "DROP"
+                ? "Complete your approved DROP steps"
+                : "Submit your approved request"
         }
         description={request.broker.legalName}
       />
-      {!ready ? (
+      {!ready || recordBlocker ? (
         <div className="space-y-3">
-          <p>
-            You cannot record a submission yet. This request first needs your approval of
-            the exact message for manual submission. Return to the request page to review
-            it.
-          </p>
+          {recordBlocker ? (
+            <>
+              <MessageChanged reason={recordBlocker} />
+              <p>You cannot record a submission for this version.</p>
+            </>
+          ) : (
+            <p>
+              You cannot record a submission yet. This request first needs your approval
+              of the exact message for manual submission. Return to the request page to
+              review it.
+            </p>
+          )}
           <Button asChild variant="outline">
             <Link href={`/requests/${id}`}>Return to request</Link>
           </Button>
@@ -74,8 +87,8 @@ export default async function ManualSubmissionPage({
             <div className="min-w-0 space-y-3">
               <MessageChanged reason={blocker} />
               <p className="text-sm leading-6">
-                If you already submitted this exact version, you can still record what
-                happened. Leave the dates blank until you have submitted it.
+                If you already submitted this exact version, record the dates here. This
+                step does not contact the broker.
               </p>
               <Link href={`/requests/${id}/review`} className="text-sm underline">
                 Inspect the saved version

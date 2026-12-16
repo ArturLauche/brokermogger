@@ -44,8 +44,8 @@ export default async function AdminHomePage() {
               href="/admin/brokers?status=unverified"
             />
             <ReviewCount
-              title="Unpublished rule drafts"
-              count={counts.unpublishedRuleDrafts}
+              title="Rules with drafts"
+              count={counts.rulesWithDrafts}
               href="/admin/legal-rules?status=draft"
             />
             {counts.failedJobs !== null && (
