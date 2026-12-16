@@ -34,7 +34,7 @@ import { workflowFixture, workflowProfileFixture } from "../../helpers/workflow"
 
 afterEach(clearMemoryStorage);
 
-async function fixture(submit = true) {
+async function fixture(submit = true, submittedOn?: string) {
   const f = await workflowFixture({ brokerCount: 0 });
   const de = await db.jurisdiction.findUniqueOrThrow({ where: { code: "DE" } });
   const broker = await db.broker.create({ data: accessBroker(de.id) });
@@ -56,7 +56,7 @@ async function fixture(submit = true) {
     await recordManualSubmission(f.actor, {
       requestId,
       snapshotId: draft.currentSnapshotId,
-      submittedOn: today,
+      submittedOn: submittedOn ?? today,
       receivedOn: null,
       evidenceFileId: null,
       confirmationAccepted: true,
@@ -114,6 +114,32 @@ async function fixture(submit = true) {
 }
 
 describe("access findings belong to individual replies", () => {
+  it("orders mixed reply dates before limiting the summary, including late backfill and ties", async () => {
+    const day = (ago: number) =>
+      new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const f = await fixture(true, day(6));
+    async function add(ago: number, inbound = false) {
+      const reply = await f.reply(undefined, undefined, null, day(ago));
+      await db.brokerResponse.update({
+        where: { id: reply.responseId },
+        data: inbound
+          ? {
+              receivedOn: null,
+              receivedAt: new Date(day(ago) + "T12:00:00Z"),
+              channel: "EMAIL",
+            }
+          : { receivedAt: new Date(day(0) + "T12:00:00Z") },
+      });
+      await recordAccessFinding(f.actor, reply.input);
+      return reply.responseId;
+    }
+    const newest = await add(1, true);
+    const tied = [await add(2), await add(2)].sort().reverse();
+    await add(5);
+    await add(4);
+    expect((await f.findings()).map((row) => row.responseId)).toEqual([newest, ...tied]);
+  });
+
   it("uses explicit answers, separate sources, append-only corrections and withdrawal without changing delivery", async () => {
     const f = await fixture();
     const first = await f.reply();
