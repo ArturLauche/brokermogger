@@ -22,7 +22,7 @@ export async function listHouseholdForOwner(actor: ActorContext) {
     },
     include: {
       profile: true,
-      consents: { orderBy: { createdAt: "desc" }, take: 1 },
+      consents: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
     },
     orderBy: { createdAt: "asc" },
   });

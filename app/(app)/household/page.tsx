@@ -82,7 +82,16 @@ export default async function HouseholdPage() {
                   </Button>
                 </div>
                 <MemberActions
+                  key={JSON.stringify([
+                    member.profileId,
+                    consent?.id,
+                    consent?.status,
+                    invitationState.kind,
+                  ])}
                   memberId={member.id}
+                  profileId={member.profileId}
+                  consentId={consent?.id ?? ""}
+                  expectedStatus={consent?.status ?? "NONE"}
                   stateKind={invitationState.kind}
                   profileLabel={member.profile.displayName}
                 />
