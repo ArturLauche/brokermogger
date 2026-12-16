@@ -95,3 +95,31 @@ it("shows a safe error and preserves typed confirmation for an explicit retry", 
   expect(screen.getByLabelText(/Type DELETE to confirm/)).toHaveValue("");
   expect(screen.getByRole("button", { name: "Delete profile" })).toBeDisabled();
 });
+
+it("requires a fresh job confirmation after the reviewed attempt or action changes", async () => {
+  const user = userEvent.setup();
+  const action = vi.fn().mockResolvedValue(undefined);
+  const view = (attemptCount: string, label = "Cancel job") => (
+    <ConfirmSubmitButton
+      action={action}
+      hidden={{ jobId: "same-job", attemptCount }}
+      label={label}
+      title={label + "?"}
+      description={"Attempt " + attemptCount}
+    />
+  );
+  const { rerender } = render(view("1"));
+  await user.click(screen.getByRole("button", { name: "Cancel job" }));
+  rerender(view("1"));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Attempt 1");
+  rerender(view("2"));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Cancel job" }));
+  rerender(view("2", "Retry"));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(action).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Attempt 2");
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(action.mock.calls[0]?.[0].get("attemptCount")).toBe("2");
+});
