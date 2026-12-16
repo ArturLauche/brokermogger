@@ -30,6 +30,7 @@ import {
   closeRequest,
   prepareFollowUp,
 } from "@/lib/requests/lifecycle";
+import { recordRequestReceipt } from "@/lib/requests/receipt";
 import { recordManualSubmission } from "@/lib/requests/manual";
 import { confirmResponse, recordResponse, deleteResponse } from "@/lib/responses/service";
 import { clearMemoryStorage } from "@/lib/storage";
