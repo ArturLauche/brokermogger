@@ -238,6 +238,7 @@ export async function anonymiseDeletedAccount(
         deadlineTimezone: null,
         deadlineNote: null,
         deadlinePolicyVersion: null,
+        deadlineRevision: 0,
         deadlineWarningForAt: null,
         deadlineHandledForAt: null,
         deadlineHandledFollowUpCount: null,

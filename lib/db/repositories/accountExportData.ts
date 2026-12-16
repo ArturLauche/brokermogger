@@ -397,6 +397,7 @@ async function readSection(
           deadlineNote: true,
           deadlinePolicyVersion: true,
           deadlineSnapshotId: true,
+          deadlineRevision: true,
           deadlineWarningForAt: true,
           currentSnapshotId: true,
           approvedSnapshotId: true,
