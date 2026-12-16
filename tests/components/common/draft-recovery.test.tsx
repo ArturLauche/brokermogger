@@ -10,6 +10,8 @@ const { load, readEnvelope } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth", () => ({ requireActorOrRedirect: () => testActor("owner") }));
 vi.mock("@/app/_lib/private-request", () => ({ loadPrivateRequest: load }));
+// All three fixtures represent pre-upgrade drafts without an exact field digest.
+vi.mock("@/lib/requests/identity", () => ({ hasReviewedInputs: () => false }));
 vi.mock("@/lib/requests/envelope", () => ({ readApprovalEnvelope: readEnvelope }));
 vi.mock("@/app/(app)/requests/actions", () => ({ returnToDraftAction: vi.fn() }));
 vi.mock("@/app/(app)/requests/[id]/edit/actions", () => ({ saveDraftAction: vi.fn() }));
