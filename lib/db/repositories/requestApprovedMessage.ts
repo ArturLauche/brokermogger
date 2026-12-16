@@ -56,9 +56,12 @@ export async function readReviewedMessageInTx(
   // An older pending follow-up may still show the initial request's masks.
   // Never grant new approval against those fields or mutate an existing seal.
   if (
-    purpose === "approval" &&
+    purpose !== "history" &&
     (!hasRequestIdentity(request.profile) ||
-      (request.followUpCount > 0 &&
+      !request.profile.legalNameEnc ||
+      !request.profile.contactEmailEnc ||
+      (purpose === "approval" &&
+        request.followUpCount > 0 &&
         canonicalJson(request.includedIdentifiers) !==
           canonicalJson(
             matchingPreviews(
@@ -131,7 +134,7 @@ export async function messageUseBlocker(
   actor: ActorContext,
   requestId: string,
   snapshotId: string,
-  purpose: "approval" | "download"
+  purpose: "approval" | "download" | "record"
 ) {
   try {
     await prisma.$transaction(async (tx) => {
@@ -146,7 +149,7 @@ export async function messageUseBlocker(
           code: "CONFLICT",
           message: "This message has been replaced.",
         });
-      if (purpose === "download") {
+      if (purpose !== "approval") {
         if (
           request.status !== "NEEDS_USER_ACTION" ||
           request.channel === "EMAIL" ||
@@ -159,7 +162,12 @@ export async function messageUseBlocker(
             code: "CONFLICT",
             message: "This message is no longer waiting for manual submission.",
           });
-        await readApprovedMessageInTx(tx, request, snapshotId, purpose);
+        await readApprovedMessageInTx(
+          tx,
+          request,
+          snapshotId,
+          purpose === "record" ? "history" : "download"
+        );
         return;
       }
       const snapshot = await tx.requestSnapshot.findFirst({

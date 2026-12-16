@@ -81,7 +81,7 @@ export default async function LegalVersionPage({
         : [error.message];
     }
   const { saved } = await searchParams;
-  const now = new Date();
+  const now = version.asOf;
   const scheduled = version.status === "PUBLISHED" && version.effectiveFrom > now;
   return (
     <>

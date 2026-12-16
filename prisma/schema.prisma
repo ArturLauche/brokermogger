@@ -1232,6 +1232,8 @@ model BrokerResponse {
   receivedAt       DateTime
   /// User-supplied calendar date for manually recorded correspondence.
   receivedOn       DateTime? @db.Date
+  /// Account calendar at manual entry. Older replies and exact instants have no recorded zone.
+  receivedOnTimezone String?
   channel          RequestChannel @default(EMAIL)
 
   fromAddress String?
