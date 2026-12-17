@@ -37,9 +37,9 @@ test("the landing page serves matching favicon artwork and a touch icon", async 
       "icon",
       expect.stringMatching(/^\/favicon\.ico\?.+$/),
       "image/x-icon",
-      expect.stringMatching(/^(16x16|32x32)$/),
+      expect.stringMatching(/^(16x16|32x32|48x48|128x128)$/),
     ],
-    ["icon", expect.stringMatching(/^\/icon\?.+$/), "image/png", "32x32"],
+    ["icon", expect.stringMatching(/^\/icon\?.+$/), "image/png", "128x128"],
     [
       "apple-touch-icon",
       expect.stringMatching(/^\/apple-icon\?.+$/),
@@ -57,16 +57,18 @@ test("the landing page serves matching favicon artwork and a touch icon", async 
   expect(linkedIco.equals(ico)).toBe(true);
   expect(ico.readUInt16LE(0)).toBe(0);
   expect(ico.readUInt16LE(2)).toBe(1);
-  expect(ico.readUInt16LE(4)).toBe(2);
+  const sizes = [16, 32, 48, 128];
+  expect(ico.readUInt16LE(4)).toBe(sizes.length);
 
   // An ICO directory starts after a six-byte header and uses 16 bytes per frame.
-  const [smallFrame, largeFrame] = [6, 22].map((entry) => {
+  for (const [index, size] of sizes.entries()) {
+    const entry = 6 + index * 16;
+    expect([ico[entry], ico[entry + 1]]).toEqual([size, size]);
     const offset = ico.readUInt32LE(entry + 12);
     const length = ico.readUInt32LE(entry + 8);
-    return ico.subarray(offset, offset + length);
-  });
-  expect(pngSize(smallFrame!)).toEqual([16, 16]);
-  expect(pngSize(largeFrame!)).toEqual([32, 32]);
-  expect(png.equals(largeFrame!)).toBe(true);
+    const frame = ico.subarray(offset, offset + length);
+    expect(pngSize(frame)).toEqual([size, size]);
+    if (size === 128) expect(png.equals(frame)).toBe(true);
+  }
   expect(pngSize(applePng)).toEqual([180, 180]);
 });
