@@ -3,12 +3,95 @@ import type { Prisma, RequestStatus } from "@prisma/client";
 import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
-import { getOwnedRequest, appendRequestEvent } from "@/lib/db/repositories/requests";
+import {
+  listOwnedRequests,
+  getOwnedRequest,
+  appendRequestEvent,
+} from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
 
 describe("dashboard scope and counts", () => {
+  it("ranks new replies before five older drafts and pages the same scoped work once, even on ties", async () => {
+    const f = await workflowFixture({ brokerCount: 9 });
+    const base = await requestBase(f);
+    const old = new Date("2026-09-10T00:00:00Z");
+    const now = new Date("2026-10-10T00:00:00Z");
+    const drafts = await testPrisma.removalRequest.createManyAndReturn({
+      data: f.brokers.slice(0, 5).map((b) => ({
+        ...base,
+        brokerId: b.id,
+        status: "DRAFT" as const,
+        createdAt: old,
+        updatedAt: old,
+      })),
+    });
+    const [replied, verify, deadline] = await Promise.all(
+      (
+        [
+          "WAITING_FOR_BROKER",
+          "BROKER_REQUESTED_VERIFICATION",
+          "NO_RESPONSE",
+          "COMPLETED",
+        ] as const
+      ).map((status, i) =>
+        testPrisma.removalRequest.create({
+          data: {
+            ...base,
+            status,
+            brokerId: f.brokers[i + 5]!.id,
+            createdAt: now,
+            updatedAt: now,
+            sentAt: old,
+            approvedAt: old,
+            approvedByUserId: f.user.id,
+            deadlineAt: now,
+          },
+        })
+      )
+    );
+    const reply = await testPrisma.brokerResponse.create({
+      data: { userId: f.user.id, removalRequestId: replied!.id, receivedAt: now },
+    });
+    const preview = await getOwnedDashboard(f.actor, f.profile.id, now);
+    expect(preview.attentionCount).toBe(8);
+    expect(preview.attention[0]?.action).toEqual({
+      label: "Review reply",
+      href: "/responses/" + reply.id,
+    });
+    const expected = [
+      replied!.id,
+      verify!.id,
+      deadline!.id,
+      ...drafts.map((row) => row.id).sort(),
+    ];
+    expect(preview.attention.map((row) => row.id)).toEqual(expected.slice(0, 5));
+    const tasks: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 4; i++) {
+      const page = await listOwnedRequests(f.actor, f.profile.id, {
+        status: "attention",
+        limit: 2,
+        cursor: cursor ?? undefined,
+      });
+      expect(page.total).toBe(8);
+      tasks.push(...page.items.map((row) => row.id));
+      cursor = page.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(tasks).toEqual(expected);
+    const other = await testPrisma.user.create({
+      data: { email: "unrelated-tasks@example.org" },
+    });
+    expect(
+      (await listOwnedRequests(testActor(other.id), null, { status: "attention" })).total
+    ).toBe(0);
+    await expect(
+      listOwnedRequests(f.actor, null, { status: "attention", cursor: "invalid" })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
   it("counts every waiting deadline while bounding previews and excluding completed work", async () => {
     const fixture = await workflowFixture({ brokerCount: 8 });
     const now = new Date("2026-09-30T10:00:00Z");

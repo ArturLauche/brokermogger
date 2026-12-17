@@ -97,6 +97,7 @@ export default async function RequestsPage({
             label: "Status",
             options: [
               { value: "all", label: "All statuses" },
+              { value: "attention", label: "Needs attention" },
               ...Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({
                 value,
                 label,
@@ -116,6 +117,12 @@ export default async function RequestsPage({
           },
         ]}
       />
+      {params.status === "attention" && (
+        <p className="text-sm text-muted-foreground">
+          Replies first, then verification and deadline tasks, followed by other open
+          work. Request statuses stay unchanged.
+        </p>
+      )}
       <ListResultSummary shown={page.items.length} total={page.total} noun="request" />
       {page.items.length === 0 ? (
         <EmptyState
@@ -151,7 +158,11 @@ export default async function RequestsPage({
           </TableHeader>
           <TableBody>
             {page.items.map((request) => {
-              const review = isAwaitingDraftReview(request.status);
+              const reply =
+                "pendingReplyId" in request && typeof request.pendingReplyId === "string"
+                  ? request.pendingReplyId
+                  : null;
+              const review = !reply && isAwaitingDraftReview(request.status);
               const rowId = `broker-${request.id}`;
               const path = `/requests/${request.id}`;
               return (
@@ -198,10 +209,12 @@ export default async function RequestsPage({
                   <TableCell className="@min-[44rem]:text-right">
                     <Button size="sm" variant={review ? "outline" : "ghost"} asChild>
                       <Link
-                        href={review ? `${path}/review` : path}
+                        href={
+                          reply ? `/responses/${reply}` : review ? `${path}/review` : path
+                        }
                         aria-describedby={rowId}
                       >
-                        {review ? "Review" : "Open"}
+                        {reply ? "Review reply" : review ? "Review" : "Open"}
                         <ArrowUpRightIcon aria-hidden="true" />
                       </Link>
                     </Button>

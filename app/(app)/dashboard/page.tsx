@@ -157,10 +157,10 @@ export default async function DashboardPage() {
                 Needs your attention
               </h2>
               <Link
-                href="/requests"
+                href="/requests?status=attention"
                 className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground md:min-h-8"
               >
-                All requests
+                All open tasks
               </Link>
             </div>
             {dashboard.attention.length ? (
@@ -204,8 +204,8 @@ export default async function DashboardPage() {
                 </ul>
                 {dashboard.attentionCount > dashboard.attention.length ? (
                   <p className="text-xs text-muted-foreground tabular-nums">
-                    Showing the {dashboard.attention.length} oldest items of{" "}
-                    {dashboard.attentionCount} requests needing attention.
+                    Showing {dashboard.attention.length} of {dashboard.attentionCount}.
+                    Replies, verification and deadline tasks come first.
                   </p>
                 ) : null}
               </>
