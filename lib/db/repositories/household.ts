@@ -3,6 +3,9 @@
  */
 import type { HouseholdConsentStatus } from "@prisma/client";
 
+import { hasCurrentProfileConsent } from "@/lib/consent/current";
+import { resolveHouseholdInvitationState } from "@/lib/household/status";
+import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { prisma } from "@/lib/db/client";
 import { NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
@@ -10,28 +13,97 @@ import { isCrossAccountAccess, requirePermission } from "@/lib/permissions/polic
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { activeAccount } from "./access";
+
+/** A member and the profile it represents must belong to the same active account. */
+export function ownedHouseholdMemberWhere(ownerUserId: string) {
+  return {
+    ownerUserId,
+    deletedAt: null,
+    profile: { ownerUserId, deletedAt: null, kind: "HOUSEHOLD_ADULT" as const },
+    owner: activeAccount,
+  };
+}
 
 export async function listHouseholdForOwner(actor: ActorContext) {
   requirePermission(actor, "household:read", { ownerUserId: actor.userId });
   const members = await prisma.householdMember.findMany({
-    where: {
-      ownerUserId: actor.userId,
-      deletedAt: null,
-      profile: { deletedAt: null },
-      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
-    },
-    include: {
-      profile: true,
-      consents: { orderBy: { createdAt: "desc" }, take: 1 },
+    where: ownedHouseholdMemberWhere(actor.userId),
+    select: {
+      id: true,
+      profileId: true,
+      relationship: true,
+      status: true,
+      revokedAt: true,
+      deletedAt: true,
+      ownerUserId: true,
+      invitedEmailMasked: true,
+      profile: {
+        select: {
+          displayName: true,
+          id: true,
+          kind: true,
+          consentStatus: true,
+          onboardingCompletedAt: true,
+          ownerUserId: true,
+          deletedAt: true,
+          legalNameBi: true,
+          contactEmailBi: true,
+          countryCode: true,
+          region: true,
+          residencyConfirmed: true,
+        },
+      },
+      consents: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          scope: true,
+          verifiedAt: true,
+          revokedAt: true,
+          expiresAt: true,
+          profileId: true,
+          requestedByUserId: true,
+        },
+      },
     },
     orderBy: { createdAt: "asc" },
   });
-  return members.map((member) => ({
-    ...member,
-    invitationExpired:
-      member.consents[0]?.status === "PENDING" &&
-      member.consents[0].expiresAt.getTime() <= Date.now(),
-  }));
+  return members.map((member) => {
+    const { profile, consents } = member;
+    const latest = consents[0];
+    const consent =
+      latest?.profileId === member.profileId && latest.requestedByUserId === actor.userId
+        ? latest
+        : undefined;
+    const digest = (consent?.scope as { profileDigest?: string } | undefined)
+      ?.profileDigest;
+    const verified =
+      consent?.status === "VERIFIED" &&
+      member.status === "ACTIVE" &&
+      hasCurrentProfileConsent({ ...profile, householdMember: member });
+    return {
+      id: member.id,
+      profileId: member.profileId,
+      relationship: member.relationship,
+      invitedEmailMasked: member.invitedEmailMasked,
+      consent: consent ? { id: consent.id, status: consent.status } : null,
+      profile: { displayName: profile.displayName },
+      invitationState: resolveHouseholdInvitationState({
+        bound:
+          consent?.status === "VERIFIED"
+            ? verified
+            : consent?.status === "PENDING"
+              ? digest === profileIdentityDigest(profile)
+              : true,
+        invitationExpired:
+          consent?.status === "PENDING" && consent.expiresAt.getTime() <= Date.now(),
+        consentStatus: consent?.status,
+      }),
+    };
+  });
 }
 
 export async function getOwnedHouseholdMember(actor: ActorContext, memberId: string) {
@@ -41,12 +113,23 @@ export async function getOwnedHouseholdMember(actor: ActorContext, memberId: str
       id,
       deletedAt: null,
       profile: { deletedAt: null },
-      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+      owner: activeAccount,
+    },
+    select: {
+      id: true,
+      ownerUserId: true,
+      profileId: true,
+      profile: { select: { ownerUserId: true, kind: true } },
     },
   });
   if (!member) throw new NotFoundError();
   requirePermission(actor, "household:manage", { ownerUserId: member.ownerUserId });
-  return member;
+  if (
+    member.ownerUserId !== member.profile.ownerUserId ||
+    member.profile.kind !== "HOUSEHOLD_ADULT"
+  )
+    throw new NotFoundError();
+  return { id: member.id, profileId: member.profileId };
 }
 
 export async function listConsentRecordsForProfile(

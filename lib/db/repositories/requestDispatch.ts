@@ -1,3 +1,4 @@
+import { lockJobLeaseInTx } from "./jobLease";
 import { createNotificationInTx } from "./notifications";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { prisma } from "@/lib/db/client";
@@ -22,11 +23,12 @@ import { loadRequestForDecision } from "./requestDecision";
 import { applyRequestStatusInTx } from "./requests";
 
 async function leaseInTx(tx: PrismaTransaction, job: JobLease, requestId: string) {
-  const rows = await tx.$queryRaw<{ payloadJson: unknown }[]>`
-    SELECT "payloadJson" FROM "BackgroundJob" WHERE id = ${job.id} AND "leaseToken" = ${job.leaseToken}
-      AND type = 'SEND_REQUEST' AND "relatedRequestId" = ${requestId} AND status = 'RUNNING' AND "lockExpiresAt" > NOW() FOR UPDATE
-  `;
-  return rows[0] ? parseJobPayload("SEND_REQUEST", rows[0].payloadJson) : null;
+  const lease = await lockJobLeaseInTx(tx, job, "SEND_REQUEST", {
+    removalRequestId: requestId,
+  });
+  return lease?.relatedRequestId === requestId
+    ? parseJobPayload("SEND_REQUEST", lease.payloadJson)
+    : null;
 }
 
 export interface DispatchCommand {
@@ -273,6 +275,21 @@ export async function beginApprovedDispatch(
           kind: "stopped",
           message: "This worker has already started the provider operation.",
         };
+      // Lock the ledger before sampling the lease again. Template validation
+      // and the reservation itself can wait while this transaction prevents
+      // the worker from renewing its job. Do not overwrite a changed attempt.
+      if (reserveDispatch) {
+        const [current] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "OutboundEmail"
+          WHERE id = ${ledger.id} AND "dispatchState"::text = ${ledger.dispatchState}
+            AND "dispatchToken" IS NOT DISTINCT FROM ${ledger.dispatchToken}
+          FOR UPDATE
+        `;
+        if (!current)
+          return { kind: "stopped", message: "This send attempt has changed." };
+      }
+      if (!(await leaseInTx(tx, input.job, request.id)))
+        return { kind: "stopped", message: "The send job no longer holds its lease." };
       if (reserveDispatch)
         await tx.outboundEmail.update({
           where: { id: ledger.id },

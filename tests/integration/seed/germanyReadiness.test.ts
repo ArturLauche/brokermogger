@@ -13,6 +13,10 @@ import {
   importGermanyCatalogue,
   importGermanyPostalRightsCatalogue,
 } from "@/prisma/catalogue/germany";
+import { generateRequests } from "@/lib/requests/lifecycle";
+import { regenerateRequestDraft } from "@/lib/requests/editing";
+import { addIdentifier } from "@/lib/db/repositories/profiles";
+import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { testActor } from "../../helpers/actor";
 import { testPrisma as db } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
@@ -20,7 +24,7 @@ import { TEST_DATABASE_URL } from "../../setup/integration-env";
 
 const maintainer = testActor("operator", "MAINTAINER");
 async function install() {
-  await workflowFixture({ brokerCount: 0 });
+  const f = await workflowFixture({ brokerCount: 0 });
   for (const load of [importGermanyCatalogue, importGermanyPostalRightsCatalogue]) {
     const preview = await load(db, TEST_DATABASE_URL);
     if (preview.status !== "eligible") throw new Error("Missing Germany preview");
@@ -28,6 +32,7 @@ async function install() {
       status: "applied",
     });
   }
+  return f;
 }
 describe("Germany route inventory", () => {
   it("checks permissions and never installs a missing route or borrows a different country's settings", async () => {
@@ -89,6 +94,133 @@ describe("Germany route inventory", () => {
     expect(await db.removalRequest.count()).toBe(0);
     expect(await db.backgroundJob.count()).toBe(0);
   });
+
+  it("blocks a downgraded suppression method instead of using a generic letter", async () => {
+    const { actor, input } = await install();
+    const broker = await db.broker.update({
+      where: { slug: "az-direct" },
+      data: { isActive: true, verificationStatus: "CONTACT_VERIFIED" },
+    });
+    const ctx = await selectBrokerChoiceContext(
+      await getInitialBrokerContext({
+        countryCode: "DE",
+        region: "BY",
+        residencyConfirmed: true,
+      }),
+      "SUPPRESSION"
+    );
+    const status = async () =>
+      (await listGermanyReadiness(maintainer)).find(
+        (row) => row.broker?.id === broker.id
+      );
+    const choices = async () =>
+      (await listBrokersForChoice({}, ctx!, "recommended")).items.map((row) => row.id);
+    expect
+      .soft(await status())
+      .toMatchObject({ status: "Blocked", broker: { active: true } });
+    expect.soft(await choices()).not.toContain(broker.id);
+    await expect
+      .soft(
+        generateRequests(actor, {
+          ...input,
+          brokerIds: [broker.id],
+          requestType: "SUPPRESSION",
+        })
+      )
+      .rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+    expect.soft(await db.requestSnapshot.count()).toBe(0);
+    await db.broker.update({
+      where: { id: broker.id },
+      data: { verificationStatus: "REQUEST_METHOD_VERIFIED" },
+    });
+    expect(await status()).toMatchObject({ status: "Available" });
+    expect(await choices()).toContain(broker.id);
+  });
+
+  it.each([
+    "unverified contact",
+    "no source",
+    "no review date",
+    "unsafe record",
+    "retired contact",
+    "different channel",
+  ] as const)(
+    "blocks regeneration after the selected postal method changes (%s)",
+    async (reason) => {
+      const { actor, profile, input } = await install();
+      const broker = await db.broker.update({
+        where: { slug: "az-direct" },
+        data: { isActive: true },
+      });
+      const address = await addIdentifier(actor, profile.id, {
+        type: "POSTAL_ADDRESS",
+        value: "Sample Street 1, 12345 Sample City, Germany",
+      });
+      const {
+        requestIds: [id],
+      } = await generateRequests(actor, {
+        ...input,
+        brokerIds: [broker.id],
+        requestType: "SUPPRESSION",
+        identifierIds: [address.id],
+      });
+      const before = await getOwnedRequest(actor, id!);
+      const method = await db.brokerContactMethod.findFirstOrThrow({
+        where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+      });
+      const toggle = async (restore: boolean) => {
+        if (
+          reason === "no source" ||
+          reason === "no review date" ||
+          reason === "unsafe record"
+        ) {
+          await db.broker.update({
+            where: { id: broker.id },
+            data: {
+              sourceUrl: !restore && reason === "no source" ? null : broker.sourceUrl,
+              lastVerifiedAt:
+                !restore && reason === "no review date" ? null : broker.lastVerifiedAt,
+              productionUnsafeFlag:
+                !restore && reason === "unsafe record"
+                  ? true
+                  : broker.productionUnsafeFlag,
+            },
+          });
+        } else {
+          await db.brokerContactMethod.update({
+            where: { id: method.id },
+            data: {
+              isVerified: restore || reason !== "unverified contact",
+              isActive: restore || reason !== "retired contact",
+              type: !restore && reason === "different channel" ? "EMAIL" : method.type,
+              value:
+                !restore && reason === "different channel"
+                  ? "route@example.org"
+                  : method.value,
+            },
+          });
+        }
+      };
+      await toggle(false);
+      expect(
+        (await listGermanyReadiness(maintainer)).find(
+          (row) => row.broker?.id === broker.id
+        )?.status
+      ).toBe("Blocked");
+      await expect(
+        regenerateRequestDraft(actor, id!, before.currentSnapshotId!)
+      ).rejects.toMatchObject({
+        code: "BROKER_NOT_SENDABLE",
+      });
+      expect((await getOwnedRequest(actor, id!)).currentSnapshotId).toBe(
+        before.currentSnapshotId
+      );
+      expect(await db.requestSnapshot.count()).toBe(1);
+      await toggle(true);
+      await regenerateRequestDraft(actor, id!, before.currentSnapshotId!);
+      expect(await db.requestSnapshot.count()).toBe(2);
+    }
+  );
 
   it("uses the current postal rule and matching example for an email fallback", async () => {
     await install();

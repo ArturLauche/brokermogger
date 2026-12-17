@@ -15,6 +15,7 @@ export const templateMetadataFields: EditorField[] = [
 export const templateSourceFields: EditorField[] = [
   {
     name: "subjectTemplate",
+    languageField: "locale",
     label: "Subject template",
     required: true,
     maxLength: 1000,
@@ -23,13 +24,14 @@ export const templateSourceFields: EditorField[] = [
   },
   {
     name: "bodyTemplate",
+    languageField: "locale",
     label: "Letter template",
     kind: "textarea",
     rows: 18,
     required: true,
     maxLength: 50_000,
     description:
-      "Plain text only. Use {{variable.name}} placeholders from the reference below.",
+      "Use plain text and {{variable.name}} placeholders from the variable reference.",
   },
   {
     name: "locale",
@@ -37,7 +39,7 @@ export const templateSourceFields: EditorField[] = [
     required: true,
     maxLength: 6,
     description:
-      "Use a language code such as en or en-GB. This labels the text; it does not translate it.",
+      "Use a language code such as en or en-GB. Provide the translation yourself.",
   },
   {
     name: "changeNotes",

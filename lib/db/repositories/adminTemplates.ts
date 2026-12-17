@@ -1,4 +1,4 @@
-import { templateScopeKey } from "@/lib/templates/scopes";
+import { hasOperatorPublication, templateScopeKey } from "@/lib/templates/scopes";
 import type { Prisma, RequestTemplate } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -20,13 +20,10 @@ import {
 } from "@/lib/templates/authoring";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
 import { sha256Hex } from "@/lib/security/crypto";
-import {
-  assertCatalogueRevision,
-  nextCatalogueRevision,
-  translateCatalogueConflict,
-} from "./catalogueEditing";
+import { assertCatalogueRevision, translateCatalogueConflict } from "./catalogueEditing";
 
 const listSchema = pageInputSchema.extend({
   search: z.string().trim().max(100).default(""),
@@ -35,6 +32,12 @@ const listSchema = pageInputSchema.extend({
 export async function listTemplateAdministration(actor: ActorContext, raw: unknown = {}) {
   requirePermission(actor, "admin:template:read");
   const input = parseWithSchema(listSchema, raw);
+  const matchingStatus =
+    input.status === "draft"
+      ? "DRAFT"
+      : input.status === "published"
+        ? "PUBLISHED"
+        : undefined;
   const where: Prisma.RequestTemplateWhereInput = {
     deletedAt: null,
     ...(input.search
@@ -45,10 +48,8 @@ export async function listTemplateAdministration(actor: ActorContext, raw: unkno
         }
       : {}),
     ...(input.status === "inactive" ? { isActive: false } : {}),
-    ...(input.status === "published"
-      ? { isActive: true, versions: { some: { status: "PUBLISHED" } } }
-      : {}),
-    ...(input.status === "draft" ? { versions: { some: { status: "DRAFT" } } } : {}),
+    ...(input.status === "published" ? { isActive: true } : {}),
+    ...(matchingStatus ? { versions: { some: { status: matchingStatus } } } : {}),
   };
   const [rows, total] = await Promise.all([
     prisma.requestTemplate.findMany({
@@ -63,11 +64,12 @@ export async function listTemplateAdministration(actor: ActorContext, raw: unkno
         requestType: true,
         channel: true,
         isActive: true,
-        jurisdiction: { select: { name: true, code: true } },
+        jurisdiction: { select: { name: true, code: true, isActive: true } },
         versions: {
+          ...(matchingStatus ? { where: { status: matchingStatus } } : {}),
           orderBy: { version: "desc" },
           take: 1,
-          select: { version: true, status: true },
+          select: { id: true, version: true, status: true },
         },
       },
     }),
@@ -84,7 +86,15 @@ export async function getTemplateAdministration(actor: ActorContext, raw: unknow
   );
   const template = await prisma.requestTemplate.findFirst({
     where: { id: input.templateId, deletedAt: null },
-    include: { jurisdiction: { select: { name: true, code: true } } },
+    include: {
+      jurisdiction: { select: { name: true, code: true, isActive: true } },
+      versions: {
+        where: { status: "PUBLISHED" },
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { id: true, version: true },
+      },
+    },
   });
   if (!template) throw new NotFoundError("This template does not exist.");
   const rows = await prisma.requestTemplateVersion.findMany({
@@ -155,8 +165,9 @@ async function touchTemplate(
     where: { id: template.id },
     data: {
       ...data,
+      hasOperatorPublication: data.isActive === true || hasOperatorPublication(template),
       updatedById: actor.userId,
-      updatedAt: nextCatalogueRevision(template.updatedAt),
+      updatedAt: nextRevisionDate(template.updatedAt),
     },
   });
 }
@@ -204,6 +215,7 @@ export async function createTemplateRecord(actor: ActorContext, raw: unknown) {
           channel: command.channel,
           jurisdictionId: command.jurisdictionId || null,
           isActive: false,
+          hasOperatorPublication: false,
           createdById: actor.userId,
           updatedById: actor.userId,
         },
@@ -289,7 +301,7 @@ export async function saveTemplateDraft(actor: ActorContext, raw: unknown) {
         checksum: prepared.checksum,
         requiredVariables: prepared.requiredVariables,
         optionalVariables: prepared.optionalVariables,
-        updatedAt: nextCatalogueRevision(version.updatedAt),
+        updatedAt: nextRevisionDate(version.updatedAt),
       },
     });
     await touchTemplate(tx, actor, template);
@@ -362,7 +374,7 @@ export async function publishTemplateVersion(actor: ActorContext, raw: unknown) 
         data: {
           isActive: false,
           updatedById: actor.userId,
-          updatedAt: nextCatalogueRevision(row.updatedAt),
+          updatedAt: nextRevisionDate(row.updatedAt),
         },
       });
     await tx.requestTemplateVersion.updateMany({

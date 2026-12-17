@@ -22,11 +22,20 @@ import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDe
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 
+import {
+  assertFollowUpCurrentInTx,
+  assertLatestOutcomeInTx,
+  pendingOutcomeInTx,
+  matchesFollowUpJurisdiction,
+} from "./followUpGuard";
+
 type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
 const scheduleSchema = z.object({
   requestId: entityIdSchema,
   maxFollowUps: z.number().int().min(0).max(5),
   kind: followUpKindSchema.optional(),
+  expectedSnapshotId: entityIdSchema.optional(),
+  expectedOutcomeId: entityIdSchema.nullable(),
 });
 
 export async function evaluateRequestManualReviewInTx(
@@ -141,29 +150,25 @@ async function assertReminderPrerequisites(
 async function lockReminderLease(
   tx: PrismaTransaction,
   job: JobLease,
-  requestId: string,
+  request: Decision,
   followUpNumber: number,
-  kind: FollowUpKind,
-  deadlineAt: Date | null
+  kind: FollowUpKind
 ) {
-  if (
-    !(await lockJobLeaseInTx(tx, job, "PREPARE_FOLLOW_UP", {
-      removalRequestId: requestId,
-      followUpNumber,
-    }))
-  )
-    return false;
-  const stored = await tx.backgroundJob.findUniqueOrThrow({
-    where: { id: job.id },
-    select: { payloadJson: true },
+  const { id: requestId, deadlineAt } = request;
+  const lease = await lockJobLeaseInTx(tx, job, "PREPARE_FOLLOW_UP", {
+    removalRequestId: requestId,
+    followUpNumber,
   });
-  const payload = parseJobPayload("PREPARE_FOLLOW_UP", stored.payloadJson);
+  if (!lease) return false;
+  if (lease.relatedUserId !== request.userId || lease.relatedRequestId !== requestId)
+    return false;
+  const payload = parseJobPayload("PREPARE_FOLLOW_UP", lease.payloadJson);
   return (
     (payload.kind ?? "FOLLOW_UP") === kind &&
     (payload.origin !== "DEADLINE" ||
       (!!deadlineAt &&
         deadlineAt.toISOString() === payload.expectedDeadlineAt &&
-        deadlineAt <= new Date()))
+        deadlineAt <= lease.checkedAt))
   );
 }
 
@@ -177,6 +182,7 @@ export async function queueFollowUpInTx(
   requestedKind?: FollowUpKind,
   automaticTarget?: Date
 ) {
+  await assertFollowUpCurrentInTx(tx, request);
   const followUpNumber = request.followUpCount + 1;
   const idempotencyKey = `follow-up:${request.id}:${followUpNumber}`;
   await tx.$executeRaw`
@@ -204,7 +210,13 @@ export async function queueFollowUpInTx(
       message:
         "This preparation is damaged. Explicitly choose a follow-up or final reminder to replace it.",
     });
-  const previousKind = previousPayload ? (previousPayload.kind ?? "FOLLOW_UP") : null;
+  // A reply can retire a preparation before it consumes a sequence number.
+  // A retry of a still-scheduled job must keep its kind. A new decision after
+  // cancellation belongs to the current request, even if it reuses that slot.
+  const superseded =
+    previous?.status === "CANCELLED" && request.status !== "FOLLOW_UP_SCHEDULED";
+  const previousKind =
+    previousPayload && !superseded ? (previousPayload.kind ?? "FOLLOW_UP") : null;
   const kind = requestedKind ?? previousKind ?? "FOLLOW_UP";
   if (previousKind && previousKind !== kind)
     throw new AppError({
@@ -309,9 +321,17 @@ export async function scheduleRequestFollowUp(
   actor: ActorContext,
   requestId: string,
   maxFollowUps: number,
-  kind?: FollowUpKind
+  kind?: FollowUpKind,
+  expectedSnapshotId?: string,
+  expectedOutcomeId: string | null = null
 ) {
-  const input = parseWithSchema(scheduleSchema, { requestId, maxFollowUps, kind });
+  const input = parseWithSchema(scheduleSchema, {
+    requestId,
+    maxFollowUps,
+    kind,
+    expectedSnapshotId,
+    expectedOutcomeId,
+  });
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(
       tx,
@@ -320,6 +340,16 @@ export async function scheduleRequestFollowUp(
       "request:update"
     );
     assertCurrentProfileConsent(request.profile);
+    if (
+      input.expectedSnapshotId &&
+      request.currentSnapshotId !== input.expectedSnapshotId
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "Another message has been prepared. Check the latest submission before following up.",
+      });
+    await assertLatestOutcomeInTx(tx, request, input.expectedOutcomeId);
     return queueFollowUpInTx(
       tx,
       actor,
@@ -342,20 +372,12 @@ export async function canPrepareFollowUp(
 ) {
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(tx, actor, requestId, "request:update");
-    if (
-      !(await lockReminderLease(
-        tx,
-        job,
-        requestId,
-        followUpNumber,
-        kind,
-        request.deadlineAt
-      ))
-    )
-      return false;
+    if (!(await lockReminderLease(tx, job, request, followUpNumber, kind))) return false;
     if (
       request.status !== "FOLLOW_UP_SCHEDULED" ||
-      request.followUpCount + 1 !== followUpNumber
+      request.followUpCount + 1 !== followUpNumber ||
+      (await pendingOutcomeInTx(tx, request)) ||
+      !(await matchesFollowUpJurisdiction(tx, request))
     )
       return false;
     assertCurrentProfileConsent(request.profile);
@@ -422,16 +444,17 @@ export async function commitFollowUpDraft(
       !(await lockReminderLease(
         tx,
         input.job,
-        request.id,
+        request,
         input.followUpNumber,
-        input.kind ?? "FOLLOW_UP",
-        request.deadlineAt
+        input.kind ?? "FOLLOW_UP"
       ))
     )
       return { created: false };
     if (
       request.followUpCount >= input.followUpNumber ||
-      request.status !== "FOLLOW_UP_SCHEDULED"
+      request.status !== "FOLLOW_UP_SCHEDULED" ||
+      (await pendingOutcomeInTx(tx, request)) ||
+      !(await matchesFollowUpJurisdiction(tx, request))
     )
       return { created: false };
     assertCurrentProfileConsent(request.profile);
@@ -507,7 +530,7 @@ export async function commitFollowUpDraft(
     await tx.removalRequest.update({
       where: { id: request.id },
       data: {
-        currentSnapshotId: snapshot.id,
+        ...snapshot,
         followUpCount: input.followUpNumber,
         nextFollowUpAt: null,
         templateVersionId: input.snapshot.templateVersionId,

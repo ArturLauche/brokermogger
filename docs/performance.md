@@ -2,9 +2,9 @@
 
 Functionality and privacy checks take priority over throughput. External sending
 remains disabled during every benchmark. Database and worker measurements use
-synthetic records in a newly created, isolated test schema. The harness refuses
-instance databases and external transport, verifies complete record counts and
-removes its schema after each run.
+synthetic records in isolated test schemas. The database and worker harness
+removes its schema after each run. The catalogue comparison keeps one disposable
+fixture across both versions so identifiers, publications and timestamps match.
 
 ## Calendar boundaries
 
@@ -144,6 +144,80 @@ contain samples, query counts, result sizes, memory observations, plans, runtime
 versions and source hashes. They contain no identifiers, SQL parameters,
 credentials, message content or storage keys. Timing variation, small sample
 counts for generation and shared-host measurements limit extrapolation.
+
+## Catalogue eligibility and effective templates
+
+The comparison starts at `9f93ba7f1bb7`, which already has the current review
+checks and German publication rules. The read changes are at `579d1aa17806`.
+Using the earlier main branch as a timing control for an uncached read would
+compare different work.
+
+Each arm ran in three fresh Node 26.14.0 processes against the same local
+PostgreSQL 16.15 schema, with Prisma 7.10.1. The order was base, candidate,
+candidate, base, base, candidate. Each process warmed all twelve operations
+eight times, then interleaved them for 40 rounds. Times include the awaited
+repository call and query instrumentation. Serialization and parity checks
+follow the timer. The table pools 120 samples per arm and shows the median,
+25th and 75th percentiles in brackets and the 95th percentile. These are local
+measurements. The [run summary](verification/performance/catalogue.json)
+also records each process median, result sizes and hashes.
+
+| Read                     | Queries before → after | Before, median [IQR] · p95 (ms) | After, median [IQR] · p95 (ms) |
+| ------------------------ | ---------------------: | ------------------------------: | -----------------------------: |
+| All eligible             |                  5 → 5 |     18.63 [16.17–21.57] · 25.44 |    19.04 [17.18–21.18] · 25.51 |
+| 1 in 2                   |                  5 → 5 |     18.90 [17.04–21.32] · 26.80 |    19.21 [17.80–21.50] · 25.09 |
+| 1 in 3                   |                  5 → 5 |     18.86 [17.44–21.80] · 26.01 |    19.41 [17.10–21.62] · 24.66 |
+| 1 in 4                   |                 10 → 5 |     37.14 [34.16–41.32] · 48.56 |    18.83 [16.62–21.46] · 25.70 |
+| 1 in 16, first page only |                 15 → 5 |     53.12 [49.02–58.57] · 66.89 |    15.27 [13.79–17.44] · 20.16 |
+| 1 in 16, complete result |                 20 → 5 |     64.77 [59.63–71.25] · 85.45 |    15.33 [13.64–17.33] · 20.54 |
+| Cached DE context        |                  5 → 3 |         5.86 [5.19–6.48] · 9.26 |        4.08 [3.66–4.85] · 7.26 |
+| Fresh DE context         |                  8 → 6 |       9.44 [8.24–10.76] · 14.13 |       8.10 [7.00–9.46] · 11.94 |
+| Local email template     |                  2 → 2 |         2.94 [2.60–3.37] · 4.29 |        3.29 [2.76–3.93] · 5.15 |
+| Postal template          |                  4 → 2 |         6.07 [5.20–6.87] · 8.73 |        3.86 [3.29–4.67] · 6.01 |
+| Web form template        |                  4 → 2 |         5.35 [4.67–6.25] · 8.01 |        3.35 [2.73–3.95] · 4.98 |
+| Suppression fallback     |                  8 → 2 |      11.35 [9.76–13.29] · 16.41 |        3.84 [3.18–4.60] · 6.26 |
+
+Five groups of 320 brokers each mix eligible postal contacts with email-only
+contacts on a deployment with broker email disabled. A complete walk checks
+all IDs in order, rejects cursor loops and hashes every returned item. **All
+five complete results matched.** The sparse first page changed from 18 items
+with 2 on the next page to one page of 20. Compare the complete result for
+this case. The first page alone does different work.
+
+When only one broker in 16 qualified, fetching all 20 matches took five
+queries instead of 20. The median fell from 64.77 to 15.33 ms. The same
+prefilter eliminated a second batch at one in four. The three denser
+groups still used five queries. Their medians rose by 0.31 to 0.55 ms
+and the spreads overlapped. There is no demonstrated gain for these groups.
+
+The ordered template lookup reduced round trips for postal and web form
+fallbacks. A direct local email match still used two queries. Its median rose
+from 2.94 to 3.29 ms with overlapping spreads. This is a tradeoff of ordering
+all eligible scopes in one query. Keeping one selection path avoids a second
+precedence rule for direct matches. Recheck that cost on deployments dominated
+by local email templates.
+
+The recommendation query rules out disabled email-only entries before the
+bounded scan. It still checks the preferred route for every remaining broker,
+including those with both email and portal contacts. The directory keeps its
+full inventory. Two German postal plans now read their publications together,
+then evaluate each right separately. A single ordered search for scoped and
+shared templates preserves the local and channel fallback order. The
+PostgreSQL integration suite exercises every channel and the pilot exceptions.
+
+### Reproduce the comparison
+
+Use two checkouts at the commits in the run summary. In each, use the pinned
+Node version, frozen install and Prisma generation from [CONTRIBUTING.md](../CONTRIBUTING.md).
+Configure the normal test environment with `NODE_ENV=test`, `EMAIL_PROVIDER=mock`,
+`ALLOW_EXTERNAL_SENDING=false` and `STORAGE_BACKEND=memory`. Point both database
+URLs at the same **disposable** database ending in `_test`, using the initially
+empty schema `bm_benchmark_catalogue`. Apply `npx prisma migrate deploy`.
+Copy the candidate's `tests/performance/catalogue.ts` into
+`.tmp/probe-catalogue.ts` in both checkouts. Run
+`node --import tsx .tmp/probe-catalogue.ts` once per process in the stated
+order and save each JSON result separately. Use the same probe and schema
+throughout. Retire the disposable database after comparing the results.
 
 ## Public JavaScript
 

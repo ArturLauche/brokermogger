@@ -15,6 +15,33 @@ import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 
 describe("operator repository boundaries", () => {
+  it("rejects a second retry based on the same operator review", async () => {
+    const admin = await testPrisma.user.create({
+      data: { email: "queue@example.org", role: "INSTANCE_ADMIN" },
+    });
+    const actor = testActor(admin.id, "INSTANCE_ADMIN");
+    const previous = await testPrisma.backgroundJob.create({
+      data: {
+        type: "RETENTION_SWEEP",
+        idempotencyKey: "operator-retry",
+        status: "RETRYABLE",
+        attemptCount: 2,
+      },
+    });
+    await retryJobRow(actor, previous.id, previous);
+    await expect(retryJobRow(actor, previous.id, previous)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(
+      await testPrisma.auditLog.count({
+        where: {
+          resourceType: "background_job",
+          resourceId: previous.id,
+        },
+      })
+    ).toBe(1);
+  });
+
   it("rejects a demoted administrator's captured identity at every operational write", async () => {
     const operator = await testPrisma.user.create({
       data: { email: "demoted@example.org", role: "INSTANCE_ADMIN" },
@@ -42,8 +69,8 @@ describe("operator repository boundaries", () => {
       data: { role: "MAINTAINER" },
     });
     for (const operation of [
-      () => retryJobRow(actor, job.id),
-      () => cancelJobRow(actor, job.id),
+      () => retryJobRow(actor, job.id, job),
+      () => cancelJobRow(actor, job.id, job),
       () => revokeAdminAction(actor, grant.id),
       () => createBreakGlassGrant(actor, grantInput),
       () =>
@@ -81,10 +108,10 @@ describe("operator repository boundaries", () => {
       const other = { ...actor, role };
       await expect(listAdminJobs(other)).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(listAdminAudit(other)).rejects.toMatchObject({ code: "FORBIDDEN" });
-      await expect(retryJobRow(other, job.id)).rejects.toMatchObject({
+      await expect(retryJobRow(other, job.id, job)).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
-      await expect(cancelJobRow(other, job.id)).rejects.toMatchObject({
+      await expect(cancelJobRow(other, job.id, job)).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
       await expect(findActiveGrantForAdmin(other)).rejects.toMatchObject({
@@ -102,9 +129,14 @@ describe("operator repository boundaries", () => {
     ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await retryJobRow(actor, job.id);
-    await cancelJobRow(actor, job.id);
-    await expect(retryJobRow(actor, job.id)).rejects.toMatchObject({ code: "CONFLICT" });
+    await retryJobRow(actor, job.id, job);
+    const retried = await testPrisma.backgroundJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    await cancelJobRow(actor, job.id, retried);
+    await expect(retryJobRow(actor, job.id, job)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
   });
   it("validates emergency grants at persistence and binds the operator identity", async () => {
     const operator = await testPrisma.user.create({

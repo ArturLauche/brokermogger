@@ -40,7 +40,7 @@ export interface UserMenuProps {
 
 export function UserMenu({ displayName, maskedEmail, role, className }: UserMenuProps) {
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -55,9 +55,11 @@ export function UserMenu({ displayName, maskedEmail, role, className }: UserMenu
       <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
         <DropdownMenuLabel className="flex flex-col gap-1 text-foreground">
           <span className="font-medium [overflow-wrap:anywhere]">{displayName}</span>
-          <span className="text-xs font-normal [overflow-wrap:anywhere] text-muted-foreground">
-            {maskedEmail}
-          </span>
+          {displayName !== maskedEmail && (
+            <span className="text-xs font-normal [overflow-wrap:anywhere] text-muted-foreground">
+              {maskedEmail}
+            </span>
+          )}
           {role === "USER" ? null : (
             <span>
               <Badge variant="outline">{ROLE_LABELS[role]}</Badge>

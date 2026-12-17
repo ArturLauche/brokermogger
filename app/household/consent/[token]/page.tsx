@@ -1,4 +1,3 @@
-import { PageHeader } from "@/components/common/page-header";
 import { InstancePublicFooter } from "@/components/layout/instance-public-footer";
 import { PublicHeader } from "@/components/layout/public-header";
 import { resolveConsentInvitation } from "@/lib/household/service";
@@ -38,17 +37,25 @@ export default async function HouseholdConsentPage({
   const info = consent && consent.status !== "PENDING" ? messages[consent.status] : null;
   return (
     <>
-      <PublicHeader links={[]} />
+      <PublicHeader links={[]} authMode="single" />
       <main
         id="main-content"
-        className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-12 sm:px-6"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8 focus:outline-none sm:px-6 sm:py-12"
       >
-        <PageHeader
-          title="Household privacy requests"
-          description="An account holder asked to manage privacy requests on your behalf."
-        />
+        <header className="space-y-2 border-b pb-5">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">
+            Household privacy requests
+          </h1>
+          {consent?.status === "PENDING" && (
+            <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+              An account holder asked to manage privacy requests on your behalf. You can
+              decline without checking either box.
+            </p>
+          )}
+        </header>
         {!consent ? (
-          <section className="space-y-2 rounded-lg border border-border bg-card p-6">
+          <section className="space-y-2">
             <h2 className="font-heading text-base font-semibold">
               Invitation unavailable
             </h2>
@@ -60,22 +67,19 @@ export default async function HouseholdConsentPage({
         ) : (
           <>
             {info && (
-              <section
-                className="space-y-2 rounded-lg border border-border bg-card p-6"
-                role="status"
-              >
+              <section className="space-y-2" role="status">
                 <h2 className="font-heading text-base font-semibold">{info[0]}</h2>
                 <p className="text-sm leading-6 text-muted-foreground">{info[1]}</p>
               </section>
             )}
             {consent.status === "PENDING" && (
-              <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-6">
-                <dl className="grid gap-4 border-b border-border pb-5 sm:grid-cols-2">
+              <section aria-labelledby="invite-terms" className="flex flex-col gap-5">
+                <dl className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
                     <dt className="text-xs font-medium text-muted-foreground">
                       Invited email
                     </dt>
-                    <dd className="font-mono text-sm text-foreground">
+                    <dd className="font-mono text-sm [overflow-wrap:anywhere] text-foreground">
                       {consent.contactEmailMasked}
                     </dd>
                   </div>
@@ -91,17 +95,20 @@ export default async function HouseholdConsentPage({
                     </dd>
                   </div>
                 </dl>
-                <p className="text-sm leading-7 text-foreground/95">
-                  {consent.statementText}
+                <p className="text-sm leading-6 text-muted-foreground">
+                  The address identifies the invited person. Your residence determines
+                  which rules and request routes are available.
                 </p>
+                <div className="space-y-2 border-l-2 border-foreground/30 pl-4">
+                  <h2 id="invite-terms" className="font-heading font-semibold">
+                    What you would allow
+                  </h2>
+                  <p className="text-sm leading-6">{consent.statementText}</p>
+                </div>
                 <ConsentForm token={token} />
               </section>
             )}
-            {consent.status === "VERIFIED" && (
-              <section className="rounded-lg border border-border bg-card p-6">
-                <ConsentForm token={token} withdraw />
-              </section>
-            )}
+            {consent.status === "VERIFIED" && <ConsentForm token={token} withdraw />}
           </>
         )}
       </main>

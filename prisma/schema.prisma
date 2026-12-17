@@ -997,6 +997,10 @@ model RequestTemplate {
   jurisdictionId String?
   isActive       Boolean        @default(true)
 
+  /// Null preserves the earlier selection policy for existing operator choices.
+  /// Draft or label edits alone must never displace a published regional letter.
+  hasOperatorPublication Boolean?
+
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
@@ -1067,6 +1071,8 @@ model RemovalRequest {
   /// Pins the initial submitted message so follow-ups cannot restart the response clock.
   deadlineSnapshotId String?
   /// The target last warned about; a corrected response date can receive a fresh reminder.
+  /// Increments only when a receipt correction changes the response target.
+  deadlineRevision Int @default(0)
   deadlineWarningForAt DateTime?
   /// The exact target and submitted-reminder count handled by the deadline watcher.
   deadlineHandledForAt DateTime?
@@ -1152,6 +1158,7 @@ model RemovalRequestEvent {
   payload     Json      @default("{}")
 
   correctsEventId String?
+  accessFinding   AccessFinding?
 
   prevHash String?
   hash     String
@@ -1227,6 +1234,8 @@ model BrokerResponse {
   receivedAt       DateTime
   /// User-supplied calendar date for manually recorded correspondence.
   receivedOn       DateTime? @db.Date
+  /// Account calendar at manual entry. Older replies and exact instants have no recorded zone.
+  receivedOnTimezone String?
   channel          RequestChannel @default(EMAIL)
 
   fromAddress String?
@@ -1242,6 +1251,8 @@ model BrokerResponse {
   confirmedAt              DateTime?
   confirmedById            String?
   classificationRevision   Int @default(0)
+  /// First review in the uninterrupted run of this classification. Null means this review only.
+  classificationSinceRevision Int?
   appliedStatus            RequestStatus?
   suggestedClassification  BrokerResponseClassification @default(UNCLEAR)
   providerEventId          String? @unique
@@ -1261,10 +1272,30 @@ model BrokerResponse {
   removalRequest RemovalRequest? @relation(fields: [removalRequestId], references: [id], onDelete: Cascade)
   broker         Broker?         @relation(fields: [brokerId], references: [id])
   webhookEvents  EmailWebhookEvent[]
+  accessFindings AccessFinding[]
 
   @@index([removalRequestId, receivedAt])
   @@index([classification])
   @@index([userId, createdAt, id])
+}
+
+/// Private, erasable side of one hash-chained request event. A correction adds a row.
+/// The event id binds attribution and time. No copy of the message is stored.
+model AccessFinding {
+  id             String   @id
+  responseId     String
+  sourceFileId   String?
+  revision       Int
+  reviewRevision Int
+  outcomeEnc     String
+  createdAt      DateTime @default(now())
+
+  event      RemovalRequestEvent @relation(fields: [id], references: [id], onDelete: Cascade)
+  response   BrokerResponse      @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  sourceFile EvidenceFile?       @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+
+  @@unique([responseId, revision])
+  @@index([sourceFileId])
 }
 
 /// Random reply addresses belong to one account; message references never identify an owner.
@@ -1326,6 +1357,7 @@ model EvidenceFile {
   reports        Report[]
   exports        AccountExport[]
   manualSubmissions ManualSubmission[]
+  accessFindings AccessFinding[]
 
   @@index([userId, kind])
   @@index([removalRequestId])

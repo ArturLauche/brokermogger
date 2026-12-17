@@ -5,6 +5,7 @@
  * surfacing operator-configured repository and documentation links.
  */
 import { ExternalLink } from "@/components/common/external-link";
+import { SETTINGS } from "@/lib/config/systemSettings";
 import { Section } from "@/components/marketing/section";
 import {
   DEFAULT_DOCUMENTATION_URL,
@@ -18,10 +19,16 @@ export interface OpenSourceHostingProps {
 }
 
 const DEFAULT_LIMITS = [
-  { label: "New requests / day", value: "25" },
-  { label: "New requests / month", value: "200" },
-  { label: "Per broker / 30 days", value: "5" },
-  { label: "Profiles / account", value: "6" },
+  { label: "New requests / day", value: SETTINGS.fairUseRequestsPerDay.defaultValue },
+  { label: "New requests / month", value: SETTINGS.fairUseRequestsPerMonth.defaultValue },
+  {
+    label: "Per broker / 30 days",
+    value: SETTINGS.fairUseRequestsPerBrokerPer30Days.defaultValue,
+  },
+  {
+    label: "Sends to one domain / hour",
+    value: SETTINGS.fairUseSendsPerDestinationDomainPerHour.defaultValue,
+  },
 ] as const;
 
 export function OpenSourceHosting({
@@ -31,77 +38,37 @@ export function OpenSourceHosting({
   return (
     <Section
       id="open-source"
-      title="Free, open source, and self-hostable"
-      description="The hosted setup and the self-hosted setup run the exact same software. There is no billing code, no paid tier, and no usage telemetry."
-      flush
+      title="Free and open source"
       className="bg-card"
+      description={`Review the software, broker catalogue, versioned rules and letter templates under ${LICENSE_NAME}.`}
+      aside={
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <ExternalLink href={repositoryUrl}>Inspect source code</ExternalLink>
+          <ExternalLink href={documentationUrl}>Read documentation</ExternalLink>
+        </div>
+      }
     >
-      <div className="grid gap-px bg-border lg:grid-cols-2">
-        <div className="flex flex-col gap-3 bg-background px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-              Verifiable open source
-            </h3>
-            <span className="rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
-              {LICENSE_NAME}
-            </span>
-          </div>
-          <p className="text-sm leading-6 text-pretty text-muted-foreground">
-            Request templates, versioned legal rules, and broker catalogue definitions
-            live in the repository. Corrections are published as new versions rather than
-            silent edits, and modified services must keep their source available.
-          </p>
-          <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-sm text-foreground">
-            <ExternalLink href={repositoryUrl}>Inspect source code</ExternalLink>
-            <ExternalLink href={documentationUrl}>Read documentation</ExternalLink>
-          </div>
-        </div>
-
-        <div
-          id="self-hosting"
-          className="flex scroll-mt-16 flex-col gap-3 bg-background px-4 py-6 sm:px-6 lg:px-8 lg:py-7"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-              Run your own instance
-            </h3>
-            <span className="rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
-              Sending off by default
-            </span>
-          </div>
-          <p className="text-sm leading-6 text-pretty text-muted-foreground">
-            Requires PostgreSQL, S3-compatible or local object storage, an email provider,
-            and the app plus background worker (Docker Compose ships in the repo).
-            Encryption keys stay in your environment, local testing uses a simulated
-            mailbox, and external broker sending remains disabled until both instance
-            sending switches are turned on.
-          </p>
-          <p className="mt-auto pt-1 text-xs leading-5 text-muted-foreground">
-            Operators configure retention windows, fair-use caps, verified brokers, and
-            instance links.
-          </p>
-        </div>
+      <div id="self-hosting" className="scroll-mt-16 space-y-2">
+        <h3 className="font-medium">Run your own instance</h3>
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+          Docker Compose runs the app and worker with PostgreSQL, local or S3-compatible
+          file storage and an email provider. You manage encryption keys, retention,
+          verified routes and sending controls. Broker sending starts off. Local testing
+          uses a simulated mailbox.
+        </p>
       </div>
-
-      <div id="free-access" className="scroll-mt-16 border-t border-border bg-card">
-        <div className="flex flex-col gap-1 border-b border-border bg-muted/35 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6 sm:px-6 lg:px-8">
-          <h3 className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
-            Operational fair-use defaults
-          </h3>
-          <p className="text-xs leading-5 text-muted-foreground">
-            Protect mail deliverability and stop broker flooding — never a paywall, and
-            adjustable by the operator.
-          </p>
-        </div>
-        <dl className="grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-4">
-          {DEFAULT_LIMITS.map((limit) => (
-            <div
-              key={limit.label}
-              className="flex items-baseline justify-between gap-3 bg-card px-4 py-4 sm:flex-col sm:gap-1 sm:px-6 lg:px-8"
-            >
-              <dt className="text-xs text-muted-foreground">{limit.label}</dt>
-              <dd className="font-heading text-xl font-semibold tracking-tight text-foreground tabular-nums">
-                {limit.value}
+      <div id="free-access" className="mt-5 scroll-mt-16 space-y-2 border-t pt-5">
+        <h3 className="font-medium">Fair-use defaults</h3>
+        <p className="text-sm leading-6 text-muted-foreground">
+          To limit repeat requests and protect mail delivery, an operator can adjust these
+          limits.
+        </p>
+        <dl className="grid grid-cols-2 gap-4 pt-3 sm:grid-cols-4">
+          {DEFAULT_LIMITS.map(({ label, value }) => (
+            <div key={label} className="flex flex-col-reverse gap-1">
+              <dt className="text-[13px] leading-5 text-muted-foreground">{label}</dt>
+              <dd className="text-2xl font-medium tracking-tight tabular-nums">
+                {value}
               </dd>
             </div>
           ))}

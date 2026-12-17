@@ -1,6 +1,5 @@
 import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
 
-import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
 import { assertRenderedDelivery } from "@/lib/requests/rendering";
@@ -16,6 +15,10 @@ import {
 import { assertTransition } from "@/lib/requests/stateMachine";
 import { hashContextValue } from "@/lib/security/crypto";
 
+import {
+  assertCurrentProfileConsent,
+  currentProfileConsentSelect,
+} from "./requestDecision";
 import { messageBrokerSelect } from "./requestRoute";
 import { reserveWeightedRequestCreate } from "./rateLimit";
 import { appendRequestEventInTx, insertSnapshot, type SnapshotInput } from "./requests";
@@ -37,7 +40,6 @@ export interface PreparedDraft {
   destinationType: ContactMethodType | null;
   destinationValue: string | null;
   includedIdentifierIds: string[];
-  includedIdentifiers: { type: string; masked: string }[];
   externalReference: string;
   sendableReasons: string[];
   snapshot: Omit<SnapshotInput, "removalRequestId" | "createdByUserId" | "version">;
@@ -93,11 +95,7 @@ export async function createPreparedDrafts(
             deletedAt: null,
             consentStatus: { in: ["SELF", "EXPLICIT_CONSENT_OBTAINED"] },
           },
-          include: {
-            householdMember: {
-              include: { consents: { orderBy: { createdAt: "desc" }, take: 1 } },
-            },
-          },
+          select: currentProfileConsentSelect,
         });
         for (const profile of profiles) assertCurrentProfileConsent(profile);
         if (profiles.length !== profileIds.length)
@@ -187,7 +185,7 @@ export async function createPreparedDrafts(
           );
           await tx.removalRequest.update({
             where: { id: draft.id },
-            data: { currentSnapshotId: stored.id },
+            data: stored,
           });
           await appendRequestEventInTx(tx, {
             removalRequestId: draft.id,

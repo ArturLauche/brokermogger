@@ -1,5 +1,8 @@
 "use client";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import { useActionForm } from "@/components/common/use-action-form";
+import type { HouseholdInvitationUiState } from "@/lib/household/status";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { ProfileFields } from "@/components/profiles/profile-fields";
 import { Button } from "@/components/ui/button";
@@ -22,40 +25,29 @@ export function InvitationForm() {
     inviteAdultAction,
     initialActionState(initial)
   );
-  const [relationship, setRelationship] = useState(state.values.relationship);
-  const [prevState, setPrevState] = useState(state);
-  const [resetCount, setResetCount] = useState(0);
-
-  if (prevState !== state) {
-    setPrevState(state);
-    setRelationship(state.values.relationship);
-    setResetCount((count) => count + 1);
-  }
+  const { key: formKey, ref: formRef } = useActionForm(state);
   return (
     <form
+      ref={formRef}
+      key={formKey}
       action={action}
-      className="max-w-2xl space-y-5 rounded-lg border border-border bg-card p-5 md:p-6"
+      className="max-w-2xl min-w-0 space-y-4 border-t pt-5 @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-6"
     >
       <h2 className="font-heading text-base font-semibold tracking-[-0.01em]">
         Invite an adult
       </h2>
       <p className="text-sm text-muted-foreground">
-        Only invite someone who asked you to manage their requests. The contact email
-        receives a consent link; no broker is contacted by this step.
+        The adult will receive a permission link at their contact email. This step does
+        not contact a broker.
       </p>
-      <FormFeedback state={state} />
-      <ProfileFields
-        values={state.values}
-        errors={state.fieldErrors}
-        resetKey={resetCount}
-      />
+      <FormFeedback state={state} focusableError />
+      <ProfileFields values={state.values} errors={state.fieldErrors} />
       <div className="space-y-1.5">
         <Label htmlFor="relationship">Relationship</Label>
         <select
           id="relationship"
           name="relationship"
-          value={relationship}
-          onChange={(event) => setRelationship(event.target.value)}
+          defaultValue={state.values.relationship}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
           aria-describedby="relationship-hint relationship-error"
         >
@@ -80,6 +72,7 @@ export function InvitationForm() {
           defaultChecked={state.values.adultConfirmed === "true"}
           className="mt-1 size-4 accent-primary"
           aria-describedby="adult-error"
+          aria-invalid={Boolean(state.fieldErrors.adultConfirmed)}
         />
         <Label htmlFor="adultConfirmed" className="leading-6">
           {HOUSEHOLD_ADULT_CONFIRMATION}
@@ -94,29 +87,68 @@ export function InvitationForm() {
 }
 export function MemberActions({
   memberId,
-  verified,
+  profileId,
+  consentId,
+  expectedStatus,
+  stateKind,
+  profileLabel,
 }: {
   memberId: string;
-  verified: boolean;
+  profileId: string;
+  consentId: string;
+  expectedStatus: string;
+  stateKind: HouseholdInvitationUiState;
+  profileLabel: string;
 }) {
   const [state, action, pending] = useActionState(
     manageMemberAction,
     initialActionState({ memberId })
   );
+  const [confirming, setConfirming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const version = { memberId, profileId, consentId, expectedStatus };
+  const verified = stateKind === "VERIFIED";
   return (
-    <form action={action} className="space-y-2">
-      <input type="hidden" name="memberId" value={memberId} />
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-2">
+      <form action={action} className="flex flex-wrap gap-2">
+        {Object.entries(version).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
         {!verified && (
           <Button name="intent" value="resend" variant="outline" disabled={pending}>
             {pending ? "Saving…" : "Send new invitation"}
           </Button>
         )}
-        <Button name="intent" value="revoke" variant="outline" disabled={pending}>
-          Withdraw permission
-        </Button>
-      </div>
+        {verified || stateKind === "PENDING" ? (
+          <Button
+            ref={trigger}
+            type="button"
+            onClick={() => setConfirming(true)}
+            aria-haspopup="dialog"
+            variant="outline"
+            disabled={pending}
+          >
+            {verified ? "Withdraw permission" : "Cancel invitation"}
+          </Button>
+        ) : null}
+      </form>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        returnFocusRef={trigger}
+        title={verified ? "Withdraw permission?" : "Cancel this invitation?"}
+        description={`New requests and queued sends for ${profileLabel} will be blocked. Messages already accepted by a provider cannot be recalled.`}
+        confirmLabel={verified ? "Withdraw permission" : "Cancel invitation"}
+        cancelLabel={verified ? "Keep permission" : "Keep invitation"}
+        destructive
+        onConfirm={() => {
+          const form = new FormData();
+          form.set("intent", verified ? "withdraw" : "cancel");
+          for (const [name, value] of Object.entries(version)) form.set(name, value);
+          startTransition(() => action(form));
+        }}
+      />
       <FormFeedback state={state} />
-    </form>
+    </div>
   );
 }

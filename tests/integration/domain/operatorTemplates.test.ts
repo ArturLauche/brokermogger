@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { RequestChannel } from "@prisma/client";
 import {
   createTemplate,
   startDraft,
@@ -16,6 +17,8 @@ import {
 } from "@/lib/db/repositories/adminTemplates";
 import { findPublishedTemplate } from "@/lib/db/repositories/catalog";
 import { DEFAULT_TEMPLATE_SOURCE } from "@/lib/templates/authoring";
+import { importGermanyCatalogue } from "@/prisma/catalogue/germany";
+import { TEST_DATABASE_URL } from "../../setup/integration-env";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import { seedRequestTemplates } from "@/prisma/seeds/templates";
 import { testActor } from "../../helpers/actor";
@@ -61,6 +64,121 @@ async function publish(
   });
 }
 describe("operator template authoring", () => {
+  it.each(["metadata", "draft"] as const)(
+    "keeps the reviewed Germany letter selected until a fallback is published after %s edits",
+    async (first) => {
+      const actor = await operator();
+      await seedJurisdictions(testPrisma);
+      await seedRequestTemplates(testPrisma);
+      const germany = await testPrisma.jurisdiction.findUniqueOrThrow({
+        where: { code: "DE" },
+      });
+      const plan = await importGermanyCatalogue(testPrisma, TEST_DATABASE_URL);
+      if (plan.status !== "eligible")
+        throw new Error("Expected Germany needs installation");
+      await importGermanyCatalogue(testPrisma, TEST_DATABASE_URL, plan);
+      const select = () =>
+        findPublishedTemplate({
+          jurisdictionId: germany.id,
+          requestType: "SUPPRESSION",
+          channel: "POSTAL",
+          germanyPostalSuppressionPilot: true,
+        });
+      const original = await select();
+      expect(original?.template.key).toBe("de.postal-suppression");
+      const fallback = await testPrisma.requestTemplate.findUniqueOrThrow({
+        where: { key: "generic.suppression" },
+        include: { versions: { where: { status: "PUBLISHED" } } },
+      });
+      const checkLetter = async () =>
+        expect.soft((await select())?.version.id).toBe(original?.version.id);
+      const name = "Reviewed fallback description";
+      const rename = async () =>
+        updateTemplateMetadata(actor, {
+          ...(await scope(fallback.id)),
+          name,
+          description: "Synthetic notes only.",
+        });
+      if (first === "metadata") {
+        await rename();
+        await checkLetter();
+      }
+      const draft = await startDraft(
+        actor,
+        await scope(fallback.id, fallback.versions[0]!.id)
+      );
+      await checkLetter();
+      await saveDraft(actor, {
+        ...command,
+        ...(await scope(draft.templateId, draft.versionId)),
+        bodyTemplate: command.bodyTemplate + "\nSynthetic suppression review.",
+      });
+      await checkLetter();
+      if (first === "draft") await rename();
+      await checkLetter();
+      await seedRequestTemplates(testPrisma);
+      expect(
+        (
+          await testPrisma.requestTemplate.findUniqueOrThrow({
+            where: { id: fallback.id },
+          })
+        ).name
+      ).toBe(name);
+      await checkLetter();
+      await publish(actor, draft);
+      expect((await select())?.version.id).toBe(draft.versionId);
+    }
+  );
+  it("offers the regional import after draft edits while preserving a legacy operator choice", async () => {
+    const actor = await operator();
+    await seedJurisdictions(testPrisma);
+    await seedRequestTemplates(testPrisma);
+    const stock = await testPrisma.requestTemplate.findUniqueOrThrow({
+      where: { key: "generic.suppression" },
+    });
+    const preview = () => importGermanyCatalogue(testPrisma, TEST_DATABASE_URL);
+    await updateTemplateMetadata(actor, {
+      ...(await scope(stock.id)),
+      name: "Synthetic display change",
+      description: "No publication.",
+    });
+    expect(await preview()).toMatchObject({
+      status: "eligible",
+      changes: { template: { create: { key: "de.postal-suppression" } } },
+    });
+    await testPrisma.requestTemplate.update({
+      where: { id: stock.id },
+      data: { hasOperatorPublication: null, updatedById: actor.userId },
+    });
+    const retained = {
+      status: "eligible",
+      changes: { template: { preserve: { id: stock.id, key: stock.key } } },
+    };
+    expect(await preview()).toMatchObject(retained);
+    await updateTemplateMetadata(actor, {
+      ...(await scope(stock.id)),
+      name: "An older operator choice",
+      description: "Still selected.",
+    });
+    expect(await preview()).toMatchObject(retained);
+  });
+  it("identifies the matching publication when a newer draft exists", async () => {
+    const actor = await operator();
+    const published = await createTemplate(actor, command);
+    await publish(actor, published);
+    const draft = await startDraft(
+      actor,
+      await scope(published.templateId, published.versionId)
+    );
+    for (const [status, version] of [
+      ["published", published],
+      ["draft", draft],
+    ] as const) {
+      const row = (await listTemplateAdministration(actor, { status })).items[0]!;
+      expect.soft(row.versions[0]?.status).toBe(status.toUpperCase());
+      expect.soft(row.versions[0]).toMatchObject({ id: version.versionId });
+    }
+  });
   it("rejects a demoted maintainer before creating or editing catalogue content", async () => {
     const actor = await operator();
     const first = await createTemplate(actor, command);
@@ -353,6 +471,52 @@ describe("operator template authoring", () => {
       })
     ).toBeNull();
   });
+  it("prefers local wording, then the exact channel within each location for every route", async () => {
+    const actor = await operator();
+    await seedJurisdictions(testPrisma, ["DE"]);
+    const { id: jurisdictionId } = await testPrisma.jurisdiction.findUniqueOrThrow({
+      where: { code: "DE" },
+    });
+    const add = async (location: string, channel: RequestChannel) => {
+      const draft = await createTemplate(actor, {
+        ...command,
+        key:
+          "operator." +
+          (location ? "local" : "shared") +
+          "." +
+          channel.toLowerCase().replaceAll("_", "-"),
+        jurisdictionId: location,
+        channel,
+      });
+      await publish(actor, draft);
+      return draft.versionId;
+    };
+    const get = async (
+      channel: RequestChannel,
+      location: string | null = jurisdictionId
+    ) =>
+      (
+        await findPublishedTemplate({
+          jurisdictionId: location,
+          channel,
+          requestType: "DELETION",
+        })
+      )?.version.id;
+    const localEmail = await add(jurisdictionId, "EMAIL");
+    const sharedEmail = await add("", "EMAIL");
+    for (const channel of Object.values(RequestChannel)) {
+      if (channel === "EMAIL") continue;
+      const shared = await add("", channel);
+      expect(await get(channel)).toBe(localEmail);
+      expect(await get(channel, null)).toBe(shared);
+      const local = await add(jurisdictionId, channel);
+      expect(await get(channel)).toBe(local);
+      expect(await get(channel, null)).toBe(shared);
+      expect(await get("EMAIL")).toBe(localEmail);
+      expect(await get("EMAIL", null)).toBe(sharedEmail);
+    }
+  });
+
   it("preserves operator versions on reseed and permits repair of a malformed legacy source", async () => {
     const actor = await operator();
     await seedJurisdictions(testPrisma);

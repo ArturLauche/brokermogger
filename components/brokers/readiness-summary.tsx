@@ -9,11 +9,13 @@ export function BrokerReadinessSummary({
   operator?: boolean;
 }) {
   return (
-    <section className="space-y-4 border-t pt-6" aria-labelledby="readiness-title">
-      <h2 id="readiness-title" className="text-xl font-semibold">
+    <section className="max-w-prose space-y-2" aria-labelledby="readiness-title">
+      <h2 id="readiness-title" className="text-base font-semibold tracking-tight">
         Can you use this broker for a request?
       </h2>
-      <p className="font-medium">{readiness.label}</p>
+      <p className="border-l-2 border-foreground pl-3 text-sm font-medium">
+        {readiness.label}
+      </p>
       <p className="text-sm leading-6">{readiness.description}</p>
       <p className="text-sm text-muted-foreground">{readiness.verificationExplanation}</p>
       <p className="text-sm">{readiness.reviewed.label}</p>

@@ -1,3 +1,4 @@
+import { countAdminOverview } from "@/lib/db/repositories/admin";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -103,6 +104,64 @@ function checkLockedBasis(jurisdictionId: string, legalRuleVersionId: string) {
 }
 
 describe("operator legal rule authoring", () => {
+  it("uses one instant for rule selection and labels when a read crosses expiry", async () => {
+    const f = await fixture();
+    const until = new Date(Date.now() + 3600_000);
+    const rule = await createLegalRule(f.actor, {
+      ...f.command,
+      effectiveUntil: until.toISOString(),
+    });
+    await publish(f.actor, rule);
+    const before = new Date(until.getTime() - 1);
+    try {
+      vi.setSystemTime(before);
+      const pending = [
+        listLegalRuleAdministration(f.actor),
+        getLegalRuleAdministration(f.actor, { legalRuleId: rule.legalRuleId }),
+        getLegalVersionAdministration(f.actor, rule),
+      ] as const;
+      vi.setSystemTime(until);
+      const [list, history, detail] = await Promise.all(pending);
+      for (const row of [list, history, detail]) expect(row.asOf).toEqual(before);
+      for (const row of [list.items[0]!, history, detail])
+        expect(row.effective?.id).toBe(rule.versionId);
+      expect(detail.effectiveUntil!.getTime()).toBeGreaterThan(detail.asOf.getTime());
+      expect((await listLegalRuleAdministration(f.actor)).items[0]!.effective).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("identifies the matching publication beside a future rule and a newer draft", async () => {
+    const f = await fixture();
+    const original = await createLegalRule(f.actor, f.command);
+    await publish(f.actor, original);
+    const future = await draftFor(
+      f,
+      original,
+      new Date().getUTCFullYear() + 1 + "-01-01T00:00:00.000Z"
+    );
+    await publish(f.actor, future);
+    const unsaved = await startLegalDraft(
+      f.actor,
+      await scope(original.legalRuleId, original.versionId)
+    );
+    for (const [status, version] of [
+      ["published", original],
+      ["scheduled", future],
+      ["draft", unsaved],
+    ] as const) {
+      const row = (await listLegalRuleAdministration(f.actor, { status })).items[0]!;
+      expect.soft(row.effective).toEqual({ id: original.versionId, version: 1 });
+      expect
+        .soft(row.versions[0]?.version)
+        .toBe(status === "published" ? 1 : status === "scheduled" ? 2 : 3);
+      expect.soft(row.versions[0]).toMatchObject({
+        id: version.versionId,
+        status: status === "draft" ? "DRAFT" : "PUBLISHED",
+      });
+    }
+  });
   it("does not reactivate a withdrawn current version when publishing a future successor", async () => {
     const f = await fixture();
     const first = await createLegalRule(f.actor, f.command);
@@ -172,6 +231,26 @@ describe("operator legal rule authoring", () => {
     });
     await expect(publish(f.actor, first)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+  it("counts a rule with two drafts once, just as the linked queue does", async () => {
+    const f = await fixture();
+    const current = await createLegalRule(f.actor, f.command);
+    await publish(f.actor, current);
+    const year = new Date().getUTCFullYear() + 1;
+    await draftFor(f, current, year + "-04-01T00:00:00.000Z");
+    await draftFor(f, current, year + "-07-01T00:00:00.000Z");
+    expect(await testPrisma.legalRuleVersion.count({ where: { status: "DRAFT" } })).toBe(
+      2
+    );
+    const queue = await listLegalRuleAdministration(f.actor, { status: "draft" });
+    expect(queue.total).toBe(1);
+    expect((await countAdminOverview(f.actor)).rulesWithDrafts).toBe(queue.total);
+    await testPrisma.legalRule.update({
+      where: { id: current.legalRuleId },
+      data: { deletedAt: new Date() },
+    });
+    expect((await countAdminOverview(f.actor)).rulesWithDrafts).toBe(0);
+  });
+
   it("keeps drafts inactive and requires reviewed, saved source before publication", async () => {
     const f = await fixture();
     const result = await createLegalRule(f.actor, { ...f.command, changeNotes: "" });
@@ -505,6 +584,25 @@ describe("operator legal rule authoring", () => {
         }
         invalidateCatalogCache();
         expect(await listPublishedLegalRules()).toHaveLength(0);
+        expect(
+          (await listLegalRuleAdministration(f.actor, { status: "published" })).items[0]!
+            .effective
+        ).toBeNull();
+        expect(
+          (
+            await getLegalRuleAdministration(f.actor, {
+              legalRuleId: current.legalRuleId,
+            })
+          ).effective
+        ).toBeNull();
+        expect(
+          (
+            await getLegalVersionAdministration(f.actor, {
+              legalRuleId: current.legalRuleId,
+              versionId: current.versionId,
+            })
+          ).effective
+        ).toBeNull();
         await expect(
           checkLockedBasis(f.command.jurisdictionId, current.versionId)
         ).rejects.toMatchObject({ code: "LEGAL_RULE_UNAVAILABLE" });

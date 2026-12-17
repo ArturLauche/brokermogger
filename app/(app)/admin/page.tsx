@@ -1,6 +1,6 @@
 import {
   ActivityIcon,
-  ArrowUpRightIcon,
+  ArrowRightIcon,
   Building2Icon,
   FileCode2Icon,
   ScaleIcon,
@@ -20,120 +20,172 @@ export const metadata = { title: "Admin" };
 export default async function AdminHomePage() {
   const actor = await requireAdminPage("admin:console:access");
   const counts = await openAdminConsole(actor);
-  const isAdmin = can(actor, "admin:job:read").allowed;
-
+  const jobs = can(actor, "admin:job:read").allowed;
+  const audit = can(actor, "admin:audit:read").allowed;
+  const settings = can(actor, "admin:settings:read").allowed;
   return (
     <>
       <PageHeader
         title="Admin"
-        description="Instance operations. Sensitive user data needs a break-glass grant."
+        description="Review public sources, check which routes are available and manage published versions."
       />
-      <dl
-        className={
-          isAdmin
-            ? "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4"
-            : "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border"
-        }
-      >
-        {[
-          { label: "Unverified brokers", value: counts.unverifiedBrokers, warn: false },
-          {
-            label: "Unpublished rule drafts",
-            value: counts.unpublishedRuleDrafts,
-            warn: false,
-          },
-          ...(counts.failedJobs !== null
-            ? [
-                {
-                  label: "Failed jobs",
-                  value: counts.failedJobs,
-                  warn: counts.failedJobs > 0,
-                },
-              ]
-            : []),
-          ...(counts.pendingManualReviews !== null
-            ? [
-                {
-                  label: "Pending manual reviews",
-                  value: counts.pendingManualReviews,
-                  warn: counts.pendingManualReviews > 0,
-                },
-              ]
-            : []),
-        ].map((metric) => (
-          <div key={metric.label} className="min-w-0 space-y-1.5 bg-card p-4">
-            <dt className="text-xs font-medium text-muted-foreground">{metric.label}</dt>
-            <dd
-              className={
-                metric.warn
-                  ? "font-heading text-2xl font-semibold tracking-tight text-warning tabular-nums"
-                  : "font-heading text-2xl font-semibold tracking-tight text-foreground tabular-nums"
-              }
-            >
-              {metric.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
-        <AdminLink
-          icon={Building2Icon}
-          href="/admin/brokers"
-          title="Brokers"
-          body="Directory, verification and production sending."
-        />
-        <AdminLink
-          icon={ScaleIcon}
-          href="/admin/legal-rules"
-          title="Legal rules"
-          body="Versioned rules. Published versions are never overwritten."
-        />
-        <AdminLink
-          icon={FileCode2Icon}
-          href="/admin/templates"
-          title="Templates"
-          body="Request templates with known variables only."
-        />
-        {isAdmin ? (
-          <>
-            <AdminLink
-              icon={ActivityIcon}
-              href="/admin/jobs"
-              title="Jobs"
-              body="PostgreSQL job queue. Retry or cancel."
+      <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.55fr)] lg:gap-10">
+        <section
+          className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1"
+          aria-labelledby="queue-title"
+        >
+          <h2 id="queue-title" className="font-heading text-base font-semibold">
+            Review queue
+          </h2>
+          <dl className="divide-y border-y text-sm">
+            <ReviewCount
+              title="Unverified brokers"
+              count={counts.unverifiedBrokers}
+              href="/admin/brokers?status=unverified"
             />
-            <AdminLink
-              icon={ShieldCheckIcon}
-              href="/admin/audit"
-              title="Audit"
-              body="Hash-chained audit trail and break-glass grants."
+            <ReviewCount
+              title="Rules with drafts"
+              count={counts.rulesWithDrafts}
+              href="/admin/legal-rules?status=draft"
             />
-            <AdminLink
-              icon={SlidersHorizontalIcon}
-              href="/admin/settings"
-              title="Instance settings"
-              body="Sending switches, fair-use limits, follow-up timing and retention."
-            />
-          </>
-        ) : null}
-      </div>
-      {isAdmin ? (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-4 text-sm">
-          <p className="text-muted-foreground">
-            <span className="font-medium text-foreground">Fair use.</span> Limits protect
-            instance capacity and deliverability. Review and change the current defaults
-            in{" "}
-            <Link
-              href="/admin/settings#fair_use"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              instance settings
-            </Link>
-            .
+            {counts.failedJobs !== null && (
+              <ReviewCount
+                title="Failed jobs"
+                count={counts.failedJobs}
+                href="/admin/jobs?status=FAILED"
+              />
+            )}
+            {counts.pendingManualReviews !== null && (
+              <ReviewCount
+                title="Pending manual reviews"
+                count={counts.pendingManualReviews}
+              />
+            )}
+          </dl>
+          <Link
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline underline-offset-4"
+            href="/admin/brokers?status=stale"
+          >
+            Check sources due for review
+          </Link>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            A source review does not enable sending. The broker, instance and deployment
+            each have a separate switch.
           </p>
         </section>
-      ) : null}
+        <div className="min-w-0 space-y-7 lg:col-start-1 lg:row-start-1">
+          <section aria-labelledby="catalogue-title">
+            <h2
+              id="catalogue-title"
+              className="mb-3 font-heading text-base font-semibold"
+            >
+              Catalogue
+            </h2>
+            <div className="divide-y border-y">
+              <AdminLink
+                icon={Building2Icon}
+                href="/admin/brokers"
+                title="Brokers"
+                body="Check contacts, request types and the broker sending switch."
+              />
+              <AdminLink
+                icon={ScaleIcon}
+                href="/admin/legal-rules"
+                title="Legal rules"
+                body="Review jurisdiction, sources and effective dates."
+              />
+              <AdminLink
+                icon={FileCode2Icon}
+                href="/admin/templates"
+                title="Templates"
+                body="Preview letters and publish a reviewed version."
+              />
+            </div>
+            <Link
+              href="/admin/brokers/germany"
+              className="mt-1 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Germany postal routes
+            </Link>
+          </section>
+          {jobs || audit || settings ? (
+            <section aria-labelledby="operations-title">
+              <h2
+                id="operations-title"
+                className="mb-3 font-heading text-base font-semibold"
+              >
+                Instance operations
+              </h2>
+              <div className="divide-y border-y">
+                {jobs && (
+                  <AdminLink
+                    icon={ActivityIcon}
+                    href="/admin/jobs"
+                    title="Jobs"
+                    body="Check queue health and retry or cancel eligible work."
+                  />
+                )}
+                {audit && (
+                  <AdminLink
+                    icon={ShieldCheckIcon}
+                    href="/admin/audit"
+                    title="Audit"
+                    body="Verify the audit chain and review temporary access grants."
+                  />
+                )}
+                {settings && (
+                  <AdminLink
+                    icon={SlidersHorizontalIcon}
+                    href="/admin/settings"
+                    title="Instance settings"
+                    body="Check email delivery, fair use, follow-up timing and retention."
+                  />
+                )}
+              </div>
+              <p className="mt-3 text-sm text-muted-foreground">
+                Access to sensitive user data requires a break-glass grant.
+              </p>
+              {settings && (
+                <Link
+                  href="/admin/settings#fair_use"
+                  className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+                >
+                  Review fair-use limits
+                </Link>
+              )}
+            </section>
+          ) : null}
+        </div>
+      </div>
     </>
+  );
+}
+
+function ReviewCount({
+  title,
+  count,
+  href,
+}: {
+  title: string;
+  count: number;
+  href?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt>
+        {href ? (
+          <Link
+            className="inline-flex min-h-11 items-center py-2 underline underline-offset-4"
+            href={href}
+          >
+            {title}
+          </Link>
+        ) : (
+          <span className="inline-flex min-h-11 items-center py-2">{title}</span>
+        )}
+      </dt>
+      <dd className="font-heading text-lg font-semibold tabular-nums">{count}</dd>
+    </div>
   );
 }
 
@@ -151,25 +203,16 @@ function AdminLink({
   return (
     <Link
       href={href}
-      className="group flex items-start justify-between gap-4 bg-card p-5 transition-colors hover:bg-muted/40"
+      className="group flex items-start gap-3 py-3 transition-colors hover:bg-muted/50"
     >
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors group-hover:text-foreground"
-        >
-          <Icon className="size-4" />
-        </span>
-        <div className="space-y-1">
-          <h2 className="font-heading text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-            {title}
-          </h2>
-          <p className="text-sm leading-5 text-muted-foreground">{body}</p>
-        </div>
+      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="flex-1 space-y-0.5">
+        <h3 className="text-sm font-semibold group-hover:underline">{title}</h3>
+        <p className="text-sm leading-5 text-muted-foreground">{body}</p>
       </div>
-      <ArrowUpRightIcon
+      <ArrowRightIcon
         aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
       />
     </Link>
   );

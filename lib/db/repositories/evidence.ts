@@ -8,6 +8,8 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { isCrossAccountAccess, requirePermission } from "@/lib/permissions/policy";
 import { recordAuditOrThrow } from "@/lib/audit/service";
+import { ownedEvidenceLinks } from "./evidenceScope";
+import { verificationReplyWhere } from "./responseScope";
 import { invalidateAccountExportsInTx } from "./accountExports";
 import { lockActiveAccount } from "./access";
 import { evidenceListSchema } from "@/lib/evidence/queries";
@@ -44,7 +46,7 @@ export async function listOwnedEvidence(
     ...(input.requestId ? { removalRequestId: input.requestId } : {}),
     ...(!ownedProfile ? { id: { in: [] } } : {}),
     AND: [
-      ...(profileId ? [{ OR: [{ profileId }, { profileId: null }] }] : []),
+      ownedEvidenceLinks(actor.userId, profileId),
       ...(input.expiry === "available"
         ? [{ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }]
         : input.expiry === "expired"
@@ -83,7 +85,13 @@ export async function listOwnedEvidence(
         expiresAt: true,
         byteSize: true,
         filenameMasked: true,
-        removalRequest: { select: { id: true, broker: { select: { legalName: true } } } },
+        removalRequest: {
+          select: {
+            id: true,
+            externalReference: true,
+            broker: { select: { legalName: true } },
+          },
+        },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,
@@ -93,17 +101,40 @@ export async function listOwnedEvidence(
   return { ...cursorPage(rows, input.limit), total };
 }
 
-export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) {
-  const file = await prisma.evidenceFile.findFirst({
+async function readFileWithOwner(evidenceId: string) {
+  const result = await prisma.evidenceFile.findFirst({
     where: {
       id: evidenceId,
       deletedAt: null,
       user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
     },
+    include: {
+      profile: { select: { ownerUserId: true } },
+      removalRequest: {
+        select: {
+          userId: true,
+          profileId: true,
+          profile: { select: { ownerUserId: true } },
+        },
+      },
+    },
   });
-  if (!file) {
+  if (!result) throw new NotFoundError("This file does not exist.");
+  const { profile, removalRequest, ...file } = result;
+  if (
+    (profile && profile.ownerUserId !== file.userId) ||
+    (removalRequest &&
+      (removalRequest.userId !== file.userId ||
+        removalRequest.profile.ownerUserId !== file.userId ||
+        (file.profileId && file.profileId !== removalRequest.profileId)))
+  ) {
     throw new NotFoundError("This file does not exist.");
   }
+  return file;
+}
+
+export async function getOwnedEvidence(actor: ActorContext, evidenceId: string) {
+  const file = await readFileWithOwner(evidenceId);
   requirePermission(actor, "evidence:read", { ownerUserId: file.userId });
   if (isCrossAccountAccess(actor, { ownerUserId: file.userId })) {
     await recordAuditOrThrow({
@@ -123,16 +154,7 @@ export async function getOwnedEvidenceForDownload(
   evidenceId: string,
   options: { allowAccountExport?: boolean } = {}
 ) {
-  const file = await prisma.evidenceFile.findFirst({
-    where: {
-      id: evidenceId,
-      deletedAt: null,
-      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
-    },
-  });
-  if (!file) {
-    throw new NotFoundError("This file does not exist.");
-  }
+  const file = await readFileWithOwner(evidenceId);
   requirePermission(actor, "evidence:download", { ownerUserId: file.userId });
   if (file.kind === "ACCOUNT_EXPORT" && !options.allowAccountExport) {
     throw new NotFoundError("This file does not exist.");
@@ -190,11 +212,7 @@ export async function hasPendingVerification(actor: ActorContext, requestId: str
         id: requestId,
         status: "BROKER_REQUESTED_VERIFICATION",
         responses: {
-          some: {
-            classification: "VERIFICATION_REQUESTED",
-            confirmedAt: { not: null },
-            deletedAt: null,
-          },
+          some: verificationReplyWhere(request.userId),
         },
       },
       select: { id: true },
@@ -271,11 +289,7 @@ export async function createPrivateFileIntent(
             deletedAt: null,
             status: "BROKER_REQUESTED_VERIFICATION",
             responses: {
-              some: {
-                classification: "VERIFICATION_REQUESTED",
-                confirmedAt: { not: null },
-                deletedAt: null,
-              },
+              some: verificationReplyWhere(input.userId),
             },
           },
           select: { profileId: true },

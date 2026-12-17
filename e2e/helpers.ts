@@ -115,3 +115,26 @@ export async function resetBrowserAuthenticationLimit() {
     await db.$disconnect();
   }
 }
+
+/** Run only a named synthetic request operation, using the production lease protocol. */
+export async function runRequestJob(
+  db: PrismaClient,
+  requestId: string,
+  type: "SEND_REQUEST" | "PREPARE_FOLLOW_UP"
+) {
+  assertIsolatedBrowserEnvironment();
+  const row = await db.backgroundJob.findFirstOrThrow({
+    where: { relatedRequestId: requestId, type, status: "PENDING" },
+    select: { id: true },
+  });
+  await makeBrowserJobDue(db, row.id);
+  const { claimDueJobs } = await import("../lib/db/repositories/jobs");
+  const { runClaimedJob } = await import("../lib/jobs/queue");
+  const { createJobHandlers } = await import("../lib/jobs/handlers");
+  const [job] = await claimDueJobs("browser-request", 1);
+  expect(job?.id).toBe(row.id);
+  await runClaimedJob(job!, createJobHandlers());
+  expect(
+    (await db.backgroundJob.findUniqueOrThrow({ where: { id: row.id } })).status
+  ).toBe("COMPLETED");
+}

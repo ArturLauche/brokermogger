@@ -1,25 +1,21 @@
 "use client";
 import { useActionState } from "react";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { useActionForm } from "@/components/common/use-action-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { updateAccountAction, type AccountFields } from "./actions";
-export function AccountForm({
-  initial,
-  maskedEmail,
-}: {
-  initial: AccountFields;
-  maskedEmail: string;
-}) {
+export function AccountForm({ initial }: { initial: AccountFields }) {
   const [state, action, pending] = useActionState(
     updateAccountAction,
     initialActionState(initial)
   );
+  const { key, ref } = useActionForm(state);
   return (
-    <form action={action} className="space-y-5">
-      <FormFeedback state={state} />
+    <form key={key} ref={ref} action={action} aria-busy={pending} className="space-y-4">
+      <FormFeedback state={state} focusableError />
       <div className="space-y-2">
         <Label htmlFor="name">Display name (optional)</Label>
         <Input
@@ -31,16 +27,10 @@ export function AccountForm({
           aria-invalid={Boolean(state.fieldErrors.name)}
         />
         <p id="name-hint" className="text-sm text-muted-foreground">
-          A workspace label. Use a nickname; legal names belong in your encrypted profile.
+          A nickname works here. Keep the name you use for requests in your encrypted
+          profile.
         </p>
         <FieldError id="name-error" message={state.fieldErrors.name} />
-      </div>
-      <div className="space-y-2">
-        <p className="text-sm font-medium">Sign-in email</p>
-        <p className="font-mono text-sm [overflow-wrap:anywhere]">{maskedEmail}</p>
-        <p className="text-sm text-muted-foreground">
-          This is the address used for magic-link authentication.
-        </p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="timezone">Timezone</Label>
@@ -70,8 +60,8 @@ export function AccountForm({
           ))}
         </datalist>
         <p id="timezone-hint" className="text-sm text-muted-foreground">
-          Used to display events and times. Enter an IANA timezone, such as Europe/Berlin
-          or America/New_York.
+          Sets the time shown for activity and the local dates for new reports. Enter an
+          IANA timezone such as Europe/Berlin.
         </p>
         <FieldError id="timezone-error" message={state.fieldErrors.timezone} />
       </div>

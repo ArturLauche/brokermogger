@@ -15,6 +15,17 @@ import { MAX_IDENTIFIER_VALUE_LENGTH } from "@/lib/profiles/limits";
 import { IDENTIFIER_TYPE_LABELS } from "@/lib/requests/labels";
 import { initialActionState } from "@/lib/validation/actionResult";
 import { saveIdentifierAction, type IdentifierFields } from "./actions";
+import { PrivateEditor } from "@/components/profiles/private-editor";
+import { revealIdentifierForEditor } from "./editor-actions";
+
+export function IdentifierEditor({ identifierId }: { identifierId: string }) {
+  return (
+    <PrivateEditor id={identifierId} load={revealIdentifierForEditor}>
+      {(values) => <IdentifierForm initial={values} />}
+    </PrivateEditor>
+  );
+}
+
 export function IdentifierForm({
   initial,
   address = false,
@@ -34,7 +45,7 @@ export function IdentifierForm({
       key={formKey}
       ref={formRef}
       action={action}
-      className="max-w-2xl space-y-4 rounded-lg border border-border bg-card p-5"
+      className="max-w-2xl min-w-0 space-y-4"
     >
       <input type="hidden" name="profileId" value={initial.profileId} />
       <input type="hidden" name="identifierId" value={initial.identifierId} />
@@ -51,7 +62,7 @@ export function IdentifierForm({
           name="type"
           value={type}
           onChange={(event) => setType(event.target.value)}
-          className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm md:h-9"
+          className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm pointer-fine:md:h-9"
           aria-invalid={Boolean(state.fieldErrors.type)}
           aria-describedby="identifier-type-error"
         >

@@ -10,7 +10,7 @@ export const fields = {
   sendingEnabledByAdmin: {
     label: "Admin sending switch",
     description:
-      "Dispatch checks the saved switch before the provider call. Broker selection may take up to 15 seconds to reflect it.",
+      "This switch applies to the whole instance. Dispatch checks it again before contacting the email provider.",
   },
   sendingMaxPerBrokerPerHour: {
     label: "Send limit per broker per hour",

@@ -25,11 +25,11 @@ export function ReviewApprovalForm({
   return (
     <form
       action={approveRequestAction}
-      className="flex max-w-prose flex-col items-start gap-4"
+      className="flex max-w-prose flex-col items-start gap-3"
     >
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="envelopeHash" value={envelopeHash} />
-      <div className="flex w-full items-start gap-3 rounded-md border border-border bg-background/70 p-3.5">
+      <div className="flex w-full items-start gap-2.5">
         <input
           id="confirmationAccepted"
           name="confirmationAccepted"
@@ -42,18 +42,17 @@ export function ReviewApprovalForm({
         />
         <Label
           htmlFor="confirmationAccepted"
-          className="min-h-11 cursor-pointer items-start text-sm leading-6 font-normal text-foreground"
+          className="min-h-11 cursor-pointer items-start text-sm leading-5 font-normal text-foreground"
         >
           {label}
         </Label>
       </div>
-      <p id={hintId} className="text-sm leading-6 text-muted-foreground">
-        Approving covers this exact text, destination, delivery method, reply address and
-        included details.{" "}
+      <p id={hintId} className="text-sm leading-5 text-muted-foreground">
+        Approval covers only this message, recipient, method, reply address and included
+        details.{" "}
         {manual
-          ? "After you approve, you will still need to submit the message yourself and record the submission date."
-          : "After you approve, the message is queued for sending by email. Approval alone does not prove the broker received it."}{" "}
-        Tick the box above to enable the approve button.
+          ? "You submit it yourself and record the date afterwards."
+          : "This queues one email. The broker may not receive it."}
       </p>
       <ApprovalButton checked={checked} manual={manual} hintId={hintId} />
     </form>
@@ -71,7 +70,13 @@ function ApprovalButton({
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={!checked || pending} aria-describedby={hintId}>
+    <Button
+      type="submit"
+      className="w-full"
+      aria-busy={pending}
+      disabled={!checked || pending}
+      aria-describedby={hintId}
+    >
       {pending
         ? "Approving…"
         : manual

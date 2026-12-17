@@ -9,6 +9,7 @@ import type { JobType } from "@prisma/client";
 import { z } from "zod";
 
 import { ValidationError } from "@/lib/core/errors";
+import { calendarDateSchema } from "@/lib/format/calendar";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { followUpKindSchema } from "@/lib/requests/followUpKind";
 import { dispatchAttemptSchema } from "@/lib/requests/dispatchAttempt";
@@ -78,9 +79,21 @@ export const JOB_PAYLOAD_SCHEMAS = {
     windowDays: z.number().int().min(1).max(90),
     progress: deadlineWatchProgressSchema.optional(),
   }),
-  RECHECK_REMINDER: z.object({
-    removalRequestId: entityIdSchema,
-  }),
+  RECHECK_REMINDER: z
+    .object({
+      removalRequestId: entityIdSchema,
+      personal: z
+        .object({
+          occurrenceId: z.uuid(),
+          snapshotId: entityIdSchema,
+          day: calendarDateSchema,
+          timeZone: z.string().min(1).max(100),
+          dueAt: z.iso.datetime(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
   RETENTION_SWEEP: z.object({
     dryRun: z.boolean(),
   }),

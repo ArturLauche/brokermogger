@@ -3,7 +3,11 @@ import Link from "next/link";
 import { BackgroundRefresh } from "@/components/common/background-refresh";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { ListFilters } from "@/components/common/list-filters";
+import {
+  GeneratedFileStatus,
+  generatedFileStatus,
+} from "@/components/common/generated-file-status";
 import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { requireActorOrRedirect } from "@/lib/auth";
@@ -45,201 +49,170 @@ export default async function ReportsPage({
   const today = dateInTimeZone(new Date(), timeZone);
   const previous = new Date(`${today}T00:00:00Z`);
   previous.setUTCFullYear(previous.getUTCFullYear() - 1);
-  const working = page.items.some(
-    (row) =>
-      row.status !== "READY" &&
-      row.job &&
-      ["PENDING", "RETRYABLE", "RUNNING"].includes(row.job.status)
-  );
+  const now = new Date();
+  const reports = page.items.map((report) => ({
+    report,
+    state: generatedFileStatus(report, now),
+  }));
+  const picker = profiles.map(({ id, displayName }) => ({ id, displayName }));
   const href = (cursor?: string | null) =>
     `/reports?${new URLSearchParams({ filter, ...(params.profileId ? { profileId: params.profileId } : {}), ...(cursor ? { cursor } : {}) })}#report-history`;
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
       <PageHeader
         title="Reports"
-        description="A private summary of your requests and their recorded outcomes. It does not measure remaining copies of your data."
+        description="Summarize your requests and recorded outcomes. A report cannot tell you who still holds your data."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <a href="#report-history">Your reports</a>
+          </Button>
+        }
       />
-      {params.queued ? (
-        <p role="status" className="text-sm">
-          Report queued. Its progress and download will appear below.
-        </p>
-      ) : null}
-      <section className="space-y-5" aria-labelledby="generate-report">
-        <h2 id="generate-report" className="text-xl font-semibold">
-          Generate a report
-        </h2>
-        <ReportForm
-          key={params.queued ?? "new"}
-          initial={{
-            dateFrom: previous.toISOString().slice(0, 10),
-            dateTo: today,
-            profileId: active?.id ?? "",
-            format: "JSON",
-            submissionKey: randomUUID(),
-          }}
-          profiles={profiles}
-          timeZone={timeZone}
-        />
-      </section>
-      <section
-        id="report-history"
-        aria-labelledby="report-history-title"
-        className="space-y-5 border-t pt-6"
-      >
-        <h2 id="report-history-title" className="text-xl font-semibold">
-          Your reports
-        </h2>
-        <form
-          key={`${filter}:${params.profileId ?? ""}`}
-          className="flex flex-wrap items-end gap-3"
+      <div className="grid min-w-0 items-start gap-6 border-t pt-5 @4xl:grid-cols-[minmax(18rem,1fr)_minmax(0,1.8fr)] @6xl:gap-9">
+        <section className="min-w-0 space-y-4" aria-labelledby="generate-report">
+          <h2 id="generate-report" className="text-base font-semibold">
+            Generate a report
+          </h2>
+          <ReportForm
+            key={params.queued ?? "new"}
+            initial={{
+              dateFrom: previous.toISOString().slice(0, 10),
+              dateTo: today,
+              profileId: active?.id ?? "",
+              format: "JSON",
+              submissionKey: randomUUID(),
+            }}
+            profiles={picker}
+            timeZone={timeZone}
+          />
+        </section>
+        <section
+          id="report-history"
+          aria-labelledby="report-history-title"
+          className="@container min-w-0 scroll-mt-20 space-y-4 border-t pt-5 @4xl:border-t-0 @4xl:border-l @4xl:pt-0 @4xl:pl-6"
         >
-          <div className="space-y-2">
-            <Label htmlFor="report-filter">Status</Label>
-            <select
-              id="report-filter"
-              name="filter"
-              className="min-h-11 rounded-md border border-input bg-background px-3 text-sm"
-              defaultValue={filter}
-            >
-              <option value="all">All reports</option>
-              <option value="working">In progress</option>
-              <option value="ready">Ready</option>
-              <option value="failed">Failed or cancelled</option>
-            </select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="report-profile-filter">Profile</Label>
-            <select
-              id="report-profile-filter"
-              name="profileId"
-              className="min-h-11 rounded-md border border-input bg-background px-3 text-sm"
-              defaultValue={params.profileId ?? ""}
-            >
-              <option value="">All profiles</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button variant="outline">Apply filters</Button>
-        </form>
-        <BackgroundRefresh
-          working={working}
-          message="Status refreshes every 10 seconds. You can leave this page; a notification appears when the report is ready."
-        />
-        {page.items.length ? (
-          <ul aria-label="Reports" className="divide-y border-y">
-            {page.items.map((report) => {
-              const available =
-                report.status === "READY" &&
-                report.evidenceFile?.storageState === "READY" &&
-                !report.evidenceFile.deletedAt &&
-                (!report.evidenceFile.expiresAt ||
-                  report.evidenceFile.expiresAt > new Date());
-              const inProgress =
-                report.status !== "READY" &&
-                report.job &&
-                ["PENDING", "RETRYABLE", "RUNNING"].includes(report.job.status);
-              const status = available
-                ? "Ready"
-                : report.job?.status === "CANCELLED"
-                  ? "Cancelled"
-                  : inProgress
-                    ? report.job?.status === "RETRYABLE"
-                      ? "Retry scheduled"
-                      : report.status === "GENERATING"
-                        ? "Generating"
-                        : "Queued"
-                    : report.status === "READY"
-                      ? "File no longer available"
-                      : "Could not finish";
-              return (
-                <li
-                  id={`report-${report.id}`}
-                  key={report.id}
-                  className="grid gap-4 py-5 md:grid-cols-[1fr_1fr_auto]"
-                >
-                  <div className="space-y-2">
-                    <h3 className="font-semibold">
-                      {formatIsoDate(report.dateFrom)} – {formatIsoDate(report.dateTo)}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      {report.profile?.displayName ?? "All profiles"} · {report.format} ·{" "}
-                      {report.timeZone}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Requested {formatStamp(report.createdAt)}
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="font-medium" role="status">
-                      {status}
-                    </p>
-                    {report.status === "GENERATING" && inProgress ? (
-                      <p className="text-sm">
-                        {report.processedRequests} of {report.totalRequests} requests read
-                      </p>
-                    ) : null}
-                    {available ? (
-                      <p className="text-sm">
-                        {report.sourceCutoffAt
-                          ? `${report.totalRequests} requests`
-                          : "Historical report"}
-                      </p>
-                    ) : null}
-                    {report.job?.status === "RETRYABLE" && inProgress ? (
-                      <p className="text-sm text-muted-foreground">
-                        Next attempt: {formatStamp(report.job.runAt)}
-                      </p>
-                    ) : null}
-                    {!available && !inProgress ? (
-                      <p className="text-sm text-muted-foreground">
-                        Generate again to rebuild this summary from the records still
-                        available.
-                      </p>
-                    ) : null}
-                  </div>
-                  <div>
-                    {available ? (
-                      <Button variant="outline" asChild>
-                        <a href={`/api/reports/${report.id}/download`}>
-                          Download {report.format}
-                        </a>
-                      </Button>
-                    ) : (
-                      <ReportJobAction
-                        id={report.id}
-                        operation={inProgress ? "cancel" : "retry"}
-                      />
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <div className="space-y-2 border-y py-8">
-            <h3 className="text-lg font-semibold">No reports in this view</h3>
-            <p className="text-sm text-muted-foreground">
-              Generate a report above, or change the filters to find earlier reports.
+          <h2 id="report-history-title" className="text-base font-semibold">
+            Your reports
+          </h2>
+          {reports.some(
+            ({ report, state }) => report.id === params.queued && state.working
+          ) && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Report queued. You can leave this page and check Notifications when it is
+              ready.
             </p>
-          </div>
-        )}
-        <nav className="flex gap-3" aria-label="Report pages">
-          {params.cursor ? (
-            <Button asChild variant="outline">
-              <Link href={href()}>First page</Link>
-            </Button>
-          ) : null}
-          {page.nextCursor ? (
-            <Button asChild variant="outline">
-              <Link href={href(page.nextCursor)}>Next 25 reports</Link>
-            </Button>
-          ) : null}
-        </nav>
-      </section>
+          )}
+          <ListFilters
+            path="/reports"
+            prefix="report-history"
+            values={{ filter, profileId: params.profileId ?? "" }}
+            selects={[
+              {
+                name: "filter",
+                label: "Status",
+                options: [
+                  { value: "all", label: "All reports" },
+                  { value: "working", label: "In progress" },
+                  { value: "ready", label: "Generated" },
+                  { value: "failed", label: "Failed or cancelled" },
+                ],
+              },
+              {
+                name: "profileId",
+                label: "Filter by profile",
+                options: [
+                  { value: "", label: "All profiles" },
+                  ...picker.map((p) => ({ value: p.id, label: p.displayName })),
+                ],
+              },
+            ]}
+          />
+          <BackgroundRefresh
+            working={reports.some(({ state }) => state.working)}
+            message="Progress refreshes every 10 seconds. You’ll get an update in Notifications when a report is ready."
+          />
+          {reports.length ? (
+            <ul aria-label="Reports" className="divide-y border-y">
+              {reports.map(({ report, state }) => {
+                const dateRange = `${formatIsoDate(report.dateFrom)} to ${formatIsoDate(report.dateTo)}`;
+                return (
+                  <li
+                    id={`report-${report.id}`}
+                    key={report.id}
+                    className="grid min-w-0 scroll-mt-20 gap-2 py-4 text-sm [overflow-wrap:anywhere] @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-4"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="font-semibold tabular-nums">{dateRange}</h3>
+                      <p>
+                        {report.profile?.displayName ?? "All profiles"} · {report.format}{" "}
+                        · {report.timeZone}
+                      </p>
+                      <p className="text-[13px] text-muted-foreground">
+                        Requested {formatStamp(report.createdAt)}
+                      </p>
+                      {report.status === "GENERATING" && state.working && (
+                        <p>
+                          {report.processedRequests} of {report.totalRequests} requests
+                          read
+                        </p>
+                      )}
+                      {state.available && (
+                        <p>
+                          {report.sourceCutoffAt
+                            ? `${report.totalRequests} ${report.totalRequests === 1 ? "request" : "requests"}`
+                            : "Historical report"}
+                        </p>
+                      )}
+                      {state.working && report.job?.status === "RETRYABLE" && (
+                        <p>Next attempt {formatStamp(report.job.runAt)}</p>
+                      )}
+                      {!state.available && !state.working && (
+                        <p className="max-w-prose text-muted-foreground">
+                          Generate again to use the records still available.
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 @lg:flex-col @lg:items-end">
+                      <GeneratedFileStatus state={state} name={dateRange} />
+                      {state.available ? (
+                        <Button variant="outline" size="sm" asChild>
+                          <a href={`/api/reports/${report.id}/download`}>
+                            Download {report.format}
+                          </a>
+                        </Button>
+                      ) : (
+                        <ReportJobAction
+                          id={report.id}
+                          operation={state.working ? "cancel" : "retry"}
+                        />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="space-y-2 border-y py-6">
+              <h3 className="font-semibold">No reports in this view</h3>
+              <p className="text-sm text-muted-foreground">
+                Generate a report or reset the filters to find earlier reports.
+              </p>
+            </div>
+          )}
+          <nav className="flex gap-3" aria-label="Report pages">
+            {params.cursor ? (
+              <Button asChild variant="outline">
+                <Link href={href()}>First page</Link>
+              </Button>
+            ) : null}
+            {page.nextCursor ? (
+              <Button asChild variant="outline">
+                <Link href={href(page.nextCursor)}>Next 25 reports</Link>
+              </Button>
+            ) : null}
+          </nav>
+        </section>
+      </div>
     </div>
   );
 }

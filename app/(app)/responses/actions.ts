@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { recordAccessFinding } from "@/lib/db/repositories/accessFindings";
 import { requireActor } from "@/lib/auth";
 import {
   recordResponse,
@@ -116,4 +117,39 @@ export async function deleteResponseAction(form: FormData) {
   const actor = await requireActor();
   await deleteResponse(actor, formString(form, "responseId"));
   redirect("/responses?deleted=1");
+}
+
+export type FindingFields = {
+  requestId: string;
+  responseId: string;
+  expectedReviewRevision: string;
+  expectedFindingRevision: string;
+  outcome: string;
+  confirmationAccepted: string;
+};
+
+export async function recordFindingAction(
+  _previous: ActionState<FindingFields>,
+  form: FormData
+): Promise<ActionState<FindingFields>> {
+  const actor = await requireActor();
+  const values = {
+    requestId: formString(form, "requestId"),
+    responseId: formString(form, "responseId"),
+    expectedReviewRevision: formString(form, "expectedReviewRevision"),
+    expectedFindingRevision: formString(form, "expectedFindingRevision"),
+    outcome: formString(form, "outcome"),
+    confirmationAccepted: "",
+  };
+  try {
+    await recordAccessFinding(actor, {
+      ...values,
+      confirmationAccepted: formCheckbox(form, "confirmationAccepted"),
+    });
+  } catch (error) {
+    return failedAction(error, values);
+  }
+  redirect(
+    `/responses/${encodeURIComponent(values.responseId)}?saved=finding#access-finding`
+  );
 }

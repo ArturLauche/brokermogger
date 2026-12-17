@@ -112,6 +112,7 @@ async function buildAccountExport(
       input.mode === "MASKED"
         ? "Identifiers and user-provided labels are masked. Letter, reply and private webhook contents are omitted. This file still contains private account history."
         : "This JSON contains unmasked personal data. Downloaded copies are unencrypted; keep them private.",
+      "Access findings link to their source reply and request event. Masked copies omit the outcome. A finding from an earlier review revision is historical.",
       "Original file contents are not embedded. Evidence metadata includes private authenticated download paths for files still available. Erased and expired data cannot be recovered.",
       "Authentication tokens, session secrets, blind indexes, ciphertext, encryption keys, storage credentials and operator configuration are excluded.",
       "The audit category contains account-related proof, not the entire instance hash chain. Retention and erasure can leave referenced historical records unavailable.",

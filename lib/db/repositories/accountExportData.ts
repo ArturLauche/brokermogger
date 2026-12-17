@@ -1,5 +1,6 @@
 /** Explicit export projections: no tokens, ciphertext, blind indexes or storage credentials. */
 import { z } from "zod";
+import { ownedEvidenceLinks } from "./evidenceScope";
 import type { AccountExportMode } from "@prisma/client";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError } from "@/lib/core/errors";
@@ -17,6 +18,10 @@ import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { readResponseContent } from "@/lib/responses/content";
 import { notificationPreferences } from "@/lib/notifications/preferences";
 import { lockActiveAccount } from "./access";
+import { ownedHouseholdMemberWhere } from "./household";
+import { ownedReportWhere } from "./reportScope";
+import { ownedReplyWhere } from "./responseScope";
+import { findingSelect, readFinding, visibleFindingSource } from "./findingSource";
 import { currentExportInTx } from "./accountExports";
 
 /** Internal generation batch; independent of the user-facing 100-row page limit. */
@@ -79,6 +84,50 @@ const privateJson = (table: string, column: string, id: string, value: string | 
 };
 const label = (value: string | null, sensitive: boolean) =>
   value === null ? null : sensitive ? value : maskGeneric(value);
+
+/** Preserve the owner's historical rows, but never export another account's file identifier. */
+async function scopeFileReferences<T extends { evidenceFileId: string | null }>(
+  tx: PrismaTransaction,
+  userId: string,
+  rows: T[]
+): Promise<T[]> {
+  const ids = rows.flatMap((row) => (row.evidenceFileId ? [row.evidenceFileId] : []));
+  if (!ids.length) return rows;
+  const files = await tx.evidenceFile.findMany({
+    where: {
+      id: { in: ids },
+      ...ownedEvidenceLinks(userId),
+      kind: { not: "ACCOUNT_EXPORT" },
+    },
+    select: { id: true },
+  });
+  const owned = new Set(files.map((file) => file.id));
+  return rows.map((row) =>
+    row.evidenceFileId && !owned.has(row.evidenceFileId)
+      ? { ...row, evidenceFileId: null }
+      : row
+  );
+}
+
+/** Prisma relation filters cannot compare columns across two different
+ * relations. Advance on the last inspected ID even if every link is invalid.
+ * A short returned page must mean the section really is exhausted. */
+async function readLinkedPage<T extends { id: string }>(
+  cursor: string | undefined,
+  read: (after: string | undefined) => Promise<T[]>,
+  matches: (row: T) => boolean
+) {
+  const page: T[] = [];
+  for (;;) {
+    const rows = await read(cursor);
+    for (const row of rows) {
+      if (matches(row)) page.push(row);
+      if (page.length === EXPORT_PAGE_SIZE) return page;
+    }
+    if (rows.length < EXPORT_PAGE_SIZE) return page;
+    cursor = rows[rows.length - 1]!.id;
+  }
+}
 
 async function readSection(
   tx: PrismaTransaction,
@@ -218,7 +267,7 @@ async function readSection(
     }
     case "householdMembers": {
       const rows = await tx.householdMember.findMany({
-        where: { ownerUserId: userId, deletedAt: null, ...pageWhere },
+        where: { ...ownedHouseholdMemberWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
@@ -246,26 +295,38 @@ async function readSection(
       }));
     }
     case "householdConsents": {
-      const rows = await tx.householdConsent.findMany({
-        where: { requestedByUserId: userId, ...pageWhere },
-        ...paging,
-        select: {
-          id: true,
-          profileId: true,
-          householdMemberId: true,
-          status: true,
-          contactEmailEnc: sensitive,
-          contactEmailMasked: true,
-          statementText: sensitive,
-          statementHash: true,
-          scope: sensitive,
-          expiresAt: true,
-          verifiedAt: true,
-          declinedAt: true,
-          revokedAt: true,
-          createdAt: true,
-        },
-      });
+      const rows = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.householdConsent.findMany({
+            where: {
+              requestedByUserId: userId,
+              profile: { ...ownedProfile, kind: "HOUSEHOLD_ADULT" },
+              householdMember: ownedHouseholdMemberWhere(userId),
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+            },
+            ...paging,
+            select: {
+              id: true,
+              profileId: true,
+              householdMemberId: true,
+              householdMember: { select: { profileId: true } },
+              status: true,
+              contactEmailEnc: sensitive,
+              contactEmailMasked: true,
+              statementText: sensitive,
+              statementHash: true,
+              scope: sensitive,
+              expiresAt: true,
+              verifiedAt: true,
+              declinedAt: true,
+              revokedAt: true,
+              createdAt: true,
+            },
+          }),
+        (row) => row.householdMember.profileId === row.profileId
+      );
       return rows.map((r) => ({
         id: r.id,
         profileId: r.profileId,
@@ -336,6 +397,7 @@ async function readSection(
           deadlineNote: true,
           deadlinePolicyVersion: true,
           deadlineSnapshotId: true,
+          deadlineRevision: true,
           deadlineWarningForAt: true,
           currentSnapshotId: true,
           approvedSnapshotId: true,
@@ -424,8 +486,8 @@ async function readSection(
         ...(sensitive ? { message } : {}),
       }));
     }
-    case "manualSubmissions":
-      return tx.manualSubmission.findMany({
+    case "manualSubmissions": {
+      const rows = await tx.manualSubmission.findMany({
         where: { removalRequest: ownedRequest, ...pageWhere },
         ...paging,
         select: {
@@ -438,9 +500,11 @@ async function readSection(
           createdAt: true,
         },
       });
+      return scopeFileReferences(tx, userId, rows);
+    }
     case "responses": {
       const rows = await tx.brokerResponse.findMany({
-        where: { userId, deletedAt: null, ...pageWhere },
+        where: { ...ownedReplyWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
@@ -448,9 +512,11 @@ async function readSection(
           brokerId: true,
           receivedAt: true,
           receivedOn: true,
+          receivedOnTimezone: true,
           channel: true,
           classification: true,
           classificationRevision: true,
+          classificationSinceRevision: true,
           confirmedAt: true,
           appliedStatus: true,
           evidenceFileId: true,
@@ -464,15 +530,18 @@ async function readSection(
           createdAt: true,
         },
       });
-      return rows.map((r) => ({
+      return (await scopeFileReferences(tx, userId, rows)).map((r) => ({
         id: r.id,
         removalRequestId: r.removalRequestId,
         brokerId: r.brokerId,
         receivedAt: r.receivedAt,
         receivedOn: r.receivedOn,
+        receivedOnTimezone: r.receivedOnTimezone,
         channel: r.channel,
         classification: r.classification,
         classificationRevision: r.classificationRevision,
+        classificationSinceRevision:
+          r.classificationSinceRevision ?? r.classificationRevision,
         confirmedAt: r.confirmedAt,
         appliedStatus: r.appliedStatus,
         evidenceFileId: r.evidenceFileId,
@@ -487,9 +556,55 @@ async function readSection(
           : {}),
       }));
     }
+    case "accessFindings": {
+      const entries = await readLinkedPage(
+        input.cursor,
+        (after) =>
+          tx.accessFinding.findMany({
+            where: {
+              ...pageWhere,
+              ...(after ? { id: { gt: after } } : {}),
+              ...visibleFindingSource(userId),
+              response: {
+                userId,
+                deletedAt: null,
+                removalRequest: { ...ownedRequest, requestType: "ACCESS" },
+              },
+              event: { actorUserId: userId, removalRequest: ownedRequest },
+            },
+            ...paging,
+            select: {
+              ...findingSelect,
+              responseId: true,
+              sourceFileId: true,
+              sourceFile: { select: { removalRequestId: true } },
+              response: { select: { removalRequestId: true } },
+              event: { select: { removalRequestId: true, correctsEventId: true } },
+            },
+          }),
+        (row) =>
+          row.response.removalRequestId === row.event.removalRequestId &&
+          (row.sourceFileId === null ||
+            row.sourceFile?.removalRequestId === row.event.removalRequestId)
+      );
+      return entries.map((row) => ({
+        id: row.id,
+        responseId: row.responseId,
+        sourceFileId: row.sourceFileId,
+        ...row.event,
+        revision: row.revision,
+        reviewRevision: row.reviewRevision,
+        createdAt: row.createdAt,
+        ...(sensitive ? { outcome: readFinding(row).outcome } : {}),
+      }));
+    }
     case "evidenceFiles": {
       const rows = await tx.evidenceFile.findMany({
-        where: { userId, kind: { not: "ACCOUNT_EXPORT" }, ...pageWhere },
+        where: {
+          ...ownedEvidenceLinks(userId),
+          kind: { not: "ACCOUNT_EXPORT" },
+          ...pageWhere,
+        },
         ...paging,
         select: {
           id: true,
@@ -523,9 +638,9 @@ async function readSection(
             : null,
       }));
     }
-    case "reports":
-      return tx.report.findMany({
-        where: { userId, deletedAt: null, ...pageWhere },
+    case "reports": {
+      const rows = await tx.report.findMany({
+        where: { ...ownedReportWhere(userId), ...pageWhere },
         ...paging,
         select: {
           id: true,
@@ -541,6 +656,8 @@ async function readSection(
           createdAt: true,
         },
       });
+      return scopeFileReferences(tx, userId, rows);
+    }
     case "notifications": {
       const rows = await tx.notification.findMany({
         where: { userId, ...pageWhere },

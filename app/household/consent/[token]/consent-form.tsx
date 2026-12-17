@@ -30,8 +30,11 @@ export function ConsentForm({
               value="true"
               required
               defaultChecked={state.values.adultConfirmed === "true"}
-              className="mt-1 size-4 accent-primary"
-              aria-describedby="adult-error"
+              className="mt-1 size-4 shrink-0 accent-primary"
+              aria-invalid={!!state.fieldErrors.adultConfirmed}
+              aria-describedby={
+                state.fieldErrors.adultConfirmed ? "adult-error" : undefined
+              }
             />
             <Label htmlFor="adult" className="leading-6">
               I am an adult and this invitation is for me.
@@ -41,22 +44,30 @@ export function ConsentForm({
           <div className="flex items-start gap-3">
             <input
               id="residency"
+              aria-invalid={!!state.fieldErrors.residencyConfirmed}
+              aria-describedby={
+                state.fieldErrors.residencyConfirmed ? "residency-error" : undefined
+              }
               name="residencyConfirmed"
               type="checkbox"
               value="true"
               required
               defaultChecked={state.values.residencyConfirmed === "true"}
-              className="mt-1 size-4 accent-primary"
+              className="mt-1 size-4 shrink-0 accent-primary"
             />
             <Label htmlFor="residency" className="leading-6">
               The displayed country and state or region are where I live.
             </Label>
           </div>
+          <FieldError
+            id="residency-error"
+            message={state.fieldErrors.residencyConfirmed}
+          />
         </>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-3 border-t pt-5">
         {withdraw ? (
-          <Button name="decision" value="revoke" variant="outline" disabled={pending}>
+          <Button name="decision" value="revoke" variant="destructive" disabled={pending}>
             {pending ? "Withdrawing…" : "Withdraw my permission"}
           </Button>
         ) : (

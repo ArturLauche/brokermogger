@@ -3,9 +3,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
 import { getResumableOnboarding } from "@/lib/db/repositories/onboarding";
-import { decryptField } from "@/lib/security/crypto";
 import { maskEmail } from "@/lib/security/masking";
-import { OnboardingForm } from "./profile-form";
+import { ProfileSetup } from "./profile-form";
 
 export const metadata = { title: "Set up your profile" };
 export const dynamic = "force-dynamic";
@@ -13,17 +12,10 @@ export const dynamic = "force-dynamic";
 export default async function OnboardingPage() {
   const actor = await requireActorOrRedirect();
   const profile = await getResumableOnboarding(actor);
-  const user = await getSessionUser();
-  const read = (column: "legalNameEnc" | "contactEmailEnc") =>
-    profile?.[column]
-      ? decryptField(profile[column], {
-          table: "UserProfile",
-          column,
-          recordId: profile.id,
-        })
-      : "";
+  const user = profile?.onboardingCompletedAt ? null : await getSessionUser();
+  const maskedSignInEmail = user ? maskEmail(user.email) : undefined;
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+    <div className="@container mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader
         title={
           profile?.onboardingCompletedAt
@@ -32,33 +24,47 @@ export default async function OnboardingPage() {
               ? "Continue profile setup"
               : "Set up your profile"
         }
-        description="Provide only the details needed to match your broker records. No date of birth, government ID, biometrics or children’s data."
+        description={
+          profile?.onboardingCompletedAt
+            ? `${profile.displayName} · Review your details before preparing a request.`
+            : "Provide only the details needed to match your broker records. No date of birth, government ID, biometrics or children’s data."
+        }
       />
       {profile?.onboardingCompletedAt ? (
-        <div className="flex flex-wrap gap-3">
-          <Button asChild>
-            <Link href="/requests/new">Prepare a request</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href={`/vault/profiles/${profile.id}/edit`}>Edit profile</Link>
-          </Button>
-        </div>
+        <section
+          className="grid gap-5 border-y py-5 @2xl:grid-cols-2"
+          aria-label="Profile next steps"
+        >
+          <div className="space-y-3">
+            <h2 className="text-base font-semibold">Choose a broker</h2>
+            <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+              Review the recipient and exact text of each draft. Nothing is sent just by
+              preparing a request.
+            </p>
+            <Button asChild>
+              <Link href="/requests/new">Prepare a request</Link>
+            </Button>
+          </div>
+          <div className="space-y-3">
+            <h2 className="text-base font-semibold">Check matching details</h2>
+            <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+              Your profile contact address can appear in a letter. You can edit names,
+              addresses and other identifiers in the vault.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link href={`/vault/profiles/${profile.id}/edit`}>Edit profile</Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href="/vault">Data vault</Link>
+              </Button>
+            </div>
+          </div>
+        </section>
       ) : (
-        <OnboardingForm
-          maskedSignInEmail={user ? maskEmail(user.email) : undefined}
-          initial={{
-            profileId: profile?.id ?? "",
-            displayName: profile?.displayName ?? "My profile",
-            legalName: read("legalNameEnc"),
-            contactEmail: read("contactEmailEnc"),
-            countryCode: profile?.countryCode ?? "DE",
-            region: profile?.region ?? "",
-            residencyConfirmed: profile?.residencyConfirmed ? "true" : "false",
-            previousNames: "",
-            extraEmails: "",
-            phones: "",
-            location: "",
-          }}
+        <ProfileSetup
+          profileId={profile?.id ?? null}
+          maskedSignInEmail={maskedSignInEmail}
         />
       )}
     </div>

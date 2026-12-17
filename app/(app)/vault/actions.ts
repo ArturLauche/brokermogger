@@ -65,7 +65,11 @@ export async function saveIdentifierAction(
   } catch (error) {
     return failedAction(error, values);
   }
-  redirect("/vault?saved=identifier");
+  redirect(
+    ["POSTAL_ADDRESS", "PREVIOUS_ADDRESS"].includes(values.type)
+      ? "/vault?saved=address"
+      : "/vault?saved=identifier"
+  );
 }
 
 export async function deleteIdentifierAction(formData: FormData): Promise<void> {
@@ -74,7 +78,7 @@ export async function deleteIdentifierAction(formData: FormData): Promise<void> 
     actor,
     parseWithSchema(entityIdSchema, formString(formData, "identifierId"))
   );
-  redirect("/vault");
+  redirect("/vault?saved=removed");
 }
 
 export async function deleteProfileAction(formData: FormData): Promise<void> {

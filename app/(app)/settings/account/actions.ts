@@ -46,7 +46,11 @@ export async function revokeSessionAction(formData: FormData): Promise<void> {
       resourceId: sessionId,
     });
   }
-  redirect("/settings/account");
+  redirect(
+    result.count > 0
+      ? "/settings/account?session=revoked"
+      : "/settings/account?session=unavailable"
+  );
 }
 
 export async function deleteAccountAction(): Promise<void> {

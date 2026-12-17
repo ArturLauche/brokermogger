@@ -3,14 +3,18 @@ import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import {
   germanyPostalRight,
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
-  isGermanyPostalSuppressionPilot,
+  germanyPostalSuppressionRoute,
   POSTAL_MATCHING_PROVENANCE,
 } from "@/lib/brokers/requirements";
 import { selectRequestDelivery, type RequestDelivery } from "@/lib/brokers/sendable";
 import { AppError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { recipientDigest } from "@/lib/requests/rendering";
-import { templateScopeKey, templateScopes } from "@/lib/templates/scopes";
+import {
+  hasOperatorPublication,
+  templateScopeKey,
+  templateScopes,
+} from "@/lib/templates/scopes";
 import { findPublishedTemplate } from "./catalog";
 import { BROKER_READINESS_SELECT } from "./brokerReadiness";
 
@@ -54,6 +58,18 @@ export function assertCurrentRecipient(
 ) {
   const { broker } = request;
   assertBrokerRequestCompatible(broker, request.jurisdictionId, request.requestType);
+  if (
+    germanyPostalSuppressionRoute(broker, {
+      jurisdictionCode: request.jurisdiction.code,
+      requestType: request.requestType,
+      channel: request.channel,
+    }) === "unverified"
+  )
+    throw new AppError({
+      code: "BROKER_NOT_SENDABLE",
+      message:
+        "This Germany postal suppression method needs verification before it can be used.",
+    });
   const selected = selectRequestDelivery(broker);
   if (
     (!preparing && !selected.destinationValue) ||
@@ -113,11 +129,12 @@ export async function assertCurrentTemplateInTx(
     requestType,
     jurisdictionId,
     channel,
-    germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, {
-      jurisdictionCode: request.jurisdiction.code,
-      requestType,
-      channel,
-    }),
+    germanyPostalSuppressionPilot:
+      germanyPostalSuppressionRoute(broker, {
+        jurisdictionCode: request.jurisdiction.code,
+        requestType,
+        channel,
+      }) === "reviewed",
     germanyPostalRight: germanyPostalRight(broker),
   };
   const effective = await findPublishedTemplate(selection, tx);
@@ -129,7 +146,7 @@ export async function assertCurrentTemplateInTx(
     input.approvedManual &&
     selection.germanyPostalSuppressionPilot &&
     effective?.template.key === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY &&
-    !effective.template.updatedById &&
+    !hasOperatorPublication(effective.template) &&
     !effective.version.createdById
   ) {
     const stock = await findPublishedTemplate(

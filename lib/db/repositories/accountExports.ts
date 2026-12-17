@@ -11,12 +11,29 @@ import { sha256Hex } from "@/lib/security/crypto";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
-import { lockActiveAccount } from "./access";
+import { activeAccount, lockActiveAccount } from "./access";
 import { lockJobLeaseInTx } from "./jobLease";
 import { createNotificationInTx } from "./notifications";
 
 type ExportJob = ClaimedJob<"GENERATE_ACCOUNT_EXPORT">;
 const DAY = 86_400_000;
+
+function exportJob(userId: string, exportId?: string) {
+  return {
+    type: "GENERATE_ACCOUNT_EXPORT" as const,
+    relatedUserId: userId,
+    ...(exportId
+      ? {
+          idempotencyKey: `account-export:${exportId}`,
+          payloadJson: { path: ["exportId"], equals: exportId },
+        }
+      : {}),
+  };
+}
+
+function exportFile(userId: string) {
+  return { userId, kind: "ACCOUNT_EXPORT" as const };
+}
 
 export async function createAccountExport(actor: ActorContext, raw: unknown) {
   const input = parseWithSchema(exportInputSchema, raw);
@@ -49,7 +66,10 @@ export async function createAccountExport(actor: ActorContext, raw: unknown) {
         userId: actor.userId,
         mode: input.mode,
         deletedAt: null,
-        job: { status: { in: ["PENDING", "RUNNING", "RETRYABLE"] } },
+        job: {
+          ...exportJob(actor.userId),
+          status: { in: ["PENDING", "RUNNING", "RETRYABLE"] },
+        },
       },
       select: { id: true },
     });
@@ -92,7 +112,7 @@ export async function listAccountExports(actor: ActorContext, raw: unknown = {})
     where: {
       userId: actor.userId,
       deletedAt: null,
-      user: { status: "ACTIVE", deletionRequestedAt: null },
+      user: activeAccount,
       ...createdBeforeCursor(input.cursor),
     },
     select: {
@@ -104,13 +124,50 @@ export async function listAccountExports(actor: ActorContext, raw: unknown = {})
       expiresAt: true,
       processedRecords: true,
       error: true,
-      evidenceFile: { select: { id: true, deletedAt: true, storageState: true } },
-      job: { select: { status: true, runAt: true } },
+      evidenceFile: {
+        select: {
+          id: true,
+          userId: true,
+          kind: true,
+          deletedAt: true,
+          storageState: true,
+        },
+      },
+      job: {
+        select: {
+          relatedUserId: true,
+          type: true,
+          idempotencyKey: true,
+          status: true,
+          runAt: true,
+        },
+      },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: input.limit + 1,
   });
-  return cursorPage(rows, input.limit);
+  // A damaged link must not expose another account's data or prevent the owner
+  // from removing their own export record.
+  return cursorPage(
+    rows.map(({ job, evidenceFile, ...copy }) => ({
+      ...copy,
+      job:
+        job?.relatedUserId === actor.userId &&
+        job.type === "GENERATE_ACCOUNT_EXPORT" &&
+        job.idempotencyKey === `account-export:${copy.id}`
+          ? { status: job.status, runAt: job.runAt }
+          : null,
+      evidenceFile:
+        evidenceFile?.userId === actor.userId && evidenceFile.kind === "ACCOUNT_EXPORT"
+          ? {
+              id: evidenceFile.id,
+              deletedAt: evidenceFile.deletedAt,
+              storageState: evidenceFile.storageState,
+            }
+          : null,
+    })),
+    input.limit
+  );
 }
 
 export async function getExportForDownload(actor: ActorContext, rawId: unknown) {
@@ -123,7 +180,12 @@ export async function getExportForDownload(actor: ActorContext, rawId: unknown) 
       deletedAt: null,
       status: "READY",
       expiresAt: { gt: new Date() },
-      user: { status: "ACTIVE", deletionRequestedAt: null },
+      evidenceFile: {
+        ...exportFile(actor.userId),
+        deletedAt: null,
+        storageState: "READY",
+      },
+      user: activeAccount,
     },
     select: { id: true, mode: true, evidenceFileId: true },
   });
@@ -181,10 +243,20 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
   requirePermission(actor, "account:export", { ownerUserId: ref.userId });
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, ref.userId);
-    const data = await tx.accountExport.findUniqueOrThrow({ where: { id } });
+    // Revoking download access is immediate. A later retry can still resume
+    // physical cleanup after a failed storage operation.
+    const data = await tx.accountExport.findFirst({
+      where: { id, userId: ref.userId },
+      select: { jobId: true, evidenceFileId: true },
+    });
+    if (!data) return;
     if (data.jobId)
       await tx.backgroundJob.updateMany({
-        where: { id: data.jobId, status: { in: ["PENDING", "RUNNING", "RETRYABLE"] } },
+        where: {
+          id: data.jobId,
+          ...exportJob(ref.userId, id),
+          status: { in: ["PENDING", "RUNNING", "RETRYABLE"] },
+        },
         data: {
           status: "CANCELLED",
           cancelledAt: new Date(),
@@ -194,8 +266,8 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
           lockExpiresAt: null,
         },
       });
-    await tx.accountExport.update({
-      where: { id },
+    await tx.accountExport.updateMany({
+      where: { id, userId: ref.userId, deletedAt: null },
       data: { deletedAt: new Date(), generationLeaseToken: null },
     });
     let needsFilePurge = false;
@@ -203,7 +275,11 @@ export async function deleteOwnedAccountExport(actor: ActorContext, rawId: unkno
       needsFilePurge =
         (
           await tx.evidenceFile.updateMany({
-            where: { id: data.evidenceFileId, storageState: { not: "PURGED" } },
+            where: {
+              id: data.evidenceFileId,
+              ...exportFile(ref.userId),
+              storageState: { not: "PURGED" },
+            },
             data: {
               storageState: "PURGE_PENDING",
               purgeRequestedAt: new Date(),
@@ -265,20 +341,15 @@ export async function currentExportInTx(tx: PrismaTransaction, job: ExportJob) {
     }))
   )
     return null;
-  if (
-    !(await tx.user.findFirst({
-      where: {
-        id: ref.userId,
-        status: "ACTIVE",
-        deletionRequestedAt: null,
-        deletedAt: null,
-      },
-      select: { id: true },
-    }))
-  )
-    return null;
   const data = await tx.accountExport.findFirst({
-    where: { id: job.payload.exportId, deletedAt: null, jobId: job.id },
+    where: {
+      id: job.payload.exportId,
+      userId: ref.userId,
+      deletedAt: null,
+      user: activeAccount,
+      jobId: job.id,
+      job: exportJob(ref.userId, job.payload.exportId),
+    },
   });
   if (
     data?.mode === "SENSITIVE" &&
@@ -350,8 +421,7 @@ export async function publishAccountExport(job: ExportJob, fileId: string) {
     const file = await tx.evidenceFile.updateMany({
       where: {
         id: fileId,
-        userId: data.userId,
-        kind: "ACCOUNT_EXPORT",
+        ...exportFile(data.userId),
         storageState: "UPLOADING",
         deletedAt: null,
       },

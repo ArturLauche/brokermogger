@@ -3,8 +3,10 @@ import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ListFilters } from "@/components/common/list-filters";
+import { ListNavigation } from "@/components/common/list-navigation";
+import { ListResultSummary } from "@/components/common/list-result-summary";
+import { PublicationLabel } from "@/components/admin/publication-label";
 import {
   Table,
   TableBody,
@@ -30,125 +32,117 @@ export default async function AdminTemplatesPage({
     return <ListInputErrorPage title="Request templates" path="/admin/templates" />;
   }
   const page = result.value;
-  const query = new URLSearchParams({
-    search: filters.search ?? "",
-    status: filters.status ?? "all",
-  });
-  const next = new URLSearchParams(query);
-  if (page.nextCursor) next.set("cursor", page.nextCursor);
+  const filtered = filters.status === "draft" || filters.status === "published";
   return (
     <>
       <PageHeader
         title="Request templates"
-        description="Draft, preview and publish plain-text letters. Published content stays immutable; individual requests still require user approval."
+        description="Inspect the saved letter for a request type, channel and jurisdiction. Publishing a template does not approve any request."
         actions={
           <Button asChild>
             <Link href="/admin/templates/new">Add template</Link>
           </Button>
         }
       />
-      <form
-        key={JSON.stringify(filters)}
-        method="get"
-        className="flex flex-wrap items-end gap-3"
-      >
-        <div className="min-w-0 flex-1 space-y-2">
-          <Label htmlFor="template-search">Search templates</Label>
-          <Input
-            id="template-search"
-            name="search"
-            defaultValue={filters.search ?? ""}
-            maxLength={100}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="template-status">Show</Label>
-          <select
-            id="template-status"
-            name="status"
-            defaultValue={filters.status ?? "all"}
-            className="h-11 rounded-md border border-input bg-background px-3 text-sm md:h-10"
-          >
-            <option value="all">All templates</option>
-            <option value="draft">Has draft</option>
-            <option value="published">Active published templates</option>
-            <option value="inactive">Inactive</option>
-          </select>
-        </div>
-        <Button type="submit" variant="outline">
-          Apply filters
-        </Button>
-        <Link className="py-2 text-sm underline" href="/admin/templates">
-          Reset
-        </Link>
-      </form>
-      <p className="text-sm text-muted-foreground">
-        {page.total} matching {page.total === 1 ? "template" : "templates"}. Newest
-        entries first.
-      </p>
+      <ListFilters
+        path="/admin/templates"
+        prefix="template"
+        searchLabel="Search templates"
+        values={filters}
+        selects={[
+          {
+            name: "status",
+            label: "Show",
+            options: [
+              { value: "all", label: "All templates" },
+              { value: "draft", label: "Has draft" },
+              { value: "published", label: "Active published templates" },
+              { value: "inactive", label: "Inactive" },
+            ],
+          },
+        ]}
+      />
+      <ListResultSummary shown={page.items.length} total={page.total} noun="template" />
       {page.items.length ? (
-        <div
-          role="region"
-          aria-label="Template administration results"
-          tabIndex={0}
-          className="min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <Table scrollLabel="Request templates">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Request type</TableHead>
-                <TableHead>Channel</TableHead>
-                <TableHead>Jurisdiction</TableHead>
-                <TableHead>Availability</TableHead>
-                <TableHead>Latest version</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {page.items.map((template) => (
+        <Table scrollLabel="Request templates" reflow>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Template</TableHead>
+              <TableHead>Request and channel</TableHead>
+              <TableHead>Jurisdiction</TableHead>
+              <TableHead>Entry</TableHead>
+              <TableHead>{filtered ? "Matching version" : "Latest version"}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {page.items.map((template) => {
+              const version = template.versions[0];
+              const path = `/admin/templates/${template.id}`;
+              return (
                 <TableRow key={template.id}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <Link
-                      className="inline-block py-2 font-medium underline"
-                      href={`/admin/templates/${template.id}`}
+                      className="inline-block py-1 font-medium underline underline-offset-4"
+                      href={path}
                     >
                       {template.name}
                     </Link>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {template.key}
+                    </p>
                   </TableCell>
-                  <TableCell>{REQUEST_TYPE_LABELS[template.requestType]}</TableCell>
-                  <TableCell>
-                    {template.channel.toLowerCase().replaceAll("_", " ")}
+                  <TableCell mobileLabel="Request and channel">
+                    {REQUEST_TYPE_LABELS[template.requestType]}
+                    <p className="text-xs text-muted-foreground">
+                      {template.channel.toLowerCase().replaceAll("_", " ")}
+                    </p>
                   </TableCell>
-                  <TableCell>{template.jurisdiction?.code ?? "Generic"}</TableCell>
-                  <TableCell>{template.isActive ? "Active" : "Inactive"}</TableCell>
-                  <TableCell>
-                    {template.versions[0]
-                      ? `Version ${template.versions[0].version} · ${template.versions[0].status.toLowerCase()}`
-                      : "No version"}
+                  <TableCell mobileLabel="Jurisdiction">
+                    {template.jurisdiction?.code ?? "Generic"}
+                  </TableCell>
+                  <TableCell mobileLabel="Entry">
+                    {!template.isActive
+                      ? "Inactive"
+                      : template.jurisdiction?.isActive === false
+                        ? "Jurisdiction inactive"
+                        : "Enabled"}
+                  </TableCell>
+                  <TableCell
+                    mobileLabel={filtered ? "Matching version" : "Latest version"}
+                  >
+                    {version ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={path + "/versions/" + version.id}
+                          className="inline-block py-2 font-medium underline underline-offset-4"
+                        >
+                          Version {version.version}
+                          <span className="sr-only"> of {template.name}</span>
+                        </Link>
+                        <PublicationLabel version={version} />
+                      </div>
+                    ) : (
+                      "No version"
+                    )}
                   </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+              );
+            })}
+          </TableBody>
+        </Table>
       ) : (
         <div className="space-y-2 border-t py-6">
           <h2 className="text-lg font-semibold">No matching templates</h2>
           <p className="text-sm">Change the filters or create a draft.</p>
         </div>
       )}
-      <nav aria-label="Template result pages" className="flex gap-4 text-sm">
-        {filters.cursor ? (
-          <Link className="underline" href={`/admin/templates?${query}`}>
-            First page
-          </Link>
-        ) : null}
-        {page.nextCursor ? (
-          <Link className="underline" href={`/admin/templates?${next}`}>
-            Next page
-          </Link>
-        ) : null}
-      </nav>
+      <ListNavigation
+        path="/admin/templates"
+        filters={{ search: filters.search, status: filters.status }}
+        cursor={filters.cursor}
+        nextCursor={page.nextCursor}
+        label="Template result"
+      />
     </>
   );
 }

@@ -19,7 +19,7 @@ export function NotificationPreferencesForm({ emailEnabled }: { emailEnabled: bo
         <input
           type="checkbox"
           name="emailEnabled"
-          className="mt-1 size-4"
+          className="mt-0.5 size-4 shrink-0 accent-primary"
           defaultChecked={state.values.emailEnabled === "true"}
           aria-describedby="email-notification-notice"
         />
@@ -52,7 +52,12 @@ export function NotificationActions({
     initialActionState({ id, operation: "" })
   );
   return (
-    <form action={action} className="space-y-3" aria-busy={pending}>
+    <form
+      action={action}
+      aria-labelledby={`update-${id}`}
+      className="min-w-0 space-y-2"
+      aria-busy={pending}
+    >
       <input type="hidden" name="id" value={id} />
       <FormFeedback state={state} />
       {pending ? (

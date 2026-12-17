@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { updateNotificationPreferences } from "@/lib/db/repositories/notifications";
+import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
+import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
+import { addCalendarDays } from "@/lib/format/calendar";
+import { dispatchNotificationEmail } from "@/lib/notifications/service";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
 import { claimDueJobs, markJobCompleted } from "@/lib/db/repositories/jobs";
@@ -67,7 +73,178 @@ function correction(
     confirmationAccepted: true,
   };
 }
+async function leasedDeadlineNotice(days: number | "receipt") {
+  const withReceipt = days === "receipt";
+  if (withReceipt) vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 3 * 86400000 });
+  const f = await prepared();
+  const original = await submit(f, withReceipt);
+  if (withReceipt) vi.useRealTimers();
+  await testPrisma.user.update({
+    where: { id: f.user.id },
+    data: { emailVerified: new Date() },
+  });
+  await updateNotificationPreferences(f.actor, { emailEnabled: true });
+  await setPersonalReminder(f.actor, {
+    requestId: f.requestId,
+    snapshotId: original.currentSnapshotId,
+    expectedStatus: original.status,
+    expectedVersion: null,
+    remindOn: addCalendarDays(f.today, 5),
+  });
+  const readReminder = async () => (await getRequestWork(f.actor, f.requestId)).reminder;
+  const reminder = await readReminder();
+  expect(reminder?.active).toBe(true);
+  if (typeof days === "number")
+    await testPrisma.removalRequest.update({
+      where: { id: f.requestId },
+      data: { deadlineAt: new Date(Date.now() + days * 86400_000) },
+    });
+  await runWarningWatch(withReceipt ? original.deadlineAt! : undefined);
+  const notice = await testPrisma.notification.findFirstOrThrow({
+    where: { removalRequestId: f.requestId, dedupeKey: { startsWith: "deadline-" } },
+  });
+  expect(notice.emailDispatchState).toBe("PREPARED");
+  const jobs = await claimDueJobs("leased-receipt-notice", 5);
+  const email = jobs.find(
+    (job) =>
+      job.type === "DISPATCH_NOTIFICATION" &&
+      "notificationId" in job.payload &&
+      job.payload.notificationId === notice.id
+  ) as ClaimedJob<"DISPATCH_NOTIFICATION">;
+  expect(email).toBeDefined();
+  return { ...f, email, notice, reminder, readReminder };
+}
+
+async function runWarningWatch(target?: Date) {
+  // Resume a scan from the recorded warning window without moving PostgreSQL's lease clock.
+  const progress = target
+    ? {
+        now: new Date(target.getTime() - 2 * 86400000).toISOString(),
+        warningBefore: target.toISOString(),
+        warningsDone: false,
+      }
+    : undefined;
+  await enqueueJob({
+    type: "DEADLINE_WATCH",
+    payload: { windowDays: 14, progress },
+    idempotencyKey: `notice-watch:${randomUUID()}`,
+    priority: 0,
+  });
+  const [watch] = await claimDueJobs("receipt-notice-watch", 1);
+  await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
+  await markJobCompleted(watch!, { message: "Synthetic watch pass" }, 1);
+}
 describe("persisted response clocks and recorded receipts", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    clearMockOutbox();
+  });
+
+  it("creates one fresh warning after returning to the same target without reviving the old lease", async () => {
+    const f = await leasedDeadlineNotice("receipt");
+    const read = () => getOwnedRequest(f.actor, f.requestId);
+    const first = await read();
+    await recordRequestReceipt(f.actor, correction(first, addCalendarDays(f.today, 2)));
+    const second = await read();
+    expect(second.deadlineAt).not.toEqual(first.deadlineAt);
+    await recordRequestReceipt(f.actor, correction(second, f.today));
+    expect((await read()).deadlineAt).toEqual(first.deadlineAt);
+    await runWarningWatch(first.deadlineAt!);
+    await runWarningWatch(first.deadlineAt!);
+    const all = await testPrisma.notification.findMany({
+      where: { removalRequestId: f.requestId, type: "DEADLINE_APPROACHING" },
+    });
+    expect(all.find((n) => n.id === f.notice.id)).toMatchObject({
+      dismissedAt: expect.any(Date),
+      emailDispatchState: "CANCELLED",
+    });
+    const active = all.filter((n) => !n.dismissedAt);
+    expect(active).toHaveLength(1);
+    expect(active[0]!.dedupeKey).not.toBe(f.notice.dedupeKey);
+    await dispatchNotificationEmail(f.email);
+    expect(getMockOutbox()).toHaveLength(0);
+    const jobs = await claimDueJobs("renewed-warning", 10);
+    const fresh = jobs.find(
+      (j) =>
+        j.type === "DISPATCH_NOTIFICATION" &&
+        "notificationId" in j.payload &&
+        j.payload.notificationId === active[0]!.id
+    );
+    expect(fresh).toBeDefined();
+    await dispatchNotificationEmail(fresh as ClaimedJob<"DISPATCH_NOTIFICATION">);
+    expect(getMockOutbox()).toHaveLength(1);
+    expect(await f.readReminder()).toEqual(f.reminder);
+  });
+
+  it.each([2, -14])(
+    "dismisses a superseded deadline notice (%i days) while keeping a personal reminder",
+    async (days) => {
+      const f = await leasedDeadlineNotice(days);
+      const scheduled = await getOwnedRequest(f.actor, f.requestId);
+      await recordRequestReceipt(f.actor, correction(scheduled, f.today));
+      await dispatchNotificationEmail(f.email);
+      expect.soft(getMockOutbox()).toHaveLength(0);
+      expect(
+        await testPrisma.notification.findUnique({ where: { id: f.notice.id } })
+      ).toMatchObject({
+        dismissedAt: expect.any(Date),
+        emailDispatchState: "CANCELLED",
+      });
+      expect(await f.readReminder()).toEqual(f.reminder);
+    }
+  );
+
+  it.each([true, false])(
+    "rechecks the target at dispatch even with an older queue (changed %s)",
+    async (changed) => {
+      const f = await leasedDeadlineNotice(2);
+      if (changed) {
+        // An upgraded instance may still have the previous version's undismissed notices.
+        await testPrisma.removalRequest.update({
+          where: { id: f.requestId },
+          data: { deadlineAt: new Date(Date.now() + 30 * 86400_000) },
+        });
+      }
+      await dispatchNotificationEmail(f.email);
+      expect(getMockOutbox()).toHaveLength(changed ? 0 : 1);
+    }
+  );
+
+  it.each(["FAILED", "CANCELLED"] as const)(
+    "releases the obsolete preparation slot after a %s automatic attempt",
+    async (status) => {
+      const f = await leasedDeadlineNotice(-14);
+      const scheduled = await getOwnedRequest(f.actor, f.requestId);
+      expect(scheduled.status).toBe("FOLLOW_UP_SCHEDULED");
+      const where = { idempotencyKey: `follow-up:${f.requestId}:1` };
+      await testPrisma.backgroundJob.update({
+        where,
+        data: {
+          status,
+          lockedAt: null,
+          lockedBy: null,
+          lockExpiresAt: null,
+          leaseToken: null,
+        },
+      });
+      await recordRequestReceipt(f.actor, correction(scheduled, f.today));
+      expect(await getOwnedRequest(f.actor, f.requestId)).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        nextFollowUpAt: null,
+        currentSnapshotId: scheduled.currentSnapshotId,
+      });
+      expect((await testPrisma.backgroundJob.findUniqueOrThrow({ where })).status).toBe(
+        "CANCELLED"
+      );
+      expect(await f.readReminder()).toEqual(f.reminder);
+      await prepareFollowUp(f.actor, f.requestId, "FOLLOW_UP");
+      expect(await testPrisma.backgroundJob.findUnique({ where })).toMatchObject({
+        status: "PENDING",
+        payloadJson: { origin: "MANUAL" },
+      });
+    }
+  );
+
   it("cancels an obsolete automatic preparation and fences its worker when receipt moves the target into the future", async () => {
     const f = await prepared();
     await submit(f);
@@ -166,6 +343,38 @@ describe("persisted response clocks and recorded receipts", () => {
     expect(followed.deadlineAt).toEqual(initial.deadlineAt);
     expect(followed.deadlineSnapshotId).toBe(initial.deadlineSnapshotId);
     expect(followed.sentAt).toEqual(initial.sentAt);
+    // Both letters were submitted on the same day. A historical request with no
+    // stored clock still has a genuine first submission, even after a follow-up.
+    await testPrisma.removalRequest.update({
+      where: { id: f.requestId },
+      data: { deadlineBasis: "LEGACY_ESTIMATE", deadlineSnapshotId: null },
+    });
+    expect(await getRequestReceiptContext(f.actor, f.requestId)).toEqual({
+      snapshotId: f.draft.currentSnapshotId,
+      submittedOn: f.today,
+    });
+    await recordRequestReceipt(
+      f.actor,
+      correction(await getOwnedRequest(f.actor, f.requestId), f.today)
+    );
+    expect((await getOwnedRequest(f.actor, f.requestId)).deadlineSnapshotId).toBe(
+      f.draft.currentSnapshotId
+    );
+  });
+
+  it("withholds the receipt form when its profile is no longer available", async () => {
+    const f = await prepared();
+    const before = await submit(f);
+    await testPrisma.userProfile.update({
+      where: { id: f.profile.id },
+      data: { deletedAt: new Date() },
+    });
+    await expect(getRequestReceiptContext(f.actor, f.requestId)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      recordRequestReceipt(f.actor, correction(before, f.today))
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("records one concurrent correction, rejects foreign and stale inputs, and preserves approved text", async () => {
@@ -230,6 +439,73 @@ describe("persisted response clocks and recorded receipts", () => {
       await testPrisma.$executeRawUnsafe(`DROP FUNCTION test_receipt_history_failure()`);
     }
   });
+
+  it.each(["postal", "email"] as const)(
+    "selects deterministic original %s proof when imported timestamps tie",
+    async (channel) => {
+      const f = await prepared();
+      const sentAt = new Date(f.today);
+      // Import only legacy proof metadata in reverse preference order. The first
+      // accepted ledger attempt has the higher ID. No provider is contacted.
+      const manual = channel === "postal";
+      const snapshotIds: string[] = [];
+      for (const version of [3, 2]) {
+        const snapshot = await testPrisma.requestSnapshot.create({
+          data: {
+            removalRequestId: f.requestId,
+            version,
+            variables: { followUpNumber: "0" },
+            contentHash: "synthetic",
+            identifierDigest: "synthetic",
+          },
+        });
+        snapshotIds.push(snapshot.id);
+        if (manual) {
+          await testPrisma.manualSubmission.create({
+            data: {
+              snapshotId: snapshot.id,
+              removalRequestId: f.requestId,
+              recordedByUserId: f.user.id,
+              submittedOn: sentAt,
+            },
+          });
+        } else {
+          await testPrisma.outboundEmail.create({
+            data: {
+              id: `${version === 3 ? "z" : "a"}-${randomUUID()}`,
+              userId: f.user.id,
+              removalRequestId: f.requestId,
+              purpose: "BROKER_REQUEST",
+              provider: "RESEND",
+              dispatchState: "ACCEPTED",
+              sentAt,
+              snapshotId: snapshot.id,
+              attempt: version === 3 ? 1 : 2,
+              toAddressEnc: "synthetic",
+              toAddressMasked: "synthetic",
+              toAddressHash: "synthetic",
+              fromAddress: "desk@example.invalid",
+              subjectEnc: "synthetic",
+              bodyHash: "synthetic",
+            },
+          });
+        }
+      }
+      const where = { id: f.requestId };
+      await testPrisma.removalRequest.update({
+        where,
+        data: { deadlineSnapshotId: null, deadlineBasis: "LEGACY_ESTIMATE", sentAt },
+      });
+      const source = () => getRequestReceiptContext(f.actor, f.requestId);
+      expect(await source()).toMatchObject({ snapshotId: snapshotIds[1] });
+      await testPrisma.removalRequest.update({
+        where,
+        data: { deadlineSnapshotId: snapshotIds[0]! },
+      });
+      expect(await source()).toMatchObject({ snapshotId: snapshotIds[0] });
+      expect(getMockOutbox()).toHaveLength(0);
+    }
+  );
 
   it("marks mock dispatch explicitly and cannot turn it into a real broker receipt", async () => {
     const f = await prepared(false);

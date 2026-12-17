@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GERMANY_POSTAL_RIGHTS, PRIVATE_POSTAL_REPLY } from "@/lib/brokers/requirements";
+import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
+import { PRIVATE_POSTAL_REPLY } from "@/lib/requests/replyContactChoice";
 import {
   findPublishedTemplate,
   getInitialBrokerContext,
@@ -358,6 +359,24 @@ describe("Germany postal access and erasure catalogue", () => {
     await expect(getApprovedManualMessage(actor, id!)).rejects.toMatchObject({
       code: "CONFLICT",
     });
+    // The owner posted this exact letter before the alias was retired.
+    await recordManualSubmission(actor, {
+      requestId: id!,
+      snapshotId: draft.id,
+      submittedOn: dateInTimeZone(new Date(), "UTC"),
+      receivedOn: null,
+      evidenceFileId: null,
+      confirmationAccepted: true,
+    });
+    expect(await getOwnedRequest(actor, id!)).toMatchObject({
+      status: "WAITING_FOR_BROKER",
+      currentSnapshotId: draft.id,
+      approvedSnapshotId: draft.id,
+    });
+    expect(await getApprovedManualMessage(actor, id!)).toMatchObject({
+      body: draft.body,
+      envelope,
+    });
     expect(await testPrisma.outboundEmail.count()).toBe(0);
   });
 
@@ -567,6 +586,16 @@ describe("Germany postal access and erasure catalogue", () => {
         expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBe(draft.id);
         await employerLabel("Unrelated note");
         expect((await getOwnedRequest(actor, id!)).approvedSnapshotId).toBeNull();
+        await expect(
+          recordManualSubmission(actor, {
+            requestId: id!,
+            snapshotId: draft.id,
+            submittedOn: dateInTimeZone(new Date(), "UTC"),
+            receivedOn: null,
+            evidenceFileId: null,
+            confirmationAccepted: true,
+          })
+        ).rejects.toMatchObject({ code: "CONFLICT" });
         await employerLabel("Company name");
         await regenerateRequestDraft(actor, id!, draft.id);
         draft = await currentDraft();
@@ -602,19 +631,86 @@ describe("Germany postal access and erasure catalogue", () => {
         status: "WAITING_FOR_BROKER",
         deadlineBasis: "RECORDED_RECEIPT",
       });
+      const beforeMove = await getOwnedRequest(actor, id!);
+      const move = (countryCode: string) =>
+        testPrisma.userProfile.update({
+          where: { id: profile.id },
+          data: { countryCode, region: null },
+        });
+      await move("CA");
+      await expect(prepareFollowUp(actor, id!)).rejects.toMatchObject({
+        code: "LEGAL_RULE_UNAVAILABLE",
+      });
+      expect(await getOwnedRequest(actor, id!)).toMatchObject({
+        status: "WAITING_FOR_BROKER",
+        deadlineAt: beforeMove.deadlineAt,
+        deadlineSnapshotId: draft.id,
+        currentSnapshotId: draft.id,
+      });
+      await move("DE");
+      const changeEmployer = (value: string) =>
+        updateOwnedIdentifier(actor, matching.id, { type: "EMPLOYER", value });
+      const changed = isAccess ? await changeEmployer("North GmbH") : null;
       await prepareFollowUp(actor, id!);
       const [job] = await claimDueJobs("synthetic-postal-follow-up", 1);
-      await prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
+      const prepare = () => prepareFollowUpDraft(systemActor(job!.id), id!, 1, job!);
+      const method = await testPrisma.brokerContactMethod.findFirstOrThrow({
+        where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+      });
+      const setSource = (sourceUrl: string | null) =>
+        testPrisma.brokerContactMethod.update({
+          where: { id: method.id },
+          data: { sourceUrl },
+        });
+      await setSource(null);
+      await expect(prepare()).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+      expect((await currentDraft()).id).toBe(draft.id);
+      await setSource(method.sourceUrl);
+      const review = await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { lastVerifiedAt: null },
+      });
+      expect(review.lastVerifiedAt).toBeNull();
+      await expect(prepare()).rejects.toMatchObject({ code: "BROKER_NOT_SENDABLE" });
+      expect((await currentDraft()).id).toBe(draft.id);
+      await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { lastVerifiedAt: broker.lastVerifiedAt },
+      });
+      await prepare();
       const reminder = await currentDraft();
       expect(reminder.id).not.toBe(draft.id);
       expect(reminder.body).toContain(
         `Please reply in writing to ${replyValue} and confirm`
       );
       expect(reminder.body).toContain(
-        isAccess ? `Employer name: ${companyName}` : `Postal address: ${postalAddress}`
+        isAccess ? "Employer name: North GmbH" : `Postal address: ${postalAddress}`
       );
+      const checkMask = async (masked: string) => {
+        expect
+          .soft((await getOwnedRequest(actor, id!)).includedIdentifiers)
+          .toEqual([{ type: "EMPLOYER", masked }]);
+      };
+      if (changed) {
+        await checkMask(changed.maskedPreview);
+        // Simulate a pre-upgrade follow-up with the original letter's display fields.
+        await testPrisma.removalRequest.update({
+          where: { id: id! },
+          data: {
+            includedIdentifiers: [
+              { type: matching.type, masked: matching.maskedPreview },
+            ],
+          },
+        });
+        await expect.soft(approve()).rejects.toMatchObject({ code: "CONFLICT" });
+      }
+      const revised = isAccess ? await changeEmployer("West AG") : null;
       await regenerateRequestDraft(actor, id!, reminder.id);
       const regeneratedReminder = await currentDraft();
+      if (revised) {
+        expect(regeneratedReminder.body).toContain("Employer name: West AG");
+        await checkMask(revised.maskedPreview);
+      }
       expect(readApprovalEnvelope(regeneratedReminder).postalReply).toEqual(
         envelope.postalReply
       );

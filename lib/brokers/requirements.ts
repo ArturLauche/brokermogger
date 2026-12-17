@@ -6,6 +6,12 @@ import type {
   RequestType,
 } from "@prisma/client";
 import { requiresReviewedCoverage } from "./coverage";
+import { contactVerificationComplete, type ReadinessContact } from "./readiness";
+import {
+  brokerSourceIssues,
+  preferredContact,
+  type BrokerSendableInput,
+} from "./sendable";
 
 export const GERMANY_POSTAL_SUPPRESSION_SOURCES = {
   acxiom:
@@ -34,7 +40,6 @@ export const GERMANY_POSTAL_RIGHTS = {
 } as const;
 export type GermanyPostalRight =
   (typeof GERMANY_POSTAL_RIGHTS)[keyof typeof GERMANY_POSTAL_RIGHTS];
-export const PRIVATE_POSTAL_REPLY = "private-alias";
 
 export function isCompanyNameIdentifier({
   type,
@@ -55,6 +60,23 @@ type ReviewedBroker = {
   seedSources: readonly { sourceUrl: string | null }[];
 };
 
+type PostalBroker = ReviewedBroker &
+  Pick<BrokerSendableInput, "lastVerifiedAt" | "sourceUrl" | "productionUnsafeFlag"> & {
+    contactMethods: readonly ReadinessContact[];
+  };
+
+/** A broker-level review does not certify a replaced or withdrawn destination. */
+function hasReviewedPostalMethod(broker: PostalBroker, now: Date) {
+  const contact = preferredContact(broker);
+  return (
+    requiresReviewedCoverage(broker) &&
+    !broker.productionUnsafeFlag &&
+    !brokerSourceIssues(broker, now).length &&
+    contact?.type === "POSTAL" &&
+    contactVerificationComplete(contact, now)
+  );
+}
+
 type RequestRoute = {
   jurisdictionCode: string;
   requestType: RequestType;
@@ -71,32 +93,37 @@ export function germanyPostalRight(
 }
 
 export function allowsGermanyPostalRight(
-  broker: ReviewedBroker,
+  broker: PostalBroker,
   right: GermanyPostalRight,
-  { jurisdictionCode, requestType, channel }: RequestRoute
+  { jurisdictionCode, requestType, channel }: RequestRoute,
+  now = new Date()
 ) {
   return (
     jurisdictionCode === "DE" &&
     requestType === right.requestType &&
     channel === "POSTAL" &&
-    requiresReviewedCoverage(broker)
+    hasReviewedPostalMethod(broker, now)
   );
 }
 
-/** The source provenance survives directory activation and template changes. */
-export function isGermanyPostalSuppressionPilot(
-  broker: ReviewedBroker,
-  { jurisdictionCode, requestType, channel }: RequestRoute
+/** Downgrading a pilot method must not turn it into a generic suppression letter. */
+export function germanyPostalSuppressionRoute(
+  broker: PostalBroker,
+  { jurisdictionCode, requestType, channel }: RequestRoute,
+  now = new Date()
 ) {
-  return (
-    jurisdictionCode === "DE" &&
-    requestType === "SUPPRESSION" &&
-    channel === "POSTAL" &&
-    broker.seedSources.some(({ sourceUrl }) =>
+  if (
+    broker.isDemoData ||
+    jurisdictionCode !== "DE" ||
+    requestType !== "SUPPRESSION" ||
+    !broker.seedSources.some(({ sourceUrl }) =>
       Object.values(GERMANY_POSTAL_SUPPRESSION_SOURCES).some((url) => url === sourceUrl)
-    ) &&
-    requiresReviewedCoverage(broker)
-  );
+    )
+  )
+    return null;
+  return channel === "POSTAL" && hasReviewedPostalMethod(broker, now)
+    ? "reviewed"
+    : "unverified";
 }
 
 /** Public catalogue instructions; unknown legacy properties are not rendered as HTML. */

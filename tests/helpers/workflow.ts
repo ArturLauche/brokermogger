@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { profileIdentityDigest } from "@/lib/requests/envelope";
 import { saveOnboardingRecord } from "@/lib/db/repositories/onboarding";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import { seedLegalRules } from "@/prisma/seeds/legalRules";
@@ -30,6 +31,39 @@ export async function workflowProfileFixture() {
     where: { id: setup.profileId },
   });
   return { user, actor, profile };
+}
+
+export async function verifyAdultProfile(
+  fixture: Awaited<ReturnType<typeof workflowProfileFixture>>
+) {
+  await testPrisma.userProfile.update({
+    where: { id: fixture.profile.id },
+    data: { kind: "HOUSEHOLD_ADULT", consentStatus: "EXPLICIT_CONSENT_OBTAINED" },
+  });
+  return testPrisma.householdMember.create({
+    data: {
+      ownerUserId: fixture.user.id,
+      profileId: fixture.profile.id,
+      relationship: "OTHER_ADULT",
+      status: "ACTIVE",
+      consents: {
+        create: {
+          profileId: fixture.profile.id,
+          requestedByUserId: fixture.user.id,
+          status: "VERIFIED",
+          verifiedAt: new Date(),
+          contactEmailEnc: "synthetic-unused",
+          contactEmailBi: "synthetic-unused",
+          contactEmailMasked: "a***@example.org",
+          tokenHash: randomUUID(),
+          scope: { profileDigest: profileIdentityDigest(fixture.profile) },
+          statementText: "Synthetic consent proof",
+          statementHash: "synthetic-hash",
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      },
+    },
+  });
 }
 
 /** Use shipped catalogue data for the German profile and any other packs the test needs. */

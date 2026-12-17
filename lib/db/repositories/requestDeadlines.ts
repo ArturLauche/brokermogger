@@ -1,12 +1,20 @@
 /** Deadline side effects commit with the request state, under the current worker lease. */
 import { prisma } from "@/lib/db/client";
-import { isAppError } from "@/lib/core/errors";
+import { hasCurrentProfileConsent } from "@/lib/consent/current";
+import { pendingOutcomeInTx, matchesFollowUpJurisdiction } from "./followUpGuard";
 import type { JobLease } from "@/lib/jobs/types";
 import type { ActorContext } from "@/lib/permissions/actor";
-import { isRecheckReminderApplicable } from "@/lib/requests/reminders";
+import { parseJobPayload } from "@/lib/jobs/payloads";
+import {
+  deadlineHandledKey,
+  deadlineWarningKey,
+  isRecheckReminderApplicable,
+  personalReminderKey,
+  reminderNoticeKey,
+} from "@/lib/requests/reminders";
 import { WAITING_STATUSES } from "@/lib/requests/stateMachine";
 import { lockJobLeaseInTx } from "./jobLease";
-import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
+import { loadRequestForDecision } from "./requestDecision";
 import { createNotificationInTx } from "./notifications";
 import { applyRequestStatusInTx } from "./requests";
 import { queueFollowUpInTx, recommendEscalationInTx } from "./requestFollowUp";
@@ -35,7 +43,8 @@ export async function scheduleOverdueRequest(
         (!WAITING_STATUSES.includes(request.status) &&
           request.status !== "NO_RESPONSE") ||
         !request.deadlineAt ||
-        request.deadlineAt > input.now
+        request.deadlineAt > input.now ||
+        (await pendingOutcomeInTx(tx, request))
       )
         return { marked: false, queued: false };
       if (
@@ -55,24 +64,18 @@ export async function scheduleOverdueRequest(
             "The recorded response date passed without a confirmed broker outcome. This date is not a guarantee of a response.",
         });
       const overdue = { ...request, status: "NO_RESPONSE" as const };
-      let hasConsent = true;
-      try {
-        assertCurrentProfileConsent(request.profile);
-      } catch (error) {
-        if (
-          !isAppError(error) ||
-          !["CONSENT_INVALID", "CONSENT_REQUIRED"].includes(error.code)
-        )
-          throw error;
-        hasConsent = false;
-      }
       const unresolved = await tx.outboundEmail.count({
         where: {
           removalRequestId: request.id,
           dispatchState: { in: ["DISPATCHING", "AMBIGUOUS", "RECONCILIATION_REQUIRED"] },
         },
       });
-      const eligible = hasConsent && !unresolved && !!request.sentAt;
+      const hasConsent = hasCurrentProfileConsent(request.profile);
+      const eligible =
+        hasConsent &&
+        !unresolved &&
+        !!request.sentAt &&
+        (await matchesFollowUpJurisdiction(tx, request));
       let queued = false;
       const finalReminder =
         request.templateVersion?.template.requestType === "FINAL_REMINDER";
@@ -120,39 +123,31 @@ export async function scheduleOverdueRequest(
           request.deadlineAt
         );
         queued = true;
-        await tx.backgroundJob.upsert({
-          where: {
-            idempotencyKey: `recheck:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
-          },
-          update: {},
-          create: {
-            type: "RECHECK_REMINDER",
-            payloadJson: { removalRequestId: request.id },
-            idempotencyKey: `recheck:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
-            runAt,
-            relatedUserId: request.userId,
-            relatedRequestId: request.id,
-          },
-        });
       } else if (eligible)
         await recommendEscalationInTx(
           tx,
           overdue,
           finalReminder ? "final_reminder" : "limit"
         );
-      await createNotificationInTx(tx, {
-        userId: request.userId,
-        profileId: request.profileId,
-        removalRequestId: request.id,
-        type: "RECHECK_RECOMMENDED",
-        severity: queued ? "INFO" : "ACTION_REQUIRED",
-        title: queued ? "Follow-up scheduled" : "Review this overdue request",
-        body: queued
-          ? "A follow-up draft has been scheduled. It will require your review and approval before submission."
-          : "Review your consent, correspondence and previous delivery outcome before taking the next step.",
-        actionUrl: `/requests/${request.id}`,
-        dedupeKey: `deadline-handled:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
-      });
+      if (hasConsent)
+        await createNotificationInTx(tx, {
+          userId: request.userId,
+          profileId: request.profileId,
+          removalRequestId: request.id,
+          type: "RECHECK_RECOMMENDED",
+          severity: queued ? "INFO" : "ACTION_REQUIRED",
+          title: queued ? "Follow-up scheduled" : "Review this overdue request",
+          body: queued
+            ? "A follow-up draft has been scheduled. It will require your review and approval before submission."
+            : "Review your consent, correspondence and previous delivery outcome before taking the next step.",
+          actionUrl: `/requests/${request.id}`,
+          dedupeKey: deadlineHandledKey(
+            request.id,
+            request.followUpCount,
+            request.deadlineAt,
+            request.deadlineRevision
+          ),
+        });
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
@@ -182,7 +177,9 @@ export async function recordDeadlineWarning(
       !WAITING_STATUSES.includes(request.status) ||
       !request.deadlineAt ||
       request.deadlineAt <= input.now ||
-      request.deadlineAt > input.warningBefore
+      request.deadlineAt > input.warningBefore ||
+      !hasCurrentProfileConsent(request.profile) ||
+      (await pendingOutcomeInTx(tx, request))
     )
       return false;
     if (request.deadlineWarningForAt?.getTime() === request.deadlineAt.getTime())
@@ -198,7 +195,11 @@ export async function recordDeadlineWarning(
         : "Response target approaching",
       body: "Review the response target and its receipt or calendar assumptions. This reminder does not promise a response or removal.",
       actionUrl: `/requests/${request.id}`,
-      dedupeKey: `deadline-warning:${request.id}:${request.deadlineAt.toISOString()}`,
+      dedupeKey: deadlineWarningKey(
+        request.id,
+        request.deadlineAt,
+        request.deadlineRevision
+      ),
     });
     await tx.removalRequest.update({
       where: { id: request.id },
@@ -215,23 +216,54 @@ export async function recordRecheckReminder(
 ) {
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(tx, actor, requestId, "request:update");
+    const lease = await lockJobLeaseInTx(tx, job, "RECHECK_REMINDER", {
+      removalRequestId: requestId,
+    });
+    if (!lease) return false;
     if (
-      !(await lockJobLeaseInTx(tx, job, "RECHECK_REMINDER", {
-        removalRequestId: requestId,
-      }))
+      !request.sentAt ||
+      !isRecheckReminderApplicable(request.status) ||
+      !hasCurrentProfileConsent(request.profile) ||
+      (await pendingOutcomeInTx(tx, request))
     )
       return false;
-    if (!isRecheckReminderApplicable(request.status)) return false;
+    if (lease.relatedUserId !== request.userId || lease.relatedRequestId !== requestId)
+      return false;
+    const { personal } = parseJobPayload("RECHECK_REMINDER", lease.payloadJson);
+    if (personal) {
+      if (
+        lease.idempotencyKey !== personalReminderKey(requestId) ||
+        request.currentSnapshotId !== personal.snapshotId
+      )
+        return false;
+      const dueAt = new Date(personal.dueAt);
+      // An early queue retry must neither notify nor consume this occurrence.
+      if (dueAt > lease.checkedAt) return { deferUntil: dueAt };
+    } else if (lease.idempotencyKey === personalReminderKey(requestId)) return false;
+    const dedupeKey = personal
+      ? reminderNoticeKey(requestId, personal.occurrenceId)
+      : `recheck-reminder:${job.id}`;
+    if (
+      await tx.notification.findUnique({
+        where: { userId_dedupeKey: { userId: request.userId, dedupeKey } },
+        select: { id: true },
+      })
+    )
+      return false;
     await createNotificationInTx(tx, {
       userId: request.userId,
       profileId: request.profileId,
       removalRequestId: request.id,
       type: "RECHECK_RECOMMENDED",
       severity: "ACTION_REQUIRED",
-      title: "Review your request’s progress",
-      body: "Review the recorded correspondence. If the broker publishes a listing, you can check it yourself. Brokermogger does not scrape or log in on your behalf.",
+      title: personal
+        ? "Your one-time request reminder"
+        : "Review your request’s progress",
+      body: personal
+        ? "You asked to check this request. Review its progress before deciding whether to follow up. This reminder does not send anything to a broker."
+        : "Review the recorded correspondence. If the broker publishes a listing, you can check it yourself. Brokermogger does not scrape or log in on your behalf.",
       actionUrl: `/requests/${request.id}`,
-      dedupeKey: `recheck-reminder:${job.id}`,
+      dedupeKey,
     });
     return true;
   });

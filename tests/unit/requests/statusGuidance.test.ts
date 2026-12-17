@@ -33,6 +33,21 @@ describe("evidence-aware request status guidance", () => {
     expect(text).not.toMatch(/provider accepted/i);
   });
 
+  it("points at the recorded reply without mistaking it for delivery evidence", () => {
+    expect(guidance({ replyToReview: true, manualSubmissionCount: 1 })).toMatch(
+      /reply is on file.*status unchanged/i
+    );
+    expect(guidance({ replyToReview: true, isDemoBroker: true })).toMatch(
+      /practice request/i
+    );
+    expect(
+      guidance({ replyToReview: true, deadlineBasis: "SIMULATED_DISPATCH" })
+    ).toMatch(/was simulated/i);
+    expect(guidance({ replyToReview: true, status: "CLOSED" })).not.toMatch(
+      /before following up/i
+    );
+  });
+
   it("stays neutral and request-level for mixed evidence", () => {
     // A simulated basis plus a recorded manual submission: the submission
     // count is request-wide (a follow-up may use another channel), so the

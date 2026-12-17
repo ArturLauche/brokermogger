@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { timezoneSchema } from "@/lib/profiles/validation";
 import { parseWithSchema } from "@/lib/validation/form";
-import { lockActiveAccount } from "./access";
+import { activeAccount, lockActiveAccount } from "./access";
 import { NotFoundError, ValidationError } from "@/lib/core/errors";
 import { prisma, withAppendOnlyDeletes, type PrismaTransaction } from "@/lib/db/client";
 import { parseJobPayload } from "@/lib/jobs/payloads";
@@ -16,17 +16,20 @@ import { appendAuditLogInTransaction } from "./audit";
 
 export async function getOwnedAccount(actor: ActorContext) {
   requirePermission(actor, "account:read", { ownerUserId: actor.userId });
-  const account = await prisma.user.findUniqueOrThrow({
-    where: { id: actor.userId },
-    include: {
+  const account = await prisma.user.findFirst({
+    where: { id: actor.userId, ...activeAccount },
+    select: {
+      name: true,
+      timezone: true,
       sessions: {
-        orderBy: { expires: "desc" },
+        where: { expires: { gt: new Date() } },
+        orderBy: [{ expires: "desc" }, { id: "desc" }],
         select: { id: true, expires: true, createdAt: true },
       },
-      quota: true,
     },
   });
-  return readAccountEmail(account);
+  if (!account) throw new NotFoundError("This account is unavailable.");
+  return account;
 }
 
 export const accountSettingsSchema = z.object({
@@ -38,7 +41,11 @@ export async function updateOwnedAccount(actor: ActorContext, raw: unknown) {
   const input = parseWithSchema(accountSettingsSchema, raw);
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, actor.userId);
-    return tx.user.update({ where: { id: actor.userId }, data: input });
+    return tx.user.update({
+      where: { id: actor.userId },
+      data: input,
+      select: { id: true },
+    });
   });
 }
 
@@ -231,6 +238,7 @@ export async function anonymiseDeletedAccount(
         deadlineTimezone: null,
         deadlineNote: null,
         deadlinePolicyVersion: null,
+        deadlineRevision: 0,
         deadlineWarningForAt: null,
         deadlineHandledForAt: null,
         deadlineHandledFollowUpCount: null,

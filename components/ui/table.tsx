@@ -5,20 +5,25 @@ import { cn } from "@/lib/utils";
 function Table({
   className,
   scrollLabel,
+  reflow = false,
   ...props
-}: React.ComponentProps<"table"> & { scrollLabel?: string }) {
+}: React.ComponentProps<"table"> & { scrollLabel?: string; reflow?: boolean }) {
   return (
     <div
       data-slot="table-container"
+      data-reflow={reflow || undefined}
       role="region"
       aria-label={scrollLabel ?? props["aria-label"] ?? "Table"}
       tabIndex={0}
-      className="relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-card"
+      className="@container relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-card"
     >
       <table
         data-slot="table"
         aria-label={props["aria-label"] ?? scrollLabel}
-        className={cn("w-full caption-bottom text-[13.5px] tabular-nums", className)}
+        className={cn(
+          "w-full caption-bottom text-sm tabular-nums pointer-fine:md:text-[13px]",
+          className
+        )}
         {...props}
       />
     </div>
@@ -82,7 +87,12 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+function TableCell({
+  className,
+  mobileLabel,
+  children,
+  ...props
+}: React.ComponentProps<"td"> & { mobileLabel?: string }) {
   return (
     <td
       data-slot="table-cell"
@@ -91,7 +101,18 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
         className
       )}
       {...props}
-    />
+    >
+      {mobileLabel && (
+        <span
+          data-slot="table-cell-label"
+          aria-hidden="true"
+          className="text-[13px] text-muted-foreground"
+        >
+          {mobileLabel}
+        </span>
+      )}
+      {children}
+    </td>
   );
 }
 
