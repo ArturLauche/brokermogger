@@ -24,7 +24,8 @@ import { randomUUID } from "node:crypto";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
-import { requirePermission } from "@/lib/permissions/policy";
+import { attentionScope, priorityPage } from "./attention";
+import { can, requirePermission } from "@/lib/permissions/policy";
 import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
 import { cancelRequestWorkInTx } from "./requestCancellation";
 import { dismissNotificationsInTx } from "./notifications";
@@ -205,7 +206,9 @@ export async function listOwnedRequests(
     profile: { ownerUserId: actor.userId, deletedAt: null },
     deletedAt: null,
     ...(profileId ? { profileId: parseWithSchema(entityIdSchema, profileId) } : {}),
-    ...(input.status !== "all" ? { status: input.status } : {}),
+    ...(input.status !== "all" && input.status !== "attention"
+      ? { status: input.status }
+      : {}),
     ...(input.requestType !== "all" ? { requestType: input.requestType } : {}),
     ...(input.search
       ? {
@@ -217,19 +220,63 @@ export async function listOwnedRequests(
         }
       : {}),
   };
+  const select = {
+    id: true,
+    createdAt: true,
+    status: true,
+    requestType: true,
+    externalReference: true,
+    deadlineOn: true,
+    deadlineIsEstimate: true,
+    broker: { select: { legalName: true } },
+  } satisfies Prisma.RemovalRequestSelect;
+  if (input.status === "attention") {
+    const scope = attentionScope(actor.userId);
+    const canReview = can(actor, "response:confirm", {
+      ownerUserId: actor.userId,
+    }).allowed;
+    return prisma.$transaction(
+      async (tx) => {
+        const total = await tx.removalRequest.count({
+          where: { AND: [where, scope.filter] },
+        });
+        const { items, nextCursor } = await priorityPage(
+          scope,
+          where,
+          input.limit,
+          input.cursor,
+          (args) =>
+            tx.removalRequest.findMany({
+              ...args,
+              select: {
+                ...select,
+                updatedAt: true,
+                deadlineAt: true,
+                responses: {
+                  where: scope.pendingReply,
+                  select: { id: true },
+                  orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+                  take: 1,
+                },
+              },
+            })
+        );
+        return {
+          total,
+          nextCursor,
+          items: items.map(({ responses, ...row }) => ({
+            ...row,
+            pendingReplyId: canReview ? responses[0]?.id : undefined,
+          })),
+        };
+      },
+      { isolationLevel: "RepeatableRead" }
+    );
+  }
   const [rows, total] = await Promise.all([
     prisma.removalRequest.findMany({
       where: { AND: [where, createdBeforeCursor(input.cursor)] },
-      select: {
-        id: true,
-        createdAt: true,
-        status: true,
-        requestType: true,
-        externalReference: true,
-        deadlineOn: true,
-        deadlineIsEstimate: true,
-        broker: { select: { legalName: true } },
-      },
+      select,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,
     }),

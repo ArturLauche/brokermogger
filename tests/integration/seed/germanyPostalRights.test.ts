@@ -10,6 +10,7 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { addIdentifier, updateOwnedIdentifier } from "@/lib/db/repositories/profiles";
+import { printablePostalText, renderPostalPdf } from "@/lib/requests/postalPdf";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import { uploadEvidence } from "@/lib/evidence/service";
@@ -601,11 +602,33 @@ describe("Germany postal access and erasure catalogue", () => {
         draft = await currentDraft();
         await approve();
       }
-      expect(await getApprovedManualMessage(actor, id!)).toMatchObject({
+      const download = { snapshotId: draft.id, postalPdf: true };
+      const approved = await getApprovedManualMessage(actor, id!, download);
+      await expect(
+        getApprovedManualMessage(testActor("another-owner"), id!, download)
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        getApprovedManualMessage(actor, id!, { ...download, snapshotId: "previous" })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(approved).toMatchObject({
         subject: draft.subject,
         body: draft.body,
         envelope: { postalReply: envelope.postalReply },
       });
+      if (isAccess) {
+        expect(printablePostalText("Grüße aus Köln, Łódź und München")).toBe(true);
+        const pdf = Buffer.from(
+          await renderPostalPdf({
+            ...approved,
+            body: "Grüße aus Köln.\n".repeat(150) + draft.body,
+          })
+        ).toString("latin1");
+        expect(pdf.match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(2);
+        expect(pdf).toMatch(/\/MediaBox \[0 0 595\.28 841\.89\]/);
+        await expect(
+          renderPostalPdf({ ...approved, body: "東京" })
+        ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+      }
       expect(await testPrisma.manualSubmission.count()).toBe(0);
       const receipt = await uploadEvidence(actor, {
         kind: "OTHER",

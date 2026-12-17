@@ -89,15 +89,19 @@ function suggestion(
   const contact = preferredContact(row);
   if (!choice || !contact?.sourceUrl || !row.lastVerifiedAt || !contact.verifiedAt)
     return null;
-  if (!hasRequestIdentity(profile) || !profile.identifiers.length) return null;
+  if (!hasRequestIdentity(profile)) return null;
   const right = germanyPostalRight(row);
-  if (
+  if (!right && !profile.identifiers.length) return null;
+  const needsEmployer = Boolean(
     right &&
-    (!profile.identifiers.some(isCompanyNameIdentifier) ||
-      (!env.RESEND_RECEIVING_DOMAIN &&
-        !profile.identifiers.some((item) => isReplyIdentifier(item, right))))
-  )
-    return null;
+    right.matchingDetail === "companyName" &&
+    !profile.identifiers.some(isCompanyNameIdentifier)
+  );
+  const needsReplyContact = Boolean(
+    right &&
+    !env.RESEND_RECEIVING_DOMAIN &&
+    !profile.identifiers.some((item) => isReplyIdentifier(item, right))
+  );
 
   const delivery = selectRequestDelivery(row);
   const recipient = recipientDigest({
@@ -126,6 +130,8 @@ function suggestion(
     reviewedAt: row.lastVerifiedAt,
     methodReviewedAt: contact.verifiedAt,
     choice,
+    needsEmployer,
+    needsReplyContact,
     route,
   };
 }

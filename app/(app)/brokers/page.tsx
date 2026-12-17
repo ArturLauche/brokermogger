@@ -20,6 +20,7 @@ import {
   getInitialBrokerContext,
   listBrokersForChoice,
   listBrokersForDirectory,
+  suggestedRequestType,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { isAppError } from "@/lib/core/errors";
@@ -60,15 +61,20 @@ export default async function BrokersPage({
   let emptyReason = "Confirm the active profile’s residence to see recommendations.";
   if (!reviewing && active) {
     try {
-      initialContext = await getInitialBrokerContext(active);
+      initialContext = await getInitialBrokerContext(active, "current");
     } catch (error) {
       if (!isAppError(error) || error.code !== "VALIDATION_FAILED") throw error;
       emptyReason = error.message;
     }
   }
-  const context = initialContext
-    ? await selectBrokerChoiceContext(initialContext, params.type)
-    : null;
+  const intended =
+    initialContext && params.type === undefined
+      ? await suggestedRequestType(initialContext)
+      : initialContext?.types.find((type) => type === params.type);
+  const context =
+    initialContext && intended
+      ? await selectBrokerChoiceContext(initialContext, intended)
+      : null;
   const result = await readListResult(
     (async () => {
       if (reviewing) {
@@ -195,7 +201,9 @@ export default async function BrokersPage({
               : !initialContext
                 ? emptyReason
                 : !context
-                  ? "No initial request type has a published rule and template for this location."
+                  ? initialContext.types.length
+                    ? "No matching reviewed route is available. Choose a request type to check it, or browse the full directory."
+                    : "No initial request type has a published rule and template for this location."
                   : page.nextCursor
                     ? MORE_BROKER_CHOICES
                     : NO_RECOMMENDED_BROKERS

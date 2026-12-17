@@ -26,7 +26,11 @@ import { revealProfileForEditor } from "../vault/editor-actions";
 export function ProfileSetup({
   profileId,
   maskedSignInEmail,
+  goal,
+  practice,
 }: {
+  goal?: string | null | undefined;
+  practice?: boolean | undefined;
   profileId: string | null;
   maskedSignInEmail?: string | undefined;
 }) {
@@ -36,6 +40,8 @@ export function ProfileSetup({
   if (startedHere || !profileId)
     return (
       <OnboardingForm
+        goal={goal}
+        practice={practice}
         maskedSignInEmail={maskedSignInEmail}
         initial={{
           profileId: "",
@@ -61,6 +67,8 @@ export function ProfileSetup({
     >
       {(values) => (
         <OnboardingForm
+          goal={goal}
+          practice={practice}
           maskedSignInEmail={maskedSignInEmail}
           initial={{
             ...values,
@@ -78,7 +86,11 @@ export function ProfileSetup({
 export function OnboardingForm({
   initial,
   maskedSignInEmail,
+  goal,
+  practice,
 }: {
+  goal?: string | null | undefined;
+  practice?: boolean | undefined;
   initial: OnboardingFields;
   maskedSignInEmail?: string | undefined;
 }) {
@@ -90,6 +102,8 @@ export function OnboardingForm({
 
   return (
     <form key={formKey} ref={formRef} action={action} className="flex flex-col gap-5">
+      {goal && <input type="hidden" name="goal" value={goal} />}
+      {goal && practice && <input type="hidden" name="mode" value="practice" />}
       <input name="profileId" type="hidden" value={state.values.profileId} />
       <FormFeedback state={state} focusableError />
       <div className="grid min-w-0 items-start gap-6 border-y py-5 @3xl:grid-cols-2 @4xl:gap-9">

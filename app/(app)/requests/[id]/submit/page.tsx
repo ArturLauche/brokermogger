@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeftIcon, DownloadIcon, PaperclipIcon } from "lucide-react";
 import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
+import { printablePostalText } from "@/lib/requests/postalPdf";
 import { Destination, MessageChanged } from "../delivery";
 import { LetterPreview } from "@/components/common/letter-preview";
 import { PageHeader } from "@/components/common/page-header";
@@ -33,6 +34,13 @@ export default async function ManualSubmissionPage({
     : null;
   const recordBlocker =
     ready && blocker ? await messageUseBlocker(actor, id, snapshot.id, "record") : null;
+  const approvedDownload = ready
+    ? `/api/requests/${id}/download?snapshot=${encodeURIComponent(snapshot.id)}`
+    : "";
+  const postal = ready && !blocker && request.channel === "POSTAL";
+  const canPrint =
+    postal &&
+    printablePostalText(request.destinationValue, snapshot.subject, snapshot.body);
   const today = dateInTimeZone(new Date(), timeZone);
   const confirmationLabel =
     request.channel === "DROP"
@@ -147,9 +155,23 @@ export default async function ManualSubmissionPage({
                   instead of recording another submission date.
                 </p>
               ) : null}
+              {postal && !canPrint && (
+                <p className="text-sm text-muted-foreground">
+                  A PDF isn’t available for this letter. Download the approved text and
+                  print it in a compatible font.
+                </p>
+              )}
               <div className="flex flex-wrap gap-3">
+                {canPrint && (
+                  <Button asChild>
+                    <a href={`${approvedDownload}&format=pdf`}>
+                      <DownloadIcon aria-hidden="true" />
+                      Download A4 PDF
+                    </a>
+                  </Button>
+                )}
                 <Button asChild variant="outline">
-                  <a href={`/api/requests/${id}/download`}>
+                  <a href={approvedDownload}>
                     <DownloadIcon aria-hidden="true" />
                     Download approved text
                   </a>
@@ -176,11 +198,17 @@ export default async function ManualSubmissionPage({
             <h2 id="record-submission" className="text-base font-semibold tracking-tight">
               Record submission
             </h2>
+            {request.channel === "POSTAL" && (
+              <p className="text-sm leading-6 text-muted-foreground">
+                Only after mailing: enter the day you actually posted the letter. Printing
+                or downloading doesn’t send it or start a deadline.
+              </p>
+            )}
             <ManualSubmissionForm
               initial={{
                 requestId: id,
                 snapshotId: snapshot.id,
-                submittedOn: blocker ? "" : today,
+                submittedOn: blocker || request.channel === "POSTAL" ? "" : today,
                 receivedOn: "",
                 evidenceFileId: "",
               }}

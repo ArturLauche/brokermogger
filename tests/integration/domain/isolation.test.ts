@@ -3,6 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { verifyAdultProfile, workflowProfileFixture } from "../../helpers/workflow";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
@@ -13,6 +14,7 @@ import {
   revealOwnedProfileForEditing,
   createSelfProfile,
   addIdentifier,
+  addWorkflowIdentifier,
   revealOwnedIdentifier,
 } from "@/lib/db/repositories/profiles";
 import { markAccountDeletionRequested } from "@/lib/db/repositories/account";
@@ -33,6 +35,46 @@ async function createUser(email: string): Promise<string> {
   const user = await testPrisma.user.create({ data: { email }, select: { id: true } });
   return user.id;
 }
+
+describe("workflow matching details", () => {
+  const input = { type: "EMAIL", value: "matching@example.invalid" } as const;
+
+  it("writes a detail for the verified adult only under their owner's authority", async () => {
+    const f = await workflowProfileFixture();
+    await verifyAdultProfile(f);
+    const other = await workflowProfileFixture();
+    await expect(
+      addWorkflowIdentifier(other.actor, f.profile.id, input)
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    const saved = await addWorkflowIdentifier(f.actor, f.profile.id, input);
+    expect(saved).toMatchObject({ profileId: f.profile.id, type: input.type });
+  });
+
+  it.each(["EXPIRED", "REVOKED", "unbound"] as const)(
+    "stores nothing for a %s grant without changing Vault policy",
+    async (status) => {
+      const f = await workflowProfileFixture();
+      const member = await verifyAdultProfile(f);
+      await testPrisma.householdConsent.updateMany({
+        where: { householdMemberId: member.id },
+        data: status === "unbound" ? { scope: {} } : { status },
+      });
+      const identifiers = () =>
+        testPrisma.profileIdentifier.findMany({
+          where: { profileId: f.profile.id },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        });
+      const before = await identifiers();
+      await expect(
+        addWorkflowIdentifier(f.actor, f.profile.id, input)
+      ).rejects.toMatchObject({ code: "CONSENT_INVALID" });
+      expect(await identifiers()).toEqual(before);
+      const saved = await addIdentifier(f.actor, f.profile.id, input);
+      expect(saved.profileId).toBe(f.profile.id);
+    }
+  );
+});
 
 describe("ownership isolation", () => {
   it("blocks stale profile and identifier reads immediately when account erasure is scheduled", async () => {

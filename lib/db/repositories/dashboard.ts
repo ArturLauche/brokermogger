@@ -12,12 +12,9 @@ import {
   UNCERTAIN_DISPATCH_STATES,
 } from "@/lib/requests/actionAvailability";
 import { canPrepareEscalation } from "@/lib/requests/escalationEligibility";
-import {
-  canTransition,
-  NEEDS_USER_ACTION_STATUSES,
-  WAITING_STATUSES,
-} from "@/lib/requests/stateMachine";
-import { followUpJurisdictionCheck, pendingOutcome } from "./followUpGuard";
+import { canTransition, WAITING_STATUSES } from "@/lib/requests/stateMachine";
+import { attentionScope, priorityPage } from "./attention";
+import { followUpJurisdictionCheck } from "./followUpGuard";
 import { dashboardSubmissionEvidence, listDashboardActivity } from "./dashboardActivity";
 import { findCurrentApprovalProofInTx } from "./requestApprovedMessage";
 import {
@@ -33,6 +30,7 @@ const REQUEST_LINK = {
 const attentionSelect = (pendingReply: Prisma.BrokerResponseWhereInput) =>
   ({
     ...REQUEST_LINK,
+    updatedAt: true,
     requestType: true,
     status: true,
     userId: true,
@@ -185,20 +183,8 @@ export async function getOwnedDashboard(
         ...(profileId ? { profileId } : {}),
       };
       const evidence = dashboardSubmissionEvidence(actor.userId);
-      const pendingReply: Prisma.BrokerResponseWhereInput = {
-        userId: actor.userId,
-        deletedAt: null,
-        OR: [
-          { confirmedAt: null },
-          {
-            ...pendingOutcome,
-            removalRequest: {
-              sentAt: { not: null },
-              status: { notIn: ["COMPLETED", "CLOSED"] },
-            },
-          },
-        ],
-      };
+      const scope = attentionScope(actor.userId);
+      const { pendingReply } = scope;
       const waiting = { status: { in: [...WAITING_STATUSES] } };
       const submittedWaiting = { ...where, ...waiting, ...evidence.sentRequest };
       const upcomingWhere: Prisma.RemovalRequestWhereInput = {
@@ -213,13 +199,7 @@ export async function getOwnedDashboard(
           },
         ],
       };
-      const attentionWhere: Prisma.RemovalRequestWhereInput = {
-        ...where,
-        OR: [
-          { status: { in: [...NEEDS_USER_ACTION_STATUSES] } },
-          { responses: { some: pendingReply } },
-        ],
-      };
+      const attentionWhere = { ...where, ...scope.filter };
       // Prisma's pg adapter shares one pg.Client per transaction.
       const groups = await tx.removalRequest.groupBy({
         by: ["status"],
@@ -242,12 +222,14 @@ export async function getOwnedDashboard(
       });
       const upcomingCount = await tx.removalRequest.count({ where: upcomingWhere });
       const attentionCount = await tx.removalRequest.count({ where: attentionWhere });
-      const attention = await tx.removalRequest.findMany({
-        where: attentionWhere,
-        select: attentionSelect(pendingReply),
-        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-        take: 5,
-      });
+      const { items: attention } = await priorityPage(
+        scope,
+        where,
+        5,
+        undefined,
+        (args) =>
+          tx.removalRequest.findMany({ ...args, select: attentionSelect(pendingReply) })
+      );
       const upcoming = await tx.removalRequest.findMany({
         where: upcomingWhere,
         select: {

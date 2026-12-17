@@ -95,7 +95,7 @@ function printSummary(results: SeedStepResult[], durationMs: number): void {
   console.log(divider);
   console.log(`Completed in ${(durationMs / 1000).toFixed(1)}s.`);
   console.log(
-    "All broker records are fictional demo data with production sending disabled. See docs/broker-seed-data.md."
+    "The standard seed includes fictional examples AND sourced entries. Verify active manual routes separately. See docs/broker-seed-data.md."
   );
   console.log(
     "All legal rules are flagged for legal review and are not legal advice. See docs/legal-sources.md."

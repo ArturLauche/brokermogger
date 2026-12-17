@@ -61,24 +61,24 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByLabel("Country of residence").selectOption("DE");
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&type=DELETION&brokers=${brokerId}`);
   await page.getByLabel(`${brokerName} (demo)`, { exact: true }).check();
   const identifiers = page.locator('input[name="identifierId"]');
   for (const identifier of await identifiers.all()) await identifier.uncheck();
-  await page.getByRole("button", { name: "Generate drafts" }).click();
+  await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
   await expect(
-    page.getByText("Select at least one matching identifier.", { exact: true })
+    page.getByText("Select a matching detail to include.", { exact: true })
   ).toBeVisible();
   await expect(page.getByLabel(`${brokerName} (demo)`, { exact: true })).toBeChecked();
   for (const identifier of await identifiers.all()) await identifier.check();
   await page.getByRole("button", { name: "Generate drafts" }).click();
-  await expect(page).toHaveURL(/\/requests\?created=1/);
-  await page.getByRole("link", { name: brokerName, exact: true }).click();
+  await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+  await page.getByRole("link", { name: "Return to request", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   const requestUrl = page.url();
   const requestPath = new URL(requestUrl).pathname;
   const requestId = requestPath.split("/").at(-1)!;
-  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&type=DELETION&brokers=${brokerId}`);
   await page.getByRole("button", { name: "Generate drafts" }).click();
   await expect(
     page.getByRole("link", { name: "Open request 1", exact: true })

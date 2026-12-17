@@ -43,8 +43,8 @@ test("prepares and records a synthetic LiveRamp California opt-out without sendi
     page.getByRole("checkbox", { name: "LiveRamp", exact: true })
   ).toBeChecked();
   await page.getByRole("button", { name: "Generate drafts" }).click();
-  await expect(page).toHaveURL(/\/requests\?created=1/);
-  await page.getByRole("link", { name: "LiveRamp", exact: true }).click();
+  await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+  await page.getByRole("link", { name: "Return to request", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   const id = new URL(page.url()).pathname.split("/").at(-1)!;
 

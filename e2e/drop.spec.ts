@@ -54,11 +54,11 @@ test("reviews DROP instructions and records a synthetic platform submission with
   await fillProfile(page, email, "Alex Platform");
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await page.goto(`/requests/new?mode=practice&brokers=${brokerId}`);
+  await page.goto(`/requests/new?mode=practice&type=DELETION&brokers=${brokerId}`);
   await page.getByRole("radio", { name: "Deletion / erasure", exact: true }).check();
   await page.getByRole("button", { name: "Generate drafts" }).click();
-  await expect(page).toHaveURL(/\/requests\?created=1/);
-  await page.getByRole("link", { name, exact: true }).click();
+  await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+  await page.getByRole("link", { name: "Return to request", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/[a-z0-9-]+$/i);
   const id = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("link", { name: "Review", exact: true }).click();

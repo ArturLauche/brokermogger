@@ -4,12 +4,20 @@ import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
 import { getResumableOnboarding } from "@/lib/db/repositories/onboarding";
 import { maskEmail } from "@/lib/security/masking";
+import { readGoal, REQUEST_GOALS, goalPath } from "@/lib/requests/goals";
 import { ProfileSetup } from "./profile-form";
 
 export const metadata = { title: "Set up your profile" };
 export const dynamic = "force-dynamic";
 
-export default async function OnboardingPage() {
+export default async function OnboardingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string; mode?: string }>;
+}) {
+  const params = await searchParams;
+  const goal = readGoal(params.type);
+  const practice = params.mode === "practice";
   const actor = await requireActorOrRedirect();
   const profile = await getResumableOnboarding(actor);
   const user = profile?.onboardingCompletedAt ? null : await getSessionUser();
@@ -30,6 +38,23 @@ export default async function OnboardingPage() {
             : "Provide only the details needed to match your broker records. No date of birth, government ID, biometrics or children’s data."
         }
       />
+      <p className="text-sm leading-6 text-muted-foreground">
+        {goal ? (
+          <>
+            <strong className="text-foreground">
+              {practice ? "Practice only · " : ""}
+              {REQUEST_GOALS[goal]}
+            </strong>
+            . We’ll check availability again for your confirmed residence. No broker is
+            selected.{" "}
+          </>
+        ) : (
+          "Not sure what’s available? "
+        )}
+        <Link href="/availability" className="underline underline-offset-4">
+          Check routes without a profile
+        </Link>
+      </p>
       {profile?.onboardingCompletedAt ? (
         <section
           className="grid gap-5 border-y py-5 @2xl:grid-cols-2"
@@ -42,7 +67,9 @@ export default async function OnboardingPage() {
               preparing a request.
             </p>
             <Button asChild>
-              <Link href="/requests/new">Prepare a request</Link>
+              <Link href={goalPath("/requests/new", goal, params.mode)}>
+                Prepare a request
+              </Link>
             </Button>
           </div>
           <div className="space-y-3">
@@ -63,6 +90,8 @@ export default async function OnboardingPage() {
         </section>
       ) : (
         <ProfileSetup
+          goal={goal}
+          practice={practice}
           profileId={profile?.id ?? null}
           maskedSignInEmail={maskedSignInEmail}
         />

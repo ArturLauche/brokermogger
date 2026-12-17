@@ -19,6 +19,10 @@ import {
   revokeProfileConsentInTx,
 } from "./profileConsent";
 import { lockActiveAccount } from "./access";
+import {
+  assertCurrentProfileConsent,
+  currentProfileConsentSelect,
+} from "./requestDecision";
 import { createIdentifierInTx, syncPrimaryIdentifiersInTx } from "./profileIdentifiers";
 /**
  * Ownership-scoped profile and identifier persistence.
@@ -171,10 +175,27 @@ export async function createSelfProfileInTx(
   });
 }
 
-export async function addIdentifier(
+export function addIdentifier(
   actor: ActorContext,
   profileId: string,
   input: IdentifierInput
+) {
+  return saveIdentifier(actor, profileId, input, "vault");
+}
+
+export function addWorkflowIdentifier(
+  actor: ActorContext,
+  profileId: string,
+  input: IdentifierInput
+) {
+  return saveIdentifier(actor, profileId, input, "workflow");
+}
+
+async function saveIdentifier(
+  actor: ActorContext,
+  profileId: string,
+  input: IdentifierInput,
+  purpose: "vault" | "workflow"
 ) {
   const data = parseWithSchema(identifierInputSchema, input);
   try {
@@ -186,11 +207,23 @@ export async function addIdentifier(
       if (!ref) throw new NotFoundError();
       requirePermission(actor, "identifier:write", { ownerUserId: ref.ownerUserId });
       await lockActiveAccount(tx, ref.ownerUserId);
-      const profile = await tx.userProfile.findFirst({
-        where: { id: profileId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!profile) throw new NotFoundError();
+      const where = { id: profileId, ownerUserId: ref.ownerUserId, deletedAt: null };
+      if (purpose === "workflow") {
+        requirePermission(actor, "profile:read", {
+          ownerUserId: ref.ownerUserId,
+          scope: `user:${ref.ownerUserId}`,
+        });
+        // Revocation and profile edits take this same account lock. Read the
+        // latest grant here, not in the action before the write transaction.
+        const profile = await tx.userProfile.findFirst({
+          where,
+          select: currentProfileConsentSelect,
+        });
+        if (!profile) throw new NotFoundError();
+        assertCurrentProfileConsent(profile);
+      } else if (!(await tx.userProfile.findFirst({ where, select: { id: true } }))) {
+        throw new NotFoundError();
+      }
       return createIdentifierInTx(tx, actor, profileId, data);
     });
   } catch (error) {

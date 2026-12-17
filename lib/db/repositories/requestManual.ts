@@ -16,7 +16,11 @@ import { loadRequestForDecision } from "./requestDecision";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { calculateResponseTargetInTx } from "./responseTargets";
 
-export async function getApprovedManualMessage(actor: ActorContext, requestId: string) {
+export async function getApprovedManualMessage(
+  actor: ActorContext,
+  requestId: string,
+  download?: { snapshotId: string; postalPdf: boolean }
+) {
   return prisma.$transaction(async (tx) => {
     const request = await loadRequestForDecision(
       tx,
@@ -33,6 +37,16 @@ export async function getApprovedManualMessage(actor: ActorContext, requestId: s
       where: { removalRequestId: request.id, snapshotId: request.approvedSnapshotId },
       select: { id: true },
     });
+    if (
+      download &&
+      (request.approvedSnapshotId !== download.snapshotId ||
+        (download.postalPdf && (submitted || request.channel !== "POSTAL")))
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "This download no longer matches an available approved version. Review the current request.",
+      });
     if (!submitted && request.status !== "NEEDS_USER_ACTION")
       throw new AppError({
         code: "CONFLICT",

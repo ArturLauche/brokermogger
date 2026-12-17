@@ -26,6 +26,11 @@ export function Hero() {
         </p>
         <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
           <Button asChild size="lg">
+            <Link href="/availability" prefetch={false}>
+              Check request options <ArrowRightIcon aria-hidden="true" />
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="lg">
             <Link href="/login">
               Sign in with email <ArrowRightIcon aria-hidden="true" />
             </Link>

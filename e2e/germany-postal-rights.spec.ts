@@ -82,6 +82,96 @@ async function saveIdentifier(
   }
 }
 
+test("a prelinked postal access draft works without JavaScript and still requires both choices", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const db = new PrismaClient();
+  const scenario = cases[0];
+  const email = `no-js-postal-${randomUUID()}@example.org`;
+  let activatedId: string | undefined;
+  try {
+    const url = process.env.DATABASE_URL!;
+    const plan = await importGermanyPostalRightsCatalogue(db, url);
+    if (plan.status === "eligible")
+      await importGermanyPostalRightsCatalogue(db, url, plan);
+    const broker = await db.broker.findUniqueOrThrow({ where: { slug: scenario.slug } });
+    expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
+    await signIn(page, email);
+    await page.goto("/onboarding");
+    await fillProfile(page, email, "Alex Sample");
+    await page.getByLabel("Country of residence").selectOption("DE");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await saveIdentifier(page, "EMPLOYER", scenario.matching, "Synthetic employer");
+    activatedId = broker.id;
+    await db.broker.update({ where: { id: broker.id }, data: { isActive: true } });
+    // Open the actual saved access link in a browser with scripting disabled.
+    await page.goto("/brokers/access");
+    const link = page.getByRole("link", { name: `Choose broker ${broker.legalName}` });
+    await expect(link).toBeVisible();
+    const href = await link.getAttribute("href");
+    if (!href) throw new Error("Missing access request link");
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL: baseURL!,
+      storageState: await page.context().storageState(),
+      viewport: { width: 360, height: 780 },
+    });
+    try {
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === baseURL
+          ? route.continue()
+          : route.abort()
+      );
+      const native = await context.newPage();
+      await native.goto("/brokers/access");
+      // Text selectors skip noscript descendants, even with scripts disabled.
+      // Depending on streaming, the server can also return the directory directly.
+      const notice = native.locator('main noscript [role="status"]');
+      if (await notice.count()) {
+        await expect(notice).toBeVisible();
+        expect(await notice.innerText()).toContain(
+          "open a saved access request link directly"
+        );
+      } else {
+        await expect(
+          native.getByRole("link", { name: `Choose broker ${broker.legalName}` })
+        ).toBeVisible();
+      }
+      await native.goto(href);
+      const prepare = native.getByRole("button", { name: "Prepare access draft" });
+      const matching = native.getByLabel(scenario.matchingField);
+      const reply = native.getByLabel("Letter reply contact", { exact: true });
+      await expect(prepare).toBeEnabled();
+      await prepare.click();
+      await expect(matching).toBeFocused();
+      await matching.selectOption({ index: 1 });
+      await prepare.click();
+      await expect(reply).toBeFocused();
+      await reply.selectOption({ index: 1 });
+      await prepare.press("Enter");
+      await expect(native).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+      const id = new URL(native.url()).pathname.split("/")[2]!;
+      expect(await db.removalRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        brokerId: broker.id,
+        requestType: "ACCESS",
+        channel: "POSTAL",
+        approvedAt: null,
+        sentAt: null,
+      });
+      expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (activatedId)
+      await db.broker.update({ where: { id: activatedId }, data: { isActive: false } });
+    await db.$disconnect();
+  }
+});
+
 for (const scenario of cases) {
   test(`reviews and records the explicit reply contact for ${scenario.slug}`, async ({
     page,
@@ -204,15 +294,33 @@ for (const scenario of cases) {
       const workflowUrl = page.url();
       const matching = page.getByLabel(scenario.matchingField);
       const reply = page.getByLabel("Letter reply contact", { exact: true });
+      await expect(matching).toHaveCount(0);
+      if (scenario.type === "DELETION") await expect(reply).toHaveCount(0);
+      else await expect(reply).toHaveValue("");
+      const generate = page.getByRole("button", { name: "Generate drafts" });
+      await expect(generate).toBeDisabled();
+      const add = page.getByRole("button", {
+        name: "Add " + scenario.matchingLabel.toLowerCase(),
+        exact: true,
+      });
+      await add.focus();
+      await page.keyboard.press("Enter");
+      const editor = page.getByRole("dialog");
+      await expect(editor).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(add).toBeFocused();
+      await add.click();
+      await editor.locator("#detail-value").fill(scenario.matching);
+      await editor.getByLabel("Private label (optional)").fill("Matching fixture");
+      await editor.getByRole("button", { name: "Save in vault" }).click();
+      await expect(editor).toBeHidden();
+      await expect(page).toHaveURL(workflowUrl);
+      await expect(scopedBroker).toBeChecked();
+      await expect(matching).toBeFocused();
       await expect(matching).toHaveValue("");
       await expect(reply).toHaveValue("");
-
-      await saveIdentifier(
-        page,
-        scenario.matchingType,
-        scenario.matching,
-        "Matching fixture"
-      );
+      await expect(generate).toBeDisabled();
+      expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
       await saveIdentifier(
         page,
         scenario.replyType,
@@ -238,8 +346,8 @@ for (const scenario of cases) {
           : `Selected reply fixture · ${scenario.replyLabel} — ${maskIdentifier(scenario.replyType, scenario.reply)}`,
       });
       await page.getByRole("button", { name: "Generate drafts" }).click();
-      await expect(page).toHaveURL(/\/requests\?created=1/);
-      await page.getByRole("link", { name: broker.legalName, exact: true }).click();
+      await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+      await page.getByRole("link", { name: "Return to request", exact: true }).click();
       await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
       await page.getByRole("link", { name: "Review", exact: true }).click();
@@ -360,7 +468,25 @@ for (const scenario of cases) {
       expect(await readFile(await (await download).path(), "utf8")).toBe(
         `${subject}\n\n${body}\n`
       );
-      const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
+      const pdfLink = page.getByRole("link", { name: "Download A4 PDF" });
+      const href = (await pdfLink.getAttribute("href"))!;
+      const wrong = new URL(href, baseURL);
+      wrong.searchParams.set("snapshot", "different-version");
+      expect((await page.request.get(wrong.href)).status()).toBe(409);
+      const pdf = page.waitForEvent("download");
+      await pdfLink.click();
+      const artifact = await pdf;
+      expect(artifact.suggestedFilename()).toBe("approved-request.pdf");
+      const bytes = await readFile(await artifact.path());
+      expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(bytes.toString("latin1")).toMatch(/\/MediaBox \[0 0 595\.28 841\.89\]/);
+      expect(await db.manualSubmission.count({ where: { removalRequestId: id } })).toBe(
+        0
+      );
+      const submitted = page.getByLabel("Submission date", { exact: true });
+      await expect(submitted).toHaveValue("");
+      const date = (await submitted.getAttribute("max"))!;
+      await submitted.fill(date);
       const access = scenario.type === "ACCESS";
       try {
         if (access) {
@@ -379,6 +505,7 @@ for (const scenario of cases) {
           ).toBeVisible();
           const denied = await page.request.get(`/api/requests/${id}/download`);
           expect(denied.status()).toBe(409);
+          expect((await page.request.get(href)).status()).toBe(409);
           expect(await denied.json()).toEqual({
             error: "CONFLICT",
             message:
@@ -418,6 +545,7 @@ for (const scenario of cases) {
         deadlineBasis: "RECORDED_RECEIPT",
         manualSubmissions: [{ snapshotId: expect.any(String) }],
       });
+      expect((await page.request.get(href)).status()).toBe(409);
       expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
       expect(
         await db.backgroundJob.count({
