@@ -1,0 +1,140 @@
+# Explicitly opt in from the repository root. No default stack, operator
+# .env, production database, real seed pack or externally visible mail service.
+name: brokermogger-demo
+
+x-runtime: &runtime
+  NODE_ENV: production
+  APP_ENV: development
+  APP_BASE_URL: http://127.0.0.1:3100
+  AUTH_URL: http://127.0.0.1:3100
+  AUTH_TRUST_HOST: "true"
+  ENCRYPTION_ACTIVE_KEY_ID: demo
+  EMAIL_PROVIDER: mock
+  EMAIL_FROM: Brokermogger <practice@example.invalid>
+  ALLOW_EXTERNAL_SENDING: "false"
+  STORAGE_BACKEND: local
+  STORAGE_LOCAL_DIR: /data/objects
+  MOCK_EMAIL_DIR: /data/mail
+  LOG_LEVEL: warn
+
+x-local: &local
+  environment: *runtime
+  volumes: [demo-keys:/run/demo:ro]
+  entrypoint:
+    - /bin/sh
+    - -eu
+    - -c
+    - &demo-entrypoint |
+      export DATABASE_URL="postgresql://bm_demo:$$(cat /run/demo/db)@demo-db:5432/bm_demo?schema=public"
+      export AUTH_SECRET="$$(cat /run/demo/auth)"
+      export ENCRYPTION_KEYS="demo:$$(cat /run/demo/encryption)"
+      export BLIND_INDEX_KEY="$$(cat /run/demo/index)"
+      exec "$$@"
+    - demo
+  networks: [private]
+
+services:
+  init:
+    image: node:26.14.0-alpine
+    volumes: [demo-keys:/run/demo]
+    networks: [private]
+    command:
+      - node
+      - -e
+      - |
+        const fs = require("node:fs"), random = require("node:crypto").randomBytes;
+        const names = ["db", "auth", "encryption", "index"];
+        const file = name => "/run/demo/" + name;
+        if (!names.some(n => fs.existsSync(file(n)))) {
+          for (const n of names) fs.writeFileSync(file(n), random(32).toString(n === "db" || n === "auth" ? "hex" : "base64"), {flag:"wx",mode:0o444});
+        }
+        for (const n of names) if (!fs.statSync(file(n)).size) throw new Error("Incomplete demo keys");
+
+  demo-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bm_demo
+      POSTGRES_PASSWORD_FILE: /run/demo/db
+      POSTGRES_DB: bm_demo
+    volumes: [demo-pg:/var/lib/postgresql/data, demo-keys:/run/demo:ro]
+    networks: [private]
+    depends_on:
+      init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bm_demo -d bm_demo"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *local
+    build: { context: .., dockerfile: docker/Dockerfile, target: migrate }
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    depends_on:
+      demo-db: { condition: service_healthy }
+
+  seed:
+    <<: *local
+    build: { context: .., dockerfile: docker/Dockerfile, target: worker }
+    command: ["node", "--import", "tsx", "prisma/demo.ts"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: { disable: true }
+
+  app:
+    <<: *local
+    build: { context: .., dockerfile: docker/Dockerfile, target: app }
+    command: ["node", "server.js"]
+    ports: ["127.0.0.1:3100:3000"]
+    networks: [private, default]
+    volumes:
+      &files [demo-keys:/run/demo:ro, demo-files:/data/objects, demo-mail:/data/mail]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *local
+    build: { context: .., dockerfile: docker/Dockerfile, target: worker }
+    command: ["node", "--import", "tsx", "workers/worker.ts"]
+    volumes: *files
+    # Docker health checks do not inherit variables exported inside the entrypoint.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/bin/sh",
+          "-eu",
+          "-c",
+          *demo-entrypoint,
+          demo,
+          node,
+          "--import",
+          tsx,
+          "workers/health.ts",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      seed: { condition: service_completed_successfully }
+
+networks:
+  private: { internal: true }
+  default: {}
+volumes:
+  demo-pg:
+  demo-files:
+  demo-mail:
+  demo-keys:

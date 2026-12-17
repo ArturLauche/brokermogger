@@ -12,6 +12,8 @@ import Link from "next/link";
 
 import { PageHeader } from "@/components/common/page-header";
 import { can } from "@/lib/permissions/policy";
+import { catalogueReadiness } from "@/lib/db/repositories/germanyReadiness";
+import { brokerEmailEnabled } from "@/lib/db/repositories/catalog";
 import { openAdminConsole } from "@/lib/admin/service";
 import { requireAdminPage } from "@/app/_lib/admin-page";
 
@@ -23,6 +25,14 @@ export default async function AdminHomePage() {
   const jobs = can(actor, "admin:job:read").allowed;
   const audit = can(actor, "admin:audit:read").allowed;
   const settings = can(actor, "admin:settings:read").allowed;
+  const inventory =
+    can(actor, "admin:broker:read").allowed &&
+    can(actor, "admin:template:read").allowed &&
+    can(actor, "admin:legalRule:read").allowed;
+  const [readiness, email] = await Promise.all([
+    inventory ? catalogueReadiness(actor) : null,
+    settings ? brokerEmailEnabled() : null,
+  ]);
   return (
     <>
       <PageHeader
@@ -74,6 +84,54 @@ export default async function AdminHomePage() {
           </p>
         </section>
         <div className="min-w-0 space-y-7 lg:col-start-1 lg:row-start-1">
+          {readiness && (
+            <section aria-labelledby="readiness-title" className="space-y-3">
+              <h2 id="readiness-title" className="font-heading text-base font-semibold">
+                Instance readiness
+              </h2>
+              <dl className="divide-y border-y text-sm leading-6">
+                <div className="py-2">
+                  <dt className="font-medium">Live catalogue</dt>
+                  <dd>
+                    {!readiness.activeLocations
+                      ? "No active locations. Install and review the jurisdiction catalogue first."
+                      : !readiness.activeReal
+                        ? "No active real brokers. Practice entries do not count."
+                        : `${readiness.activeReal} active real ${readiness.activeReal === 1 ? "entry" : "entries"}. Check each goal, method and location separately.`}{" "}
+                    <Link href="/availability" className="underline">
+                      Check user options
+                    </Link>
+                  </dd>
+                </div>
+                <div className="py-2">
+                  <dt className="font-medium">Germany · personal posting</dt>
+                  <dd>
+                    {readiness.germanyAvailable} of {readiness.germanyTotal} available ·{" "}
+                    {readiness.germanyMissing} not installed ·{" "}
+                    {readiness.germanyTotal -
+                      readiness.germanyAvailable -
+                      readiness.germanyMissing}{" "}
+                    inactive or blocked.{" "}
+                    {readiness.germanTextReview &&
+                      "Some templates are not in German. Obtain human approval for any translation before publishing. "}
+                    <Link href="/admin/brokers/germany" className="underline">
+                      Review routes and letters
+                    </Link>
+                  </dd>
+                </div>
+                {email !== null && (
+                  <div className="py-2">
+                    <dt className="font-medium">External broker email</dt>
+                    <dd>
+                      {email
+                        ? "Instance switches on. Each recipient and message still needs separate checks."
+                        : "Off. Manual submissions are separate."}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          )}
           <section aria-labelledby="catalogue-title">
             <h2
               id="catalogue-title"

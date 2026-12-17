@@ -87,6 +87,7 @@ async function publication(
           id: letter.template.id,
           key: letter.template.key,
           versionId: letter.version.id,
+          locale: letter.version.locale,
           version: letter.version.version,
         }
       : null,
@@ -132,6 +133,27 @@ export async function getGermanyPostalPreview(
 
 /** One operator view of the same routes that a confirmed German profile could
  * select. A matching slug alone says nothing about a local record's provenance. */
+export async function catalogueReadiness(actor: ActorContext) {
+  requireInventoryAccess(actor);
+  const [activeLocations, activeReal, routes] = await Promise.all([
+    prisma.jurisdiction.count({ where: { isActive: true } }),
+    prisma.broker.count({
+      where: { isActive: true, isDemoData: false, deletedAt: null },
+    }),
+    listGermanyReadiness(actor),
+  ]);
+  return {
+    activeLocations,
+    activeReal,
+    germanyAvailable: routes.filter((row) => row.status === "Available").length,
+    germanyMissing: routes.filter((row) => row.status === "Not installed").length,
+    germanyTotal: routes.length,
+    germanTextReview: routes.some(
+      (row) => row.template && row.template.locale.split("-")[0] !== "de"
+    ),
+  };
+}
+
 export async function listGermanyReadiness(actor: ActorContext) {
   requireInventoryAccess(actor);
   const [initial, rows] = await Promise.all([
