@@ -49,6 +49,7 @@ export async function originalSubmission(
           sentAt,
           snapshotId: deadlineSnapshotId ?? { not: null },
         },
+        orderBy: { id: "asc" },
         select: { snapshotId: true },
       });
   const snapshotId = deadlineSnapshotId ?? email?.snapshotId;
@@ -68,6 +69,8 @@ export async function originalSubmission(
             },
           }),
     },
+    // Snapshot version is unique within a request, including imported ties.
+    orderBy: { version: "asc" },
     select: {
       id: true,
       variables: true,

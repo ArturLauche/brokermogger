@@ -440,6 +440,73 @@ describe("persisted response clocks and recorded receipts", () => {
     }
   });
 
+  it.each(["postal", "email"] as const)(
+    "selects deterministic original %s proof when imported timestamps tie",
+    async (channel) => {
+      const f = await prepared();
+      const sentAt = new Date(f.today);
+      // Import only legacy proof metadata in reverse preference order. The first
+      // accepted ledger attempt has the higher ID. No provider is contacted.
+      const manual = channel === "postal";
+      const snapshotIds: string[] = [];
+      for (const version of [3, 2]) {
+        const snapshot = await testPrisma.requestSnapshot.create({
+          data: {
+            removalRequestId: f.requestId,
+            version,
+            variables: { followUpNumber: "0" },
+            contentHash: "synthetic",
+            identifierDigest: "synthetic",
+          },
+        });
+        snapshotIds.push(snapshot.id);
+        if (manual) {
+          await testPrisma.manualSubmission.create({
+            data: {
+              snapshotId: snapshot.id,
+              removalRequestId: f.requestId,
+              recordedByUserId: f.user.id,
+              submittedOn: sentAt,
+            },
+          });
+        } else {
+          await testPrisma.outboundEmail.create({
+            data: {
+              id: `${version === 3 ? "z" : "a"}-${randomUUID()}`,
+              userId: f.user.id,
+              removalRequestId: f.requestId,
+              purpose: "BROKER_REQUEST",
+              provider: "RESEND",
+              dispatchState: "ACCEPTED",
+              sentAt,
+              snapshotId: snapshot.id,
+              attempt: version === 3 ? 1 : 2,
+              toAddressEnc: "synthetic",
+              toAddressMasked: "synthetic",
+              toAddressHash: "synthetic",
+              fromAddress: "desk@example.invalid",
+              subjectEnc: "synthetic",
+              bodyHash: "synthetic",
+            },
+          });
+        }
+      }
+      const where = { id: f.requestId };
+      await testPrisma.removalRequest.update({
+        where,
+        data: { deadlineSnapshotId: null, deadlineBasis: "LEGACY_ESTIMATE", sentAt },
+      });
+      const source = () => getRequestReceiptContext(f.actor, f.requestId);
+      expect(await source()).toMatchObject({ snapshotId: snapshotIds[1] });
+      await testPrisma.removalRequest.update({
+        where,
+        data: { deadlineSnapshotId: snapshotIds[0] },
+      });
+      expect(await source()).toMatchObject({ snapshotId: snapshotIds[0] });
+      expect(getMockOutbox()).toHaveLength(0);
+    }
+  );
+
   it("marks mock dispatch explicitly and cannot turn it into a real broker receipt", async () => {
     const f = await prepared(false);
     const [job] = await claimDueJobs("response-clock-mock", 1);
