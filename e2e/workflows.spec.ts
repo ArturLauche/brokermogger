@@ -89,8 +89,15 @@ test.describe("profile and household workflows", () => {
       ).toBeVisible();
       await expect(active.getByText("Another session", { exact: true })).toHaveCount(0);
       await expect(active.getByRole("button", { name: "Sign out here" })).toBeVisible();
+      // This device still has its original cookie: the server, not the proxy,
+      // redirects its revoked session to login without a return destination.
+      const revoked = await other.request.get("/requests/new", { maxRedirects: 0 });
+      expect(revoked.status()).toBe(307);
+      expect(new URL(revoked.headers().location!, baseURL).href).toBe(
+        new URL("/login", baseURL).href
+      );
       await other.goto("/settings/account");
-      await expect(other).toHaveURL(/\/login/);
+      await expect(other).toHaveURL("/login");
     } finally {
       await second.close();
     }

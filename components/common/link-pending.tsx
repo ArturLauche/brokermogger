@@ -8,11 +8,15 @@ import { LoaderCircleIcon } from "lucide-react";
 export function LinkPending({ children }: { children?: ReactNode }) {
   const { pending } = useLinkStatus();
   const icon = (
-    <LoaderCircleIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+    <LoaderCircleIcon
+      aria-hidden="true"
+      data-slot="link-pending-indicator"
+      className="size-4 motion-safe:animate-spin"
+    />
   );
-  // Mount the polite live region before activation, then change its text.
+  // Announce link activity without giving every idle link a page-status role.
   const announcement = (
-    <span role="status" className="sr-only">
+    <span aria-live="polite" aria-atomic="true" className="sr-only">
       {pending ? "Loading screen" : null}
     </span>
   );

@@ -4,9 +4,8 @@ import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers"
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
-test("keyboard navigation gives stable pending feedback without changing history or HTTP errors", async ({
+test("keyboard navigation gives stable pending feedback and preserves request history", async ({
   page,
-  request,
 }) => {
   const email = "navigate-" + randomUUID() + "@example.org";
   await signIn(page, email);
@@ -18,7 +17,25 @@ test("keyboard navigation gives stable pending feedback without changing history
     .getByRole("navigation", { name: "Main", exact: true })
     .getByRole("link", { name: "Requests", exact: true })
     .press("Enter");
-  await expect(page.getByRole("searchbox")).toBeVisible();
+  const requestFilter = page.getByRole("searchbox", {
+    name: "Broker name or request reference",
+    exact: true,
+  });
+  const brokerSearch = page.getByRole("searchbox", {
+    name: "Find a broker",
+    exact: true,
+  });
+  const expectRequestList = async () => {
+    await expect(page).toHaveURL("/requests");
+    await expect(requestFilter).toBeVisible();
+    await expect(requestFilter).toBeEditable();
+  };
+  const expectComposer = async () => {
+    await expect(page).toHaveURL("/requests/new");
+    await expect(brokerSearch).toBeVisible();
+    await expect(brokerSearch).toBeEditable();
+  };
+  await expectRequestList();
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -32,35 +49,46 @@ test("keyboard navigation gives stable pending feedback without changing history
     }
   );
   const primary = page.locator("main [data-slot=page-header] a[href='/requests/new']");
-  await expect(primary.getByRole("status")).toBeEmpty();
+  const announcement = primary.locator('[aria-live="polite"]');
+  const spinner = primary.locator('[data-slot="link-pending-indicator"]');
+  await expect(announcement).toBeEmpty();
+  await expect(spinner).toHaveCount(0);
   const before = await primary.boundingBox();
   expect(before).not.toBeNull();
   const activate = primary.press("Enter");
   try {
-    await expect(primary.getByRole("status")).toHaveText("Loading screen");
+    await expect(spinner).toBeVisible();
+    await expect(announcement).toHaveText("Loading screen");
     expect(await primary.boundingBox()).toEqual(before);
   } finally {
     release();
     await activate;
   }
-  await expect(
-    page.getByRole("heading", { name: "Start a privacy request" })
-  ).toBeVisible();
+  await expectComposer();
   await expect(page.getByText("Loading screen", { exact: true })).toHaveCount(0);
   await page.goBack();
-  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expectRequestList();
   await page.goForward();
-  await expect(
-    page.getByRole("heading", { name: "Start a privacy request" })
-  ).toBeVisible();
+  await expectComposer();
   await page.goto("/requests?cursor=not-a-valid-cursor");
   await expect(page.getByText("Invalid filters or page link")).toBeVisible();
   await page
     .getByRole("link", { name: "Reset filters and open first page" })
     .press("Enter");
-  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expectRequestList();
   expect((await page.goto("/requests/" + randomUUID()))?.status()).toBe(404);
-  const signedOut = await request.get("/requests/new", { maxRedirects: 0 });
-  expect([302, 303, 307, 308]).toContain(signedOut.status());
-  expect(new URL(signedOut.headers().location!, page.url()).pathname).toBe("/login");
+});
+
+test("signed-out navigation temporarily redirects to login with the full return destination", async ({
+  request,
+  baseURL,
+}) => {
+  const destination = "/requests/new?mode=practice";
+  const expectedLogin = new URL("/login", baseURL);
+  expectedLogin.searchParams.set("next", destination);
+  const signedOut = await request.get(destination, { maxRedirects: 0 });
+  expect(signedOut.status()).toBe(307);
+  expect(new URL(signedOut.headers().location!, signedOut.url()).href).toBe(
+    expectedLogin.href
+  );
 });
