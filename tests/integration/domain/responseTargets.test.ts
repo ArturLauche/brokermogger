@@ -500,7 +500,7 @@ describe("persisted response clocks and recorded receipts", () => {
       expect(await source()).toMatchObject({ snapshotId: snapshotIds[1] });
       await testPrisma.removalRequest.update({
         where,
-        data: { deadlineSnapshotId: snapshotIds[0] },
+        data: { deadlineSnapshotId: snapshotIds[0]! },
       });
       expect(await source()).toMatchObject({ snapshotId: snapshotIds[0] });
       expect(getMockOutbox()).toHaveLength(0);
