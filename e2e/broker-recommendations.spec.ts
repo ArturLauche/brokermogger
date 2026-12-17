@@ -81,6 +81,9 @@ test("checks routes before identity, resumes the goal and rechecks recipients an
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
+    await expect(
+      page.getByRole("option", { name: "Ask for data suppression" })
+    ).toHaveAttribute("value", "SUPPRESSION");
     await page.getByLabel("I want to").selectOption("OPT_OUT");
     await page.getByLabel("Country or US state").selectOption("US-CA");
     await page.getByRole("button", { name: "Check availability" }).press("Enter");
@@ -184,6 +187,116 @@ test("checks routes before identity, resumes the goal and rechecks recipients an
     ).toBeVisible();
     expect(external).toEqual([]);
   } finally {
+    await db.$disconnect();
+  }
+});
+
+test("keeps explicit recipient edits across directory refresh, reordering and search", async ({
+  page,
+}) => {
+  const db = new PrismaClient();
+  const fixture = randomUUID();
+  const search = fixture.slice(0, 8);
+  const email = `refresh-${fixture}@example.org`;
+  try {
+    const create = await syntheticCaliforniaRoutes(db, fixture);
+    const a = await create("Alpha", ["OPT_OUT"]);
+    const b = await create("Bravo", ["OPT_OUT"]);
+    const c = await create("Charlie", ["OPT_OUT"]);
+    await signIn(page, email);
+    await page.goto("/onboarding");
+    await fillProfile(page, email, "Synthetic requester");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto(
+      `/requests/new?type=OPT_OUT&search=${search}&brokers=${a.id},${b.id}`
+    );
+    const checkbox = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    const alpha = checkbox(a.legalName);
+    const bravo = checkbox(b.legalName);
+    const charlie = checkbox(c.legalName);
+    const find = page.getByLabel("Find a broker");
+    const refresh = page.getByRole("button", { name: "Refresh limits and routes" });
+    const checked = () =>
+      page
+        .locator("input[name=brokerId]:checked")
+        .evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value));
+    const revisions = () =>
+      page
+        .locator("input[name=routeRevision]")
+        .evaluateAll((inputs) =>
+          inputs.map((input) => (input as HTMLInputElement).value)
+        );
+    const detail = page.locator("input[name=identifierId]").first();
+    await expect(alpha).toBeChecked();
+    await expect(bravo).toBeChecked();
+    await alpha.press("Space");
+    await charlie.press("Space");
+    await detail.uncheck();
+    await find.fill("unfinished edit");
+    const chosen = await checked();
+    const previous = (await revisions())[chosen.indexOf(c.id)]!;
+    await db.broker.update({ where: { id: b.id }, data: { isActive: false } });
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: a.id },
+      data: { value: "https://example.org/new-alpha" },
+    });
+    await refresh.press("Enter");
+    await expect(bravo).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    await expect(alpha).not.toBeChecked();
+    await expect(charlie).toBeChecked();
+    await expect(detail).not.toBeChecked();
+    await expect(find).toHaveValue("unfinished edit");
+    expect(await checked()).toEqual([c.id]);
+    expect(await revisions()).toEqual([previous]);
+
+    // A formerly preselected broker reappears ahead of the checked result.
+    await db.broker.update({ where: { id: b.id }, data: { isActive: true } });
+    await refresh.click();
+    await expect(bravo).not.toBeChecked();
+    expect(await checked()).toEqual([c.id]);
+    expect(await revisions()).toEqual([previous]);
+    await charlie.press("Space");
+    await db.broker.update({ where: { id: a.id }, data: { isActive: false } });
+    await refresh.click();
+    await expect(alpha).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    await expect(bravo).not.toBeChecked();
+    expect(await checked()).toEqual([]);
+    expect(await revisions()).toEqual([]);
+
+    // A search writes the edited selection into the URL. It must not accept
+    // a replacement recipient that appeared since the checkmark was made.
+    await charlie.press("Space");
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: c.id },
+      data: { value: "https://example.org/new-charlie" },
+    });
+    await find.fill(search);
+    await find.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`brokers=${c.id}`));
+    await expect(charlie).not.toBeChecked();
+    await expect(detail).not.toBeChecked();
+    expect(await revisions()).toEqual([]);
+    await charlie.press("Space");
+    expect(await checked()).toEqual([c.id]);
+    expect(await revisions()).not.toContain(previous);
+    await detail.check();
+    await page.getByRole("button", { name: "Generate drafts" }).press("Enter");
+    await expect(page).toHaveURL(/\/review$/);
+    expect(
+      await db.removalRequest.findMany({
+        where: { brokerId: { in: [a.id, b.id, c.id] } },
+        select: { brokerId: true, approvedAt: true, sentAt: true },
+      })
+    ).toEqual([{ brokerId: c.id, approvedAt: null, sentAt: null }]);
+  } finally {
+    await db.broker.updateMany({
+      where: { slug: { startsWith: `deep-link-${fixture}-` } },
+      data: { isActive: false },
+    });
     await db.$disconnect();
   }
 });

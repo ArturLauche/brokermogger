@@ -5,7 +5,7 @@ export type RequestGoal = (typeof INITIAL_REQUEST_TYPES)[number];
 export const REQUEST_GOALS = {
   ACCESS: "Ask what data a broker has",
   DELETION: "Ask for deletion",
-  SUPPRESSION: "Stop marketing mail",
+  SUPPRESSION: "Ask for data suppression",
   OPT_OUT: "Opt out of sale or sharing",
   CORRECTION: "Correct inaccurate information",
   OBJECTION: "Object to processing",

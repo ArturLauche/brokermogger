@@ -82,6 +82,88 @@ async function saveIdentifier(
   }
 }
 
+test("a prelinked postal access draft works without JavaScript and still requires both choices", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const db = new PrismaClient();
+  const scenario = cases[0];
+  const email = `no-js-postal-${randomUUID()}@example.org`;
+  let activatedId: string | undefined;
+  try {
+    const url = process.env.DATABASE_URL!;
+    const plan = await importGermanyPostalRightsCatalogue(db, url);
+    if (plan.status === "eligible")
+      await importGermanyPostalRightsCatalogue(db, url, plan);
+    const broker = await db.broker.findUniqueOrThrow({ where: { slug: scenario.slug } });
+    expect(broker).toMatchObject({ isActive: false, productionSendingEnabled: false });
+    await signIn(page, email);
+    await page.goto("/onboarding");
+    await fillProfile(page, email, "Alex Sample");
+    await page.getByLabel("Country of residence").selectOption("DE");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await saveIdentifier(page, "EMPLOYER", scenario.matching, "Synthetic employer");
+    activatedId = broker.id;
+    await db.broker.update({ where: { id: broker.id }, data: { isActive: true } });
+    // Open the actual saved access link in a browser with scripting disabled.
+    await page.goto("/brokers/access");
+    const link = page.getByRole("link", { name: `Choose broker ${broker.legalName}` });
+    await expect(link).toBeVisible();
+    const href = await link.getAttribute("href");
+    if (!href) throw new Error("Missing access request link");
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL: baseURL!,
+      storageState: await page.context().storageState(),
+      viewport: { width: 360, height: 780 },
+    });
+    try {
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === baseURL
+          ? route.continue()
+          : route.abort()
+      );
+      const native = await context.newPage();
+      await native.goto("/brokers/access");
+      await expect(
+        native
+          .getByRole("link", { name: `Choose broker ${broker.legalName}` })
+          .or(native.getByText("The broker directory needs JavaScript", { exact: false }))
+      ).toBeVisible();
+      await native.goto(href);
+      const prepare = native.getByRole("button", { name: "Prepare access draft" });
+      const matching = native.getByLabel(scenario.matchingField);
+      const reply = native.getByLabel("Letter reply contact", { exact: true });
+      await expect(prepare).toBeEnabled();
+      await prepare.click();
+      await expect(matching).toBeFocused();
+      await matching.selectOption({ index: 1 });
+      await prepare.click();
+      await expect(reply).toBeFocused();
+      await reply.selectOption({ index: 1 });
+      await prepare.press("Enter");
+      await expect(native).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+      const id = new URL(native.url()).pathname.split("/")[2]!;
+      expect(await db.removalRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        brokerId: broker.id,
+        requestType: "ACCESS",
+        channel: "POSTAL",
+        approvedAt: null,
+        sentAt: null,
+      });
+      expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    if (activatedId)
+      await db.broker.update({ where: { id: activatedId }, data: { isActive: false } });
+    await db.$disconnect();
+  }
+});
+
 for (const scenario of cases) {
   test(`reviews and records the explicit reply contact for ${scenario.slug}`, async ({
     page,

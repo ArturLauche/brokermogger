@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { recordAudit } from "@/lib/audit/service";
-import { getOwnedProfile, addIdentifier } from "@/lib/db/repositories/profiles";
+import { addWorkflowIdentifier } from "@/lib/db/repositories/profiles";
 import { identifierInputSchema } from "@/lib/profiles/validation";
 import { presentedRoutesSchema } from "@/lib/requests/initial";
 import { redirect } from "next/navigation";
@@ -49,9 +48,7 @@ export async function addWorkflowDetail(
       value: formString(data, "value"),
       label: formString(data, "label"),
     });
-    const profile = await getOwnedProfile(actor, id);
-    assertCurrentProfileConsent(profile);
-    const result = await addIdentifier(actor, id, input);
+    const result = await addWorkflowIdentifier(actor, id, input);
     await recordAudit({
       actor,
       action: "identifier.created",

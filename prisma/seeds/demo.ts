@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, PublicationStatus } from "@prisma/client";
 import type { env } from "@/lib/config/env";
 import { ALL_SETTINGS } from "@/lib/config/systemSettings";
 import { seedBrokers } from "./brokers";
@@ -39,6 +39,105 @@ export function assertDemoTarget(
     throw new Error("Not the isolated synthetic demo.");
 }
 
+// A seed publication can legitimately have been superseded. Do not compare
+// editable text, but require each original version and a published successor
+// where the demo shipped a publication. Future-law drafts need no activation.
+type Version = { version: number; status: PublicationStatus };
+
+function hasVersions(actual: Version[], required: Version[]) {
+  return required.every((seed) =>
+    actual.some(
+      (row) =>
+        row.version === seed.version &&
+        (seed.status !== "PUBLISHED" ||
+          row.status === "PUBLISHED" ||
+          (row.status === "SUPERSEDED" &&
+            actual.some(
+              (later) => later.version > row.version && later.status === "PUBLISHED"
+            )))
+    )
+  );
+}
+
+async function hasDemoContents(tx: Prisma.TransactionClient) {
+  const versions = { select: { version: true, status: true } };
+  const jurisdiction = { select: { code: true } };
+  const [locations, settings, rules, templates, brokers] = await Promise.all([
+    tx.jurisdiction.count({
+      where: { code: { in: JURISDICTIONS.map((entry) => entry.code) } },
+    }),
+    tx.systemSetting.count({
+      where: { key: { in: ALL_SETTINGS.map((entry) => entry.key) } },
+    }),
+    tx.legalRule.findMany({
+      where: { deletedAt: null },
+      select: { key: true, jurisdiction, versions },
+    }),
+    tx.requestTemplate.findMany({
+      where: { deletedAt: null },
+      select: { key: true, jurisdiction, channel: true, requestType: true, versions },
+    }),
+    tx.broker.findMany({
+      where: { isDemoData: true, productionSendingEnabled: false, deletedAt: null },
+      select: {
+        slug: true,
+        aliases: { select: { alias: true } },
+        contactMethods: {
+          where: { deletedAt: null },
+          select: { type: true, value: true },
+        },
+        jurisdictionCoverage: { select: { jurisdiction } },
+        seedSources: { select: { sourceTitle: true } },
+      },
+    }),
+  ]);
+
+  return (
+    locations === JURISDICTIONS.length &&
+    settings === ALL_SETTINGS.length &&
+    LEGAL_RULES.every((seed) =>
+      rules.some(
+        (rule) =>
+          rule.key === seed.key &&
+          rule.jurisdiction.code === seed.jurisdictionCode &&
+          hasVersions(rule.versions, seed.versions)
+      )
+    ) &&
+    REQUEST_TEMPLATES.every((seed) =>
+      templates.some(
+        (template) =>
+          template.key === seed.key &&
+          template.jurisdiction?.code === (seed.jurisdictionCode ?? undefined) &&
+          template.channel === seed.channel &&
+          template.requestType === seed.requestType &&
+          hasVersions(template.versions, [seed.version])
+      )
+    ) &&
+    DEMO_BROKERS.every((seed) => {
+      const row = brokers.find((broker) => broker.slug === seed.slug);
+      return (
+        row &&
+        seed.aliases.every(({ alias }) =>
+          row.aliases.some((entry) => entry.alias === alias)
+        ) &&
+        seed.contactMethods.every(({ type, value }) =>
+          row.contactMethods.some(
+            (method) => method.type === type && method.value === value
+          )
+        ) &&
+        seed.coverage.every(({ jurisdictionCode }) =>
+          row.jurisdictionCoverage.some(
+            (coverage) => coverage.jurisdiction.code === jurisdictionCode
+          )
+        ) &&
+        seed.seedSources.every(({ sourceTitle }) =>
+          row.seedSources.some((source) => source.sourceTitle === sourceTitle)
+        )
+      );
+    })
+  );
+}
+
 // All normal seed writers stay out of app startup. Each writer owns transactions,
 // so serialize demo installations separately and refuse interrupted or foreign
 // catalogues rather than trying to repair existing data. The app and worker only
@@ -66,15 +165,7 @@ export async function installDemo(db: PrismaClient) {
           letters === REQUEST_TEMPLATES.length &&
           settings === ALL_SETTINGS.length &&
           brokers === DEMO_BROKERS.length &&
-          brokers ===
-            (await guard.broker.count({
-              where: {
-                slug: { in: DEMO_BROKERS.map((row) => row.slug) },
-                isDemoData: true,
-                productionSendingEnabled: false,
-                deletedAt: null,
-              },
-            }))
+          (await hasDemoContents(guard))
         )
           return "unchanged" as const;
         throw new Error("Refusing to seed a non-empty or incomplete demo database.");
@@ -84,6 +175,8 @@ export async function installDemo(db: PrismaClient) {
       await seedRequestTemplates(db);
       await seedBrokers(db);
       await seedSystemSettings(db);
+      if (!(await hasDemoContents(guard)))
+        throw new Error("Incomplete demo installation.");
       return "installed" as const;
     },
     { timeout: 120_000 }

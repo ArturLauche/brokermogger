@@ -353,14 +353,12 @@ export default async function NewRequestPage({
           search: params.search ?? "",
           selectionNotice,
           hasMatches: directory.items.length > 0,
-          revision: JSON.stringify({
+          // Only navigation can change intent. Eligibility, inferred defaults
+          // and result order can all change during a refresh of this same link.
+          intent: JSON.stringify({
             mode,
             type: params.type,
-            requestType: context?.requestType,
-            search: params.search,
-            cursor: params.cursor,
-            brokers: params.brokers,
-            selected: directory.selected.map((broker) => broker.id),
+            brokers: [...validIds].sort(),
           }),
         }}
         initial={{

@@ -3,7 +3,13 @@
 import type { GenerationBudget } from "@/lib/db/repositories/requestGeneration";
 import { DETAIL_NAMES, DetailDialog } from "./detail-dialog";
 import type { DetailKind } from "./actions";
-import { useActionState, useOptimistic, useState, useTransition } from "react";
+import {
+  useActionState,
+  useOptimistic,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { IdentifierType, RequestType, RequestChannel } from "@prisma/client";
@@ -32,6 +38,8 @@ import {
   type WorkflowState,
 } from "./actions";
 import { ListNavigation } from "@/components/common/list-navigation";
+
+const subscribeHydration = () => () => {};
 
 export function WorkflowForm({
   initial,
@@ -70,7 +78,7 @@ export function WorkflowForm({
     search: string;
     selectionNotice: string | null;
     hasMatches: boolean;
-    revision: string;
+    intent: string;
   };
 }) {
   const router = useRouter();
@@ -95,11 +103,12 @@ export function WorkflowForm({
     matching: string;
     reply: string;
   }>();
-  // A refresh may change the recipient behind an unchanged broker ID. Keep the
-  // revision the person saw; never silently carry their checkmark to a new route.
-  const snapshot = (ids: string[]) => ({
-    revision: directory.revision,
-    ids,
+  // A directory refresh is not a new deep link. Preserve even an explicit
+  // empty selection, and remember the route each checkmark actually referred to.
+  const snapshot = (ids: string[], notice: string | null = null) => ({
+    intent: directory.intent,
+    requestType: initial.requestType,
+    notice,
     routes: new Map(
       brokers
         .filter((item) => ids.includes(item.id))
@@ -110,23 +119,45 @@ export function WorkflowForm({
     snapshot(initial.brokerIds.split(",").filter(Boolean))
   );
   const [searchEdit, setSearchEdit] = useState<{ revision: string; value: string }>();
+  const searchRevision = JSON.stringify([
+    directory.intent,
+    directory.search,
+    directory.cursor,
+  ]);
   const search =
-    searchEdit?.revision === directory.revision ? searchEdit.value : directory.search;
-  const localIds =
-    selection.revision === directory.revision
-      ? selection.ids
-      : initial.brokerIds.split(",").filter(Boolean);
+    searchEdit?.revision === searchRevision ? searchEdit.value : directory.search;
+  const newLink = selection.intent !== directory.intent;
+  const newType = selection.requestType !== initial.requestType;
+  const localIds = newLink
+    ? initial.brokerIds.split(",").filter(Boolean)
+    : [...selection.routes.keys()];
   const availableSelection = brokers.filter(
     (broker) =>
       localIds.includes(broker.id) &&
-      (!selection.routes.has(broker.id) ||
-        selection.routes.get(broker.id) === broker.revision)
+      // Paging/search can write the current selection into a new URL. An
+      // already checked recipient must still pass its previous revision check.
+      ((newLink && (newType || !selection.routes.has(broker.id))) ||
+        (!newType && selection.routes.get(broker.id) === broker.revision))
   );
   const hasMixedPostalSelection =
     availableSelection.length > 1 &&
     availableSelection.some((broker) => broker.postalRightMatchingDetail);
   const selectedRoutes = hasMixedPostalSelection ? [] : availableSelection;
   const selectedBrokers = selectedRoutes.map(({ id }) => id);
+  const dropped = localIds.length > selectedBrokers.length;
+  if (newLink || newType || dropped) {
+    // Forget dropped checks permanently, even if a route later reappears.
+    setSelection(
+      snapshot(
+        selectedBrokers,
+        hasMixedPostalSelection
+          ? "Select this postal broker by itself."
+          : dropped
+            ? "A selected broker changed or is no longer available. Check the current route and choose again."
+            : null
+      )
+    );
+  }
   const scopedRoute = selectedRoutes[0]?.postalRightMatchingDetail;
   const scopedBrokerId = selectedBrokers[0] ?? "";
   const postalChoices =
@@ -179,6 +210,18 @@ export function WorkflowForm({
         : !identifiers.some(checkedIdentifier)
           ? "Select a matching detail to include."
           : null;
+  // Before hydration, both required selects are validated natively. Their
+  // values cannot update React state with scripts off. Server checks still run.
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    () => true,
+    () => false
+  );
+  const nativePostalForm =
+    !hydrated &&
+    !!scopedRoute &&
+    matchingOptions.length > 0 &&
+    (replyOptions.length > 0 || allowPrivateReply);
   const tooMany = selectedRoutes.length > budget.maximum;
   const addDetail = (kind: DetailKind, returnTo: string) => (
     <Button
@@ -208,12 +251,7 @@ export function WorkflowForm({
       ? `${label} (${index + 1})`
       : label;
   };
-  const selectionNotice = hasMixedPostalSelection
-    ? "Select this postal broker by itself."
-    : directory.selectionNotice ||
-      (localIds.length > selectedBrokers.length
-        ? "A selected broker changed or is no longer available. Check the current route and choose again."
-        : null);
+  const selectionNotice = selection.notice ?? directory.selectionNotice;
   const toggle = (values: string[], value: string) =>
     values.includes(value) ? values.filter((id) => id !== value) : [...values, value];
   const filters = {
@@ -410,7 +448,7 @@ export function WorkflowForm({
                       value={search}
                       onChange={(event) =>
                         setSearchEdit({
-                          revision: directory.revision,
+                          revision: searchRevision,
                           value: event.target.value,
                         })
                       }
@@ -743,7 +781,9 @@ export function WorkflowForm({
                   ? "No drafts left right now."
                   : tooMany
                     ? `Select at most ${budget.maximum}. Your selections are still here.`
-                    : prerequisite}
+                    : nativePostalForm
+                      ? "Choose both matching and reply details above."
+                      : prerequisite}
               </p>
               <p className="text-muted-foreground">
                 Preparing a draft shares nothing with a broker. Check the recipient,
@@ -774,7 +814,7 @@ export function WorkflowForm({
                 pending ||
                 searching ||
                 !requestType ||
-                Boolean(prerequisite) ||
+                (Boolean(prerequisite) && !nativePostalForm) ||
                 tooMany ||
                 !types.length ||
                 !identifiers.length ||

@@ -59,6 +59,54 @@ describe("opt-in Docker practice catalogue", () => {
     });
   });
 
+  it("rejects replaced identities and missing broker children, without repairing them", async () => {
+    await installDemo(db);
+    const setting = await db.systemSetting.findFirstOrThrow();
+    await db.systemSetting.update({
+      where: { key: setting.key },
+      data: { key: "unrelated-setting" },
+    });
+    await expect(installDemo(db)).rejects.toThrow("incomplete");
+    await db.systemSetting.update({
+      where: { key: "unrelated-setting" },
+      data: { key: setting.key },
+    });
+
+    const contact = await db.brokerContactMethod.findFirstOrThrow();
+    await db.brokerContactMethod.update({
+      where: { id: contact.id },
+      data: { value: "unrelated@example.invalid" },
+    });
+    await expect(installDemo(db)).rejects.toThrow("incomplete");
+    await db.brokerContactMethod.update({
+      where: { id: contact.id },
+      data: { value: contact.value, deletedAt: new Date() },
+    });
+    await expect(installDemo(db)).rejects.toThrow("incomplete");
+    expect(
+      (await db.brokerContactMethod.findUniqueOrThrow({ where: { id: contact.id } }))
+        .deletedAt
+    ).not.toBeNull();
+    expect(await db.outboundEmail.count()).toBe(0);
+  });
+
+  it.each(["rule", "letter"] as const)(
+    "refuses missing %s publications even with all parent rows",
+    async (kind) => {
+      await installDemo(db);
+      const where = { status: "PUBLISHED" } as const;
+      const data = { status: "SUPERSEDED" } as const;
+      if (kind === "rule") await db.legalRuleVersion.updateMany({ where, data });
+      else await db.requestTemplateVersion.updateMany({ where, data });
+      await expect(installDemo(db)).rejects.toThrow("incomplete");
+      expect(
+        kind === "rule"
+          ? await db.legalRuleVersion.count({ where })
+          : await db.requestTemplateVersion.count({ where })
+      ).toBe(0);
+    }
+  );
+
   it("advertises only fictional practice in the clean demo and only reviewed routes after explicit operator setup", async () => {
     await installDemo(db);
     const check = (area: string, type: string) => {
