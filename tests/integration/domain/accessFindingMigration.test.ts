@@ -29,6 +29,7 @@ it("keeps historical access replies and sealed letters unchanged without inferri
       });
 
       const request = await client.removalRequest.create({
+        select: { id: true },
         data: {
           userId: user.id,
           profileId: profile.id,
