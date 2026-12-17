@@ -127,11 +127,19 @@ test("a prelinked postal access draft works without JavaScript and still require
       );
       const native = await context.newPage();
       await native.goto("/brokers/access");
-      await expect(
-        native
-          .getByRole("link", { name: `Choose broker ${broker.legalName}` })
-          .or(native.getByText("The broker directory needs JavaScript", { exact: false }))
-      ).toBeVisible();
+      // Text selectors skip noscript descendants, even with scripts disabled.
+      // Depending on streaming, the server can also return the directory directly.
+      const notice = native.locator('main noscript [role="status"]');
+      if (await notice.count()) {
+        await expect(notice).toBeVisible();
+        expect(await notice.innerText()).toContain(
+          "open a saved access request link directly"
+        );
+      } else {
+        await expect(
+          native.getByRole("link", { name: `Choose broker ${broker.legalName}` })
+        ).toBeVisible();
+      }
       await native.goto(href);
       const prepare = native.getByRole("button", { name: "Prepare access draft" });
       const matching = native.getByLabel(scenario.matchingField);
