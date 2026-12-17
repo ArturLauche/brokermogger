@@ -49,7 +49,9 @@ test("keyboard navigation gives stable pending feedback and preserves request hi
     }
   );
   const primary = page.locator("main [data-slot=page-header] a[href='/requests/new']");
-  const announcement = primary.locator('[aria-live="polite"]');
+  const announcement = page.locator(
+    '[data-slot="navigation-announcement"][aria-live="polite"]'
+  );
   const spinner = primary.locator('[data-slot="link-pending-indicator"]');
   await expect(announcement).toBeEmpty();
   await expect(spinner).toHaveCount(0);
@@ -59,13 +61,14 @@ test("keyboard navigation gives stable pending feedback and preserves request hi
   try {
     await expect(spinner).toBeVisible();
     await expect(announcement).toHaveText("Loading screen");
+    await expect(primary).toHaveAccessibleName("Start a new request");
     expect(await primary.boundingBox()).toEqual(before);
   } finally {
     release();
     await activate;
   }
   await expectComposer();
-  await expect(page.getByText("Loading screen", { exact: true })).toHaveCount(0);
+  await expect(announcement).toBeEmpty();
   await page.goBack();
   await expectRequestList();
   await page.goForward();
