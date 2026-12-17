@@ -87,6 +87,17 @@ function AccessRoute({ item, jurisdiction }: { item: Suggestion; jurisdiction: s
           <ExternalLink href={item.sourceUrl}>Route source</ExternalLink>
           <span>Method reviewed {formatIsoDate(item.methodReviewedAt)}</span>
         </div>
+        {item.needsEmployer && (
+          <p>
+            Add the person’s employer name in the next step so this broker can match the
+            record.
+          </p>
+        )}
+        {item.needsReplyContact && (
+          <p>
+            A reply contact is also needed. You can add a postal address in the next step.
+          </p>
+        )}
         {item.choice.sourceReviewDue ? (
           <p>Source review due. Check the broker’s instructions before submitting.</p>
         ) : null}

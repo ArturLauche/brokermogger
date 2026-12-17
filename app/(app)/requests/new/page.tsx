@@ -11,8 +11,11 @@ import {
   getInitialBrokerContext,
   listBrokersForChoice,
   listEligibleContextsForBroker,
+  suggestedRequestType,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
+import { goalPath } from "@/lib/requests/goals";
+import { getGenerationBudget } from "@/lib/db/repositories/requestGeneration";
 import { hasRequestIdentity } from "@/lib/requests/identity";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
 import { isCompanyNameIdentifier } from "@/lib/brokers/requirements";
@@ -63,10 +66,17 @@ export default async function NewRequestPage({
         <Alert>
           <AlertTitle>A profile is required</AlertTitle>
           <AlertDescription>
-            <Link className="underline" href="/onboarding">
+            <Link
+              className="underline"
+              href={goalPath("/onboarding", params.type, params.mode)}
+            >
               Set up your profile
             </Link>{" "}
-            before you can start a request.
+            before you can start a request. Or{" "}
+            <Link className="underline" href="/availability">
+              check routes without sharing personal details
+            </Link>
+            .
           </AlertDescription>
         </Alert>
       </div>
@@ -85,7 +95,11 @@ export default async function NewRequestPage({
             {error.message}{" "}
             <Link
               className="underline"
-              href={profile.kind === "SELF" ? "/onboarding" : "/household"}
+              href={
+                profile.kind === "SELF"
+                  ? goalPath("/onboarding", params.type, params.mode)
+                  : "/household"
+              }
             >
               {profile.kind === "SELF" ? "Finish setup" : "Review household consent"}
             </Link>
@@ -129,7 +143,8 @@ export default async function NewRequestPage({
           route: params.route,
         })
       : null;
-    initialContext = access?.initial ?? (await getInitialBrokerContext(profile));
+    initialContext =
+      access?.initial ?? (await getInitialBrokerContext(profile, "current"));
   } catch (error) {
     if (!isAppError(error)) throw error;
     if (discovering && ["VALIDATION_FAILED", "CONFLICT"].includes(error.code))
@@ -169,7 +184,10 @@ export default async function NewRequestPage({
   }
   if (
     (params.brokers !== undefined && typeof params.brokers !== "string") ||
-    (params.type !== undefined && typeof params.type !== "string")
+    (params.type !== undefined && typeof params.type !== "string") ||
+    (params.mode !== undefined &&
+      params.mode !== "recommended" &&
+      params.mode !== "practice")
   )
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const { resolved, types } = initialContext;
@@ -188,20 +206,21 @@ export default async function NewRequestPage({
   const linkedContexts = linkedBrokerId
     ? await listEligibleContextsForBroker(initialContext, linkedBrokerId, mode)
     : [];
-  const defaultLinkedContext = linkedContexts.find(
-    (choice) => choice.requestType === types[0]
-  );
-  const inferredContext =
-    !defaultLinkedContext && linkedContexts.length === 1 ? linkedContexts[0] : undefined;
-  const typeOptions =
-    !defaultLinkedContext && linkedContexts.length > 1 ? linkedContexts : [];
+  const inferredContext = linkedContexts.length === 1 ? linkedContexts[0] : undefined;
+  const typeOptions = linkedContexts.length > 1 ? linkedContexts : [];
+  const explicit = types.find((type) => type === params.type);
+  const unavailableType = parsedType.success && !explicit;
+  const fresh = !access && params.type === undefined && requested.length === 0;
+  const [suggested, budget] = await Promise.all([
+    fresh ? suggestedRequestType(initialContext, mode) : undefined,
+    getGenerationBudget(actor),
+  ]);
+  const intended = explicit ?? suggested;
   const context =
     access?.context ??
-    defaultLinkedContext ??
     inferredContext ??
-    (await selectBrokerChoiceContext(initialContext, parsedType.data));
-  const unavailableType = parsedType.success && context?.requestType !== parsedType.data;
-  const preselected = unavailableType || typeOptions.length ? [] : validIds;
+    (intended ? await selectBrokerChoiceContext(initialContext, intended) : null);
+  const preselected = context && !typeOptions.length ? validIds : [];
   const result = access
     ? {
         ok: true as const,
@@ -224,15 +243,20 @@ export default async function NewRequestPage({
     ).values(),
   ];
   const selectionNotice = [
-    unavailableType
-      ? "The request type in that link is not available for this profile. Choose a request type below, then select brokers again."
-      : params.type && !parsedType.success
-        ? "The request type in that link was not recognised. Choose a request type below before continuing."
-        : null,
+    fresh && !suggested && types.length
+      ? mode === "practice"
+        ? "No practice route found in the initial check. Choose a goal to browse more pages, or return to reviewed brokers."
+        : "No reviewed route found in the initial check. Choose a goal to browse all matching pages, or try fictional brokers."
+      : unavailableType
+        ? "The request type in that link is not available for this profile. Choose a request type below, then select brokers again."
+        : params.type && !parsedType.success
+          ? "The request type in that link was not recognised. Choose a request type below before continuing."
+          : null,
     inferredContext && directory.selected.length
       ? `The request type for the linked broker was set to ${REQUEST_TYPE_LABELS[inferredContext.requestType]}.`
       : null,
     !unavailableType &&
+    (params.type === undefined || parsedType.success) &&
     !typeOptions.length &&
     requested.length > directory.selected.length
       ? "Some brokers selected earlier are no longer available for this profile, request type or mode, or you reached the selection limit. Please check the list below."
@@ -322,6 +346,7 @@ export default async function NewRequestPage({
             : null
         }
         mode={mode}
+        budget={budget}
         directory={{
           nextCursor: directory.nextCursor,
           cursor: params.cursor ?? "",
@@ -360,6 +385,7 @@ export default async function NewRequestPage({
         }))}
         brokers={brokers.map((broker) => ({
           id: broker.id,
+          revision: "revision" in broker ? broker.revision : broker.route,
           label: `${broker.legalName}${broker.isDemoData ? " (demo)" : ""}`,
           ...broker.choice,
         }))}

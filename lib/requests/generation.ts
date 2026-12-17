@@ -1,3 +1,4 @@
+import { brokerChoice } from "@/lib/brokers/choices";
 import { randomUUID } from "node:crypto";
 
 import type { RequestType } from "@prisma/client";
@@ -29,8 +30,8 @@ import { findAccountCreatedAt } from "@/lib/db/repositories/account";
 import {
   findPublishedTemplate,
   getBrokersWithContacts,
-  listActiveJurisdictions,
-  listPublishedLegalRules,
+  getInitialBrokerContext,
+  selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { getOwnedProfile } from "@/lib/db/repositories/profiles";
 import { prepareOwnedSendingIdentity } from "@/lib/db/repositories/inboundMailboxes";
@@ -42,11 +43,7 @@ import {
   countRequestsForBrokers,
   listRejectedBrokerIds,
 } from "@/lib/db/repositories/requests";
-import {
-  primaryRuleForType,
-  resolveJurisdiction,
-  ruleSupportsRequestType,
-} from "@/lib/jurisdiction/resolve";
+import { primaryRuleForType, ruleSupportsRequestType } from "@/lib/jurisdiction/resolve";
 import { countryDisplayName } from "@/lib/jurisdiction/types";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -69,10 +66,11 @@ import {
   requireAccessSuggestion,
   type AccessSelection,
 } from "@/lib/db/repositories/accessSuggestions";
-import { workflowSchema } from "./initial";
+import { workflowSchema, type PresentedRoutes } from "./initial";
 
 import {
   deliveryVariables,
+  routeRevision,
   recipientDigest,
   sendingIdentityVariables,
   formatIdentifierList,
@@ -94,7 +92,8 @@ export async function prepareRequestDrafts(
     id: string;
     reference: string | null;
     postalReply?: PostalReply | undefined;
-  }
+  },
+  presented?: PresentedRoutes
 ) {
   requirePermission(actor, "request:create", { ownerUserId: actor.userId });
   const input = parseWithSchema(workflowSchema, raw);
@@ -116,22 +115,14 @@ export async function prepareRequestDrafts(
   const profile = await getOwnedProfile(actor, input.profileId);
   assertCurrentProfileConsent(profile);
 
-  // An access suggestion may have just observed a publication from another
-  // process. Do not fall back to a directory cache while preparing its draft.
-  const read = input.requestType === "ACCESS" ? "current" : "cached";
-  const [jurisdictions, rules] = await Promise.all([
-    listActiveJurisdictions(read),
-    listPublishedLegalRules(read),
-  ]);
-  const resolved = resolveJurisdiction(
-    {
-      countryCode: profile.countryCode,
-      region: profile.region,
-      residencyConfirmed: profile.residencyConfirmed,
-    },
-    jurisdictions,
-    rules
-  );
+  // Availability and the composer read current publications across processes.
+  // Never send a person back to an old directory cache when they prepare a draft.
+  const initial = await getInitialBrokerContext(profile, "current");
+  const { resolved } = initial;
+  const displayed = presented
+    ? await selectBrokerChoiceContext(initial, input.requestType)
+    : null;
+  const revisions = new Set(presented?.revisions);
 
   if (!ruleSupportsRequestType(resolved, input.requestType)) {
     throw new AppError({
@@ -171,6 +162,20 @@ export async function prepareRequestDrafts(
 
   const routes = brokerIds.map((brokerId) => {
     const broker = brokersById.get(brokerId)!;
+    if (
+      presented &&
+      (!displayed ||
+        revisions.size !== brokerIds.length ||
+        !brokerChoice(broker, displayed, presented.mode, new Date()) ||
+        !revisions.has(
+          routeRevision(broker, resolved.jurisdiction.id, input.requestType)
+        ))
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message:
+          "A selected route or recipient changed. Refresh the list and check the broker again. No drafts were created.",
+      });
     const coverage = assertBrokerRequestCompatible(
       broker,
       resolved.jurisdiction.id,
@@ -432,7 +437,8 @@ export async function prepareRequestDrafts(
 export async function generateRequests(
   actor: ActorContext,
   input: unknown,
-  access?: AccessSelection
+  access?: AccessSelection,
+  presented?: PresentedRoutes
 ) {
   if (access) {
     const chosen = parseWithSchema(workflowSchema, input);
@@ -447,7 +453,12 @@ export async function generateRequests(
       });
     await requireAccessSuggestion(actor, chosen.profileId, access);
   }
-  const { drafts, fairUse } = await prepareRequestDrafts(actor, input);
+  const { drafts, fairUse } = await prepareRequestDrafts(
+    actor,
+    input,
+    undefined,
+    presented
+  );
   if (access) {
     const draft = drafts[0]!;
     const { recipientDigest: recipient, deliveryDigest: delivery } =

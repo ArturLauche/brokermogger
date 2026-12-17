@@ -40,7 +40,8 @@ import {
   type BrokerChoiceContext,
   type BrokerChoiceMode,
 } from "@/lib/brokers/choices";
-import { SENDABLE_VERIFICATION } from "@/lib/brokers/sendable";
+import { routeRevision } from "@/lib/requests/rendering";
+import { SENDABLE_VERIFICATION, selectRequestDelivery } from "@/lib/brokers/sendable";
 import {
   GERMANY_POSTAL_RIGHTS,
   POSTAL_MATCHING_PROVENANCE,
@@ -350,7 +351,7 @@ function brokerChoiceContext(
   };
 }
 
-async function brokerEmailEnabled() {
+export async function brokerEmailEnabled() {
   // Mock is simulated and the sandbox provider redirects to the operator.
   if (!env.ALLOW_EXTERNAL_SENDING || env.EMAIL_PROVIDER !== "resend") return false;
   const setting = SETTINGS.sendingEnabledByAdmin;
@@ -372,8 +373,7 @@ export async function selectBrokerChoiceContext(
   initial: InitialBrokerContext,
   requestedType: string | undefined
 ): Promise<BrokerChoiceContext | null> {
-  const requestType =
-    initial.types.find((type) => type === requestedType) ?? initial.types[0];
+  const requestType = initial.types.find((type) => type === requestedType);
   return requestType
     ? brokerChoiceContext(initial, requestType, await brokerEmailEnabled())
     : null;
@@ -390,6 +390,7 @@ const DIRECTORY_SELECT = {
   id: true,
   createdAt: true,
   legalName: true,
+  tradingNames: true,
   category: true,
   isActive: true,
   isDemoData: true,
@@ -440,6 +441,84 @@ function directoryFilters(
         }
       : {}),
   };
+}
+
+/**
+ * Aggregate only the same public routes that can appear in the composer. Never
+ * load a profile, guess at a match, or treat a bounded scan as a complete count.
+ * One pass across the shared candidate set, not one full scan per request type.
+ */
+export async function availableBrokerChoices(
+  initial: InitialBrokerContext,
+  mode: BrokerChoiceMode = "recommended"
+) {
+  const emailEnabled = mode === "recommended" && (await brokerEmailEnabled());
+  const contexts = initial.types.map((type) =>
+    brokerChoiceContext(initial, type, emailEnabled)
+  );
+  const now = new Date();
+  const scanLimit = 300;
+  const rows = contexts.length
+    ? await prisma.broker.findMany({
+        where: {
+          OR: contexts.map((context) => brokerChoiceCandidates(context, mode, now)),
+        },
+        select: {
+          ...BROKER_READINESS_SELECT,
+          legalName: true,
+          seedSources: POSTAL_MATCHING_PROVENANCE,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: scanLimit + 1,
+      })
+    : [];
+  const truncated = rows.length > scanLimit;
+  const sample = rows.slice(0, scanLimit);
+  const choices = contexts.map((context) => {
+    let count = 0;
+    let reviewDue = 0;
+    const examples: {
+      name: string;
+      channel: RequestChannel;
+      reviewDue: boolean;
+      requirement: string | null;
+    }[] = [];
+    for (const row of sample) {
+      const match = brokerChoice(row, context, mode, now);
+      if (match) {
+        count++;
+        if (match.sourceReviewDue) reviewDue++;
+        if (examples.length < 3)
+          examples.push({
+            name: row.legalName,
+            channel: selectRequestDelivery(row).channel,
+            reviewDue: match.sourceReviewDue,
+            requirement:
+              match.postalRightMatchingDetail === "companyName"
+                ? "Employer and reply contact needed"
+                : match.postalRightMatchingDetail === "postalAddress"
+                  ? "Matching and reply addresses needed"
+                  : match.postalMatchingAddressRequired
+                    ? "Current postal address needed"
+                    : null,
+          });
+      }
+    }
+    return { type: context.requestType, count, reviewDue, examples };
+  });
+  return { choices, truncated };
+}
+
+/** A type is a suggestion only for a fresh visit, never for a link with an explicit intent. */
+export async function suggestedRequestType(
+  initial: InitialBrokerContext,
+  mode: BrokerChoiceMode = "recommended"
+) {
+  const { choices } = await availableBrokerChoices(initial, mode);
+  return (
+    choices.find((row) => row.count > row.reviewDue)?.type ??
+    choices.find((row) => row.count > 0)?.type
+  );
 }
 
 /** Public configuration only. Search and pages are bounded, without private fields. */
@@ -562,7 +641,13 @@ export async function listBrokersForChoice(
   const candidates = brokerChoiceCandidates(context, mode, now);
   const eligible = (row: ChoiceRow) => {
     const choice = brokerChoice(row, context, mode, now);
-    return choice ? { ...withBrokerReadiness(row, now), choice } : null;
+    return choice
+      ? {
+          ...withBrokerReadiness(row, now),
+          choice,
+          revision: routeRevision(row, context.jurisdictionId, context.requestType),
+        }
+      : null;
   };
   const where = { AND: [candidates, directoryFilters(input)] };
   // A chosen ID can be outside the search results or on an earlier page.
@@ -664,7 +749,7 @@ export async function getBrokersWithContacts(brokerIds: readonly string[]) {
     where: { id: { in: [...brokerIds] }, deletedAt: null },
     include: {
       contactMethods: { where: { deletedAt: null } },
-      jurisdictionCoverage: true,
+      jurisdictionCoverage: { include: { jurisdiction: { select: { isActive: true } } } },
       seedSources: POSTAL_MATCHING_PROVENANCE,
     },
   });

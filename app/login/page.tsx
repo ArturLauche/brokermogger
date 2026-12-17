@@ -6,6 +6,7 @@
  * errors come back as `?error=` because a redirect is the only way to report a
  * problem without client side state.
  */
+import Link from "next/link";
 import type { Metadata } from "next";
 
 import { SignInFrame } from "@/components/layout/sign-in";
@@ -53,6 +54,15 @@ export default async function LoginPage({
         </>
       }
     >
+      <p className="mb-4 text-sm">
+        <Link
+          href="/availability"
+          prefetch={false}
+          className="underline underline-offset-4"
+        >
+          Check request options without signing in
+        </Link>
+      </p>
       <form action={requestMagicLink} className="flex flex-col gap-4" noValidate>
         {nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
         <Field data-invalid={errorMessage !== null}>

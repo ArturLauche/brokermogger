@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth";
 import { secureCookiesEnabled } from "@/lib/auth/cookies";
+import { readGoal, goalPath } from "@/lib/requests/goals";
 import { ACTIVE_PROFILE_COOKIE } from "@/lib/profiles/active";
 import { saveOnboardingProfile } from "@/lib/profiles/onboarding";
 import { parseAdditionalOnboardingIdentifiers } from "@/lib/profiles/onboardingIdentifiers";
@@ -83,7 +84,10 @@ export async function saveOnboarding(
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
   });
-  if (result.completed) redirect("/dashboard");
+  if (result.completed) {
+    const goal = readGoal(formData.get("goal"));
+    redirect(goal ? goalPath("/requests/new", goal, formData.get("mode")) : "/dashboard");
+  }
   return {
     status: "success",
     code: null,

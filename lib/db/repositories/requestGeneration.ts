@@ -2,7 +2,14 @@ import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/cli
 
 import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import { selectRequestDelivery } from "@/lib/brokers/sendable";
-import { assertRenderedDelivery } from "@/lib/requests/rendering";
+import { assertRenderedDelivery, recipientDigest } from "@/lib/requests/rendering";
+import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
+import { findAccountCreatedAt } from "./account";
+import {
+  BULK_CREATE_WITHOUT_AGE_LIMIT,
+  MAX_BROKERS_PER_WORKFLOW,
+  isAccountTooNewForBulk,
+} from "@/lib/requests/fairUse";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
@@ -45,15 +52,11 @@ export interface PreparedDraft {
   snapshot: Omit<SnapshotInput, "removalRequestId" | "createdByUserId" | "version">;
 }
 
-/** All render work happens before this transaction; no partial batches or spent quota. */
-export async function createPreparedDrafts(
+function quotaWindows(
   actor: ActorContext,
-  drafts: PreparedDraft[],
-  limits: { requestsPerDay: number; requestsPerMonth: number }
-): Promise<string[]> {
-  requirePermission(actor, "request:create", { ownerUserId: actor.userId });
-  if (drafts.length === 0) return [];
-  const now = new Date();
+  limits: { requestsPerDay: number; requestsPerMonth: number },
+  now: Date
+) {
   const bucket = (policy: typeof requestCreatePerUserDay, limit: number) => ({
     scope: policy.scope,
     key: hashContextValue(
@@ -67,6 +70,83 @@ export async function createPreparedDrafts(
     windowSeconds: policy.windowSeconds,
     limit,
   });
+
+  return {
+    rollingSince: new Date(now.getTime() - 30 * 86_400_000),
+    daily: bucket(requestCreatePerUserDay, limits.requestsPerDay),
+    monthly: bucket(requestCreatePerUserMonth, limits.requestsPerMonth),
+  };
+}
+
+export type GenerationBudget = Awaited<ReturnType<typeof getGenerationBudget>>;
+
+/** Advisory only. Mirror the reservation's fixed buckets AND persisted request
+ * floors. Do not send bucket hashes, account metadata or precise reset claims. */
+export async function getGenerationBudget(actor: ActorContext) {
+  requirePermission(actor, "request:create", { ownerUserId: actor.userId });
+  const [limits, createdAt, minimumAgeHours] = await Promise.all([
+    getEffectiveFairUse(actor.userId),
+    findAccountCreatedAt(actor.userId),
+    getSetting("fairUseAccountAgeHoursForBulk"),
+  ]);
+  const now = new Date();
+  const newAccount = isAccountTooNewForBulk({ createdAt, minimumAgeHours, now });
+  const cap = newAccount ? BULK_CREATE_WITHOUT_AGE_LIMIT : MAX_BROKERS_PER_WORKFLOW;
+  if (!env.RATE_LIMIT_ENABLED)
+    return {
+      maximum: Math.min(cap, limits.requestsPerDay, limits.requestsPerMonth),
+      newAccount,
+      daily: null,
+      monthly: null,
+    };
+  const { daily, monthly, rollingSince } = quotaWindows(actor, limits, now);
+  const scope = { userId: actor.userId, deletedAt: null };
+  const [today, recent, buckets] = await prisma.$transaction(
+    [
+      prisma.removalRequest.count({
+        where: { ...scope, createdAt: { gte: daily.windowStart } },
+      }),
+      prisma.removalRequest.count({
+        where: { ...scope, createdAt: { gte: rollingSince } },
+      }),
+      prisma.rateLimitBucket.findMany({
+        where: {
+          OR: [daily, monthly].map(({ scope, key, windowStart }) => ({
+            scope,
+            key,
+            windowStart,
+          })),
+        },
+        select: { scope: true, count: true },
+      }),
+    ],
+    { isolationLevel: "RepeatableRead" }
+  );
+  const remaining = (policy: typeof daily, floor: number) =>
+    Math.max(
+      0,
+      policy.limit -
+        Math.max(floor, buckets.find((row) => row.scope === policy.scope)?.count ?? 0)
+    );
+  const perDay = remaining(daily, today);
+  const perMonth = remaining(monthly, recent);
+  return {
+    maximum: Math.min(cap, perDay, perMonth),
+    newAccount,
+    daily: perDay,
+    monthly: perMonth,
+  };
+}
+
+/** All render work happens before this transaction; no partial batches or spent quota. */
+export async function createPreparedDrafts(
+  actor: ActorContext,
+  drafts: PreparedDraft[],
+  limits: { requestsPerDay: number; requestsPerMonth: number }
+): Promise<string[]> {
+  requirePermission(actor, "request:create", { ownerUserId: actor.userId });
+  if (drafts.length === 0) return [];
+  const now = new Date();
 
   try {
     return await prisma.$transaction(
@@ -122,6 +202,19 @@ export async function createPreparedDrafts(
             });
           assertBrokerRequestCompatible(broker, draft.jurisdictionId, draft.requestType);
           assertRenderedDelivery(draft.snapshot.variables, selectRequestDelivery(broker));
+          if (
+            draft.snapshot.variables.recipientDigest !==
+            recipientDigest({
+              broker,
+              jurisdictionId: draft.jurisdictionId,
+              requestType: draft.requestType,
+            })
+          )
+            throw new AppError({
+              code: "CONFLICT",
+              message:
+                "The broker or verification changed while preparing this letter. Review the current route.",
+            });
         }
 
         // A catalogue change between rendering and persistence must leave no partial
@@ -140,9 +233,7 @@ export async function createPreparedDrafts(
             {
               userId: actor.userId,
               requestedCount: drafts.length,
-              rollingSince: new Date(now.getTime() - 30 * 86_400_000),
-              daily: bucket(requestCreatePerUserDay, limits.requestsPerDay),
-              monthly: bucket(requestCreatePerUserMonth, limits.requestsPerMonth),
+              ...quotaWindows(actor, limits, now),
             },
             tx
           );

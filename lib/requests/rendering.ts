@@ -9,7 +9,11 @@ import {
   contactVerificationComplete,
   type ReadinessContact,
 } from "@/lib/brokers/readiness";
-import { preferredContact, type RequestDelivery } from "@/lib/brokers/sendable";
+import {
+  preferredContact,
+  selectRequestDelivery,
+  type RequestDelivery,
+} from "@/lib/brokers/sendable";
 import { AppError } from "@/lib/core/errors";
 import { IDENTIFIER_TYPE_LABELS } from "./labels";
 
@@ -99,6 +103,20 @@ export function deliveryVariables(delivery: RequestDelivery) {
       })
     ),
   };
+}
+
+/** A stale-list fence, not authority to generate. The current policy must
+ * still accept the displayed broker, scope, right and delivery channel. */
+export function routeRevision(
+  broker: Parameters<typeof recipientDigest>[0]["broker"] & { id: string },
+  jurisdictionId: string,
+  requestType: RequestType
+) {
+  const recipient = recipientDigest({ broker, jurisdictionId, requestType });
+  const delivery = deliveryVariables(selectRequestDelivery(broker)).deliveryDigest;
+  return sha256Hex(
+    JSON.stringify([broker.id, jurisdictionId, requestType, recipient, delivery])
+  );
 }
 
 export function assertRenderedDelivery(

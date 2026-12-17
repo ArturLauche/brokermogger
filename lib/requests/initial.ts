@@ -14,6 +14,15 @@ export const INITIAL_REQUEST_TYPES = [
   "CONSENT_WITHDRAWAL",
 ] as const satisfies readonly RequestType[];
 
+export const presentedRoutesSchema = z.object({
+  mode: z.enum(["recommended", "practice"]),
+  revisions: z
+    .array(z.string().regex(/^[0-9a-f]{64}$/))
+    .min(1)
+    .max(MAX_BROKERS_PER_WORKFLOW),
+});
+export type PresentedRoutes = z.infer<typeof presentedRoutesSchema>;
+
 export const workflowSchema = z.object({
   profileId: entityIdSchema,
   requestType: z.enum(INITIAL_REQUEST_TYPES),

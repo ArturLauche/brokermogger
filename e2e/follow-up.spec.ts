@@ -53,11 +53,11 @@ test("sets, moves and cancels an inbox reminder, then reviews a separately appro
     await page.getByLabel("Country of residence").selectOption("DE");
     await page.getByRole("button", { name: "Finish setup" }).click();
     await expect(page).toHaveURL(/\/dashboard/);
-    await page.goto(`/requests/new?mode=practice&brokers=${broker.id}`);
+    await page.goto(`/requests/new?mode=practice&type=DELETION&brokers=${broker.id}`);
     await page.getByLabel(`${name} (demo)`, { exact: true }).check();
     await page.getByRole("button", { name: "Generate drafts" }).click();
-    await expect(page).toHaveURL(/\/requests\?created=1/);
-    await page.getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+    await page.getByRole("link", { name: "Return to request", exact: true }).click();
     await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
     const path = new URL(page.url()).pathname;
     const id = path.split("/").at(-1)!;

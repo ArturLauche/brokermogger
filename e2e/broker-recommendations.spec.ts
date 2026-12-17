@@ -1,55 +1,203 @@
 import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import { accountEmailIndex } from "../lib/security/accountEmail";
 import type { RequestType } from "@prisma/client";
 import { PrismaClient } from "./db";
 import { expect, test } from "./fixtures";
-import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
+import {
+  fillProfile,
+  readMailLink,
+  resetBrowserAuthenticationLimit,
+  signIn,
+} from "./helpers";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
+
+async function syntheticCaliforniaRoutes(db: PrismaClient, fixture: string) {
+  const reviewedAt = new Date(Date.now() - 86_400_000);
+  const sourceUrl = "https://example.org/synthetic-source";
+
+  const california = await db.jurisdiction.findUniqueOrThrow({
+    where: { code: "US-CA" },
+  });
+  const createBroker = (name: string, types: RequestType[], isDemoData = false) =>
+    db.broker.create({
+      data: {
+        slug: `deep-link-${fixture}-${name}`,
+        legalName: `Synthetic ${name} ${fixture.slice(0, 8)}`,
+        category: "PEOPLE_SEARCH",
+        isDemoData,
+        productionSendingEnabled: false,
+        verificationStatus: "REQUEST_METHOD_VERIFIED",
+        sourceUrl,
+        lastVerifiedAt: reviewedAt,
+        contactMethods: {
+          create: {
+            type: "WEB_FORM",
+            value: "https://example.org/synthetic-form",
+            isVerified: true,
+            verifiedAt: reviewedAt,
+            sourceUrl,
+            verificationNote: "Synthetic manual route reviewed for the browser test.",
+          },
+        },
+        jurisdictionCoverage: {
+          create: {
+            jurisdictionId: california.id,
+            coverageType: "STATUTORY",
+            supportedRequestTypes: types,
+          },
+        },
+      },
+    });
+
+  return createBroker;
+}
+
+test("checks routes before identity, resumes the goal and rechecks recipients and quota without losing the batch", async ({
+  page,
+  baseURL,
+}) => {
+  const db = new PrismaClient();
+  const fixture = randomUUID();
+  const email = `first-${fixture}@example.org`;
+  try {
+    const create = await syntheticCaliforniaRoutes(db, fixture);
+    const a = await create("First", ["OPT_OUT"]);
+    const b = await create("Second", ["OPT_OUT"]);
+    const external: string[] = [];
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === new URL(baseURL!).origin) return route.continue();
+      external.push(url.origin);
+      return route.abort();
+    });
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.goto("/");
+    await page
+      .getByRole("link", { name: "Check request options", exact: true })
+      .press("Enter");
+    await expect(page).toHaveURL(/\/availability$/);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page.getByLabel("I want to").selectOption("OPT_OUT");
+    await page.getByLabel("Country or US state").selectOption("US-CA");
+    await page.getByRole("button", { name: "Check availability" }).press("Enter");
+    await expect(page.getByRole("status")).toContainText("reviewed routes available");
+    await expect(page.getByRole("list", { name: "Reviewed routes" })).toBeVisible();
+    await expect(page.locator("input[type=email]")).toHaveCount(0);
+    expect(new URL(page.url()).search).toBe("");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(320);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+    await page.getByLabel("I want to").selectOption("ACCESS");
+    await expect(page.getByRole("link", { name: "Continue with this goal" })).toHaveCount(
+      0
+    );
+    await page.getByLabel("I want to").selectOption("OPT_OUT");
+    await page.getByRole("link", { name: "Continue with this goal" }).press("Enter");
+    await expect(page).toHaveURL(/\/login\?next=/);
+    expect(new URL(page.url()).searchParams.get("next")).toBe("/onboarding?type=OPT_OUT");
+    await page.getByLabel("Your email address").fill(email);
+    await page.getByRole("button", { name: "Send me a sign in link" }).press("Enter");
+    await expect(page).toHaveURL(/\/login\/check-email/);
+    await page.goto(await readMailLink(email, "/api/auth/callback/"));
+    await expect(page).toHaveURL(/\/onboarding\?type=OPT_OUT/);
+    await fillProfile(page, email, "Synthetic requester");
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await expect(page).toHaveURL(/\/requests\/new\?type=OPT_OUT/);
+    await expect(page.getByRole("radio", { name: "opt out", exact: true })).toBeChecked();
+    await expect(page.getByRole("status")).toContainText("0 brokers selected.");
+    await page.getByLabel("Find a broker").fill(fixture.slice(0, 8));
+    await page.getByLabel("Find a broker").press("Enter");
+    await expect(page).toHaveURL(/search=/);
+    const first = page.getByRole("checkbox", { name: a.legalName, exact: true });
+    const second = page.getByRole("checkbox", { name: b.legalName, exact: true });
+    await first.press("Space");
+    await second.press("Space");
+    await expect(page.getByRole("status")).toContainText("2 brokers selected.");
+    const user = await db.user.findUniqueOrThrow({
+      where: { emailBi: accountEmailIndex(email) },
+    });
+    const generate = page.getByRole("button", { name: "Generate drafts" });
+    const refresh = page.getByRole("button", { name: "Refresh limits and routes" });
+    const created = () => db.removalRequest.findMany({ where: { userId: user.id } });
+    await db.userQuota.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, requestsPerDay: 1 },
+      update: { requestsPerDay: 1 },
+    });
+    await generate.click();
+    await expect(
+      page.getByText("Select at most 1. Your selections are still here.")
+    ).toBeVisible();
+    await expect(generate).toBeDisabled();
+    await expect(first).toBeChecked();
+    await expect(second).toBeChecked();
+    expect(await created()).toHaveLength(0);
+    await db.userQuota.update({
+      where: { userId: user.id },
+      data: { requestsPerDay: 3 },
+    });
+    await refresh.click();
+    await expect(generate).toBeEnabled();
+    await db.brokerContactMethod.updateMany({
+      where: { brokerId: b.id },
+      data: { value: "https://example.org/revised-synthetic-form" },
+    });
+    await generate.click();
+    await expect(page.getByText(/A selected route or recipient changed/)).toBeVisible();
+    expect(await created()).toHaveLength(0);
+    await refresh.click();
+    await expect(second).not.toBeChecked();
+    await expect(first).toBeChecked();
+    await second.press("Space");
+    await generate.click();
+    await expect(page).toHaveURL(/\/requests\?created=2/);
+    const rows = await created();
+    expect(rows).toHaveLength(2);
+    for (const row of rows)
+      expect(row).toMatchObject({
+        approvedAt: null,
+        sentAt: null,
+        requestType: "OPT_OUT",
+      });
+    expect(
+      await db.outboundEmail.count({
+        where: { removalRequestId: { in: rows.map((row) => row.id) } },
+      })
+    ).toBe(0);
+    await page.goto("/dashboard");
+    await page.getByRole("link", { name: "All open tasks", exact: true }).click();
+    await expect(page).toHaveURL(/\/requests\?status=attention/);
+    await expect(page.getByLabel("Status", { exact: true })).toHaveValue("attention");
+    await expect(
+      page.getByRole("link", { name: a.legalName, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: b.legalName, exact: true })
+    ).toBeVisible();
+    expect(external).toEqual([]);
+  } finally {
+    await db.$disconnect();
+  }
+});
 
 test("uses eligible request types for broker detail links and legacy bookmarks", async ({
   page,
 }) => {
   const db = new PrismaClient();
   const fixture = randomUUID();
-  const reviewedAt = new Date(Date.now() - 86_400_000);
-  const sourceUrl = "https://example.org/synthetic-source";
   let optOut;
   let ambiguous;
   let demo;
   try {
-    const california = await db.jurisdiction.findUniqueOrThrow({
-      where: { code: "US-CA" },
-    });
-    const createBroker = (name: string, types: RequestType[], isDemoData = false) =>
-      db.broker.create({
-        data: {
-          slug: `deep-link-${fixture}-${name}`,
-          legalName: `Synthetic ${name} ${fixture.slice(0, 8)}`,
-          category: "PEOPLE_SEARCH",
-          isDemoData,
-          productionSendingEnabled: false,
-          verificationStatus: "REQUEST_METHOD_VERIFIED",
-          sourceUrl,
-          lastVerifiedAt: reviewedAt,
-          contactMethods: {
-            create: {
-              type: "WEB_FORM",
-              value: "https://example.org/synthetic-form",
-              isVerified: true,
-              verifiedAt: reviewedAt,
-              sourceUrl,
-              verificationNote: "Synthetic manual route reviewed for the browser test.",
-            },
-          },
-          jurisdictionCoverage: {
-            create: {
-              jurisdictionId: california.id,
-              coverageType: "STATUTORY",
-              supportedRequestTypes: types,
-            },
-          },
-        },
-      });
+    const createBroker = await syntheticCaliforniaRoutes(db, fixture);
     [optOut, ambiguous, demo] = await Promise.all([
       createBroker("opt-out", ["OPT_OUT"]),
       createBroker("multi-type", ["ACCESS", "OPT_OUT"]),
@@ -72,7 +220,11 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
     name: optOut.legalName,
     exact: true,
   });
-  await expect(deletion).toBeChecked();
+  // A fresh start suggests an available reviewed route, not a template-only deletion.
+  await expect(deletion).not.toBeChecked();
+  const suggested = page.getByRole("radio", { checked: true });
+  await expect(suggested).toHaveCount(1);
+  await expect(page.locator("input[name=brokerId]").first()).toBeVisible();
   await expect(page.getByRole("status")).toContainText("0 brokers selected.");
 
   const bookmark = `/requests/new?brokers=${optOut.id}`;
@@ -101,10 +253,10 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
   await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
 
   await page.goto(`${bookmark},${ambiguous.id}`);
-  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.goto(`/requests/new?brokers=${ambiguous.id}`);
-  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.getByRole("link", { name: "opt out", exact: true }).click();
   await expect(optOutType).toBeChecked();
@@ -113,7 +265,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
   ).toBeChecked();
 
   await page.goto(`/requests/new?brokers=${demo.id}`);
-  await expect(deletion).toBeChecked();
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("0 brokers selected.");
   await page.goto(`/brokers/${demo.id}`);
   await page.getByRole("link", { name: "Practise with a draft" }).click();
@@ -297,7 +449,9 @@ test("recommends only compatible routes and reconciles selections across request
       )
     ).toHaveCount(1);
     await page.goto(`/requests/new?type=BOGUS&brokers=${deletion.id}`);
-    await expect(page.getByRole("checkbox", { name: deletion.legalName })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: deletion.legalName })).toHaveCount(0);
+    await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
     await expect(page.getByRole("status")).toContainText(
       "request type in that link was not recognised"
     );
@@ -305,7 +459,7 @@ test("recommends only compatible routes and reconciles selections across request
     await page.keyboard.press("Space");
     await expect(page.getByRole("checkbox", { name: access.legalName })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: deletion.legalName })).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText("no longer available");
+    await expect(page.getByRole("status")).toContainText("0 brokers selected.");
     await expect(page.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
 
     await page.goto(
@@ -345,10 +499,11 @@ test("recommends only compatible routes and reconciles selections across request
 
     await page.goto(`/requests/new?type=DELETION&brokers=${deletion.id}`);
     await page.getByRole("button", { name: "Generate drafts" }).click();
-    await expect(page).toHaveURL(/\/requests\?created=1/);
+    await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
     const draft = await db.removalRequest.findFirstOrThrow({
       where: { brokerId: deletion.id },
     });
+    expect(new URL(page.url()).pathname).toBe(`/requests/${draft.id}/review`);
     expect(draft).toMatchObject({ channel: "WEB_FORM", approvedAt: null, sentAt: null });
     expect(await db.outboundEmail.count({ where: { removalRequestId: draft.id } })).toBe(
       0

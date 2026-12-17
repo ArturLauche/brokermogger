@@ -340,7 +340,24 @@ describe("catalogue access suggestions", () => {
       where: { slug: "jannausch-dialogmarketing" },
       data: { isActive: true },
     });
-    expect((await list()).items).toHaveLength(0);
+    const pending = (await list()).items;
+    expect(pending).toMatchObject([
+      { id: broker.id, needsEmployer: true, needsReplyContact: false },
+    ]);
+    await expect(
+      generateRequests(
+        actor,
+        {
+          ...input,
+          brokerIds: [broker.id],
+          requestType: "ACCESS",
+          identifierIds: [identifier.id],
+          replyContactId: identifier.id,
+        },
+        { brokerId: broker.id, route: pending[0]!.route }
+      )
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(await db.removalRequest.count()).toBe(0);
     const employer = await addIdentifier(actor, profile.id, {
       type: "EMPLOYER",
       value: "Example Company Fixture",
@@ -350,6 +367,7 @@ describe("catalogue access suggestions", () => {
       {
         id: broker.id,
         channel: "POSTAL",
+        needsEmployer: false,
         choice: { postalRightMatchingDetail: "companyName" },
       },
     ]);
@@ -380,7 +398,7 @@ describe("catalogue access suggestions", () => {
     expect(await db.requestSnapshot.count()).toBe(0);
   });
 
-  it("only offers the opted-in German access method with its matching detail and reply option", async () => {
+  it("shows missing details on the opted-in German access method but requires them before generating", async () => {
     const { actor, broker, selection, request } = await germanAccessChoice();
     const result = await generateRequests(actor, request, selection);
     const draft = await getOwnedRequest(actor, result.requestIds[0]!);
