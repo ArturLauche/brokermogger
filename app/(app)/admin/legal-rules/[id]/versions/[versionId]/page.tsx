@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
 import { PageHeader } from "@/components/common/page-header";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { isAppError } from "@/lib/core/errors";
 import { getLegalVersionAdministration } from "@/lib/db/repositories/adminLegalRules";
 import {
@@ -35,7 +35,7 @@ export default async function LegalVersionPage({
   params: Promise<{ id: string; versionId: string }>;
   searchParams: Promise<{ saved?: string | string[] }>;
 }) {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:legalRule:read");
   const { id, versionId } = await params;
   let version;
   try {

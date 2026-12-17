@@ -101,6 +101,9 @@ for (const scenario of cases) {
       await expect(page.getByRole("link", { name: "Check request options" })).toHaveCount(
         0
       );
+      const denied = await page.request.get("/admin/brokers/germany");
+      expect(denied.status()).toBe(404);
+      expect(await denied.text()).not.toContain("Matching details, reply and sources");
       const user = await db.user.update({
         where: { emailBi: accountEmailIndex(email) },
         data: { role: "INSTANCE_ADMIN" },
@@ -139,6 +142,22 @@ for (const scenario of cases) {
         },
       });
       ordinaryId = ordinary.id;
+      await page.goto("/admin/brokers");
+      await page
+        .getByRole("link", { name: "Germany postal routes", exact: true })
+        .click();
+      const entry = page.locator(`#${scenario.slug}`);
+      await expect(entry).toContainText("Installed · Inactive");
+      const sources = entry.locator("summary");
+      await sources.focus();
+      await page.keyboard.press("Enter");
+      await expect(entry.getByText("Reply instructions", { exact: true })).toBeVisible();
+      await expect(entry).toContainText("Reviewed");
+      await entry.getByRole("link", { name: /Inspect letter v/ }).click();
+      await expect(page.locator("#preview")).toContainText(scenario.article);
+      await expect(page.locator("#preview")).not.toContainText("California");
+      await expect(page.locator("#preview")).toContainText(scenario.matchingLabel);
+
       await page.goto(`/admin/brokers/${broker.id}`);
       await page
         .getByLabel("Active in the directory", { exact: true })
@@ -149,6 +168,9 @@ for (const scenario of cases) {
         .getByRole("button", { name: "Save changes" })
         .click();
       await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
+      await page.goto("/admin/brokers/germany");
+      await expect(entry.getByText("Available", { exact: true })).toBeVisible();
+      await expect(entry).toContainText("Installed · Active");
 
       await page.goto(
         `/requests/new?brokers=${broker.id},${ordinary.id}&type=${scenario.type}`

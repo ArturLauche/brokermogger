@@ -1,3 +1,10 @@
+import type { RequestType } from "@prisma/client";
+import {
+  GERMANY_POSTAL_RIGHTS,
+  GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
+} from "@/lib/brokers/requirements";
+import { countryDisplayName } from "@/lib/jurisdiction/types";
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { z } from "zod";
 import { isAppError, ValidationError } from "@/lib/core/errors";
 import { sha256Hex } from "@/lib/security/crypto";
@@ -81,10 +88,49 @@ function renderPreview(source: TemplateSource, context: RenderContext) {
   }
 }
 
-/** Synthetic previews never read profiles, identifiers, accounts or broker contacts. */
-export function prepareTemplateSource(raw: unknown) {
-  const source = parseWithSchema(templateSourceSchema, raw);
+type PreviewScope = {
+  key: string;
+  requestType: RequestType;
+  jurisdiction: { countryCode: string; region: string | null } | null;
+  legalBasisText: string | null;
+};
+
+/** Scope the example to the saved letter. In a reminder the original request
+ * supplies the right, so use a labelled example instead of inventing a rule. */
+function previewVariables(scope?: PreviewScope): RenderContext {
   const context = Object.fromEntries(TEMPLATE_VARIABLES.map((v) => [v.name, v.example]));
+  if (!scope) return context;
+  const { requestType, jurisdiction, key } = scope;
+  context["profile.country"] = jurisdiction
+    ? countryDisplayName(jurisdiction.countryCode)
+    : "the example jurisdiction";
+  context["profile.region"] = jurisdiction?.region ?? "";
+  context["request.type"] = ["FOLLOW_UP", "FINAL_REMINDER"].includes(requestType)
+    ? "original access"
+    : REQUEST_TYPE_LABELS[requestType];
+  context["request.legalBasis"] =
+    scope.legalBasisText ?? "the applicable rule (illustrative placeholder)";
+  if (jurisdiction?.countryCode === "DE") {
+    const address = "1 Example Street, 00000 Example Town, Germany";
+    if (key === GERMANY_POSTAL_RIGHTS.access.templateKey) {
+      context["identifiers.list"] = "- Employer name: Example Company GmbH";
+    }
+    if (
+      key === GERMANY_POSTAL_RIGHTS.erasure.templateKey ||
+      key === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY
+    ) {
+      context["identifiers.list"] = "- Postal address: " + address;
+      if (key === GERMANY_POSTAL_RIGHTS.erasure.templateKey)
+        context["reply.address"] = address;
+    }
+  }
+  return context;
+}
+
+/** Synthetic previews never read profiles, identifiers, accounts or broker contacts. */
+export function prepareTemplateSource(raw: unknown, scope?: PreviewScope) {
+  const source = parseWithSchema(templateSourceSchema, raw);
+  const context = previewVariables(scope);
   const preview = renderPreview(source, context);
   const selfPreview = renderPreview(source, {
     ...context,

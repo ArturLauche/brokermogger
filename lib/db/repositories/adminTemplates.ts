@@ -119,7 +119,13 @@ export async function getTemplateVersionAdministration(
       template: { deletedAt: null },
     },
     include: {
-      template: { include: { jurisdiction: { select: { name: true, code: true } } } },
+      template: {
+        include: {
+          jurisdiction: {
+            select: { name: true, code: true, countryCode: true, region: true },
+          },
+        },
+      },
     },
   });
   if (!version) throw new NotFoundError("This version does not belong to this template.");

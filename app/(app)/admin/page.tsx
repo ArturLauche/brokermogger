@@ -11,15 +11,16 @@ import {
 import Link from "next/link";
 
 import { PageHeader } from "@/components/common/page-header";
+import { can } from "@/lib/permissions/policy";
 import { openAdminConsole } from "@/lib/admin/service";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 
 export const metadata = { title: "Admin" };
 
 export default async function AdminHomePage() {
-  const actor = await requireRole("MAINTAINER");
+  const actor = await requireAdminPage("admin:console:access");
   const counts = await openAdminConsole(actor);
-  const isAdmin = actor.role === "INSTANCE_ADMIN";
+  const isAdmin = can(actor, "admin:job:read").allowed;
 
   return (
     <>

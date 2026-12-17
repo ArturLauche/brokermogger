@@ -2,7 +2,7 @@ import Link from "next/link";
 import { EditorForm } from "@/components/admin/editor-form";
 import { TemplateReference } from "@/components/admin/template-reference";
 import { PageHeader } from "@/components/common/page-header";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { listActiveJurisdictions } from "@/lib/db/repositories/catalog";
 import { DEFAULT_TEMPLATE_SOURCE } from "@/lib/templates/authoring";
 import { createTemplateAction } from "../actions";
@@ -10,7 +10,7 @@ import { newTemplateFields } from "../fields";
 
 export const metadata = { title: "New request template" };
 export default async function NewTemplatePage() {
-  await requireRole("MAINTAINER");
+  await requireAdminPage("admin:template:manage");
   const jurisdictions = await listActiveJurisdictions();
   return (
     <>

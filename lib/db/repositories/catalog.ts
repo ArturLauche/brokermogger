@@ -64,8 +64,14 @@ export function resetCatalogCacheForTests(): void {
   invalidateCatalogCache();
 }
 
-export async function listActiveJurisdictions(): Promise<JurisdictionRecord[]> {
-  return jurisdictionsCache.getOrLoad(async () => {
+// A different process can publish or withdraw a rule. Reads that promise
+// current availability must bypass this process's directory cache.
+type CatalogRead = "cached" | "current";
+
+export async function listActiveJurisdictions(
+  read: CatalogRead = "cached"
+): Promise<JurisdictionRecord[]> {
+  const load = async () => {
     const rows = await prisma.jurisdiction.findMany({
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
@@ -78,13 +84,16 @@ export async function listActiveJurisdictions(): Promise<JurisdictionRecord[]> {
       region: row.region,
       isActive: row.isActive,
     }));
-  });
+  };
+  return read === "current" ? load() : jurisdictionsCache.getOrLoad(load);
 }
 
-export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
+export async function listPublishedLegalRules(
+  read: CatalogRead = "cached"
+): Promise<LegalRuleSnapshot[]> {
   // Cache immutable public versions, not a time-dependent eligibility decision.
   // Scheduled changes and expiry apply on this very read, even inside the TTL.
-  const versions = await legalRulesCache.getOrLoad(() =>
+  const load = () =>
     prisma.legalRuleVersion.findMany({
       where: {
         status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
@@ -92,8 +101,8 @@ export async function listPublishedLegalRules(): Promise<LegalRuleSnapshot[]> {
       },
       include: { legalRule: true },
       orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
-    })
-  );
+    });
+  const versions = await (read === "current" ? load() : legalRulesCache.getOrLoad(load));
   const latest = selectEffectiveLegalRuleVersions(versions, new Date());
 
   return latest.map((version) => ({
@@ -225,10 +234,13 @@ async function readPublishedTemplate(
 }
 
 /** Resolve the same location, initial types and rule/template channels for both pages. */
-export async function getInitialBrokerContext(location: ProfileLocation) {
+export async function getInitialBrokerContext(
+  location: ProfileLocation,
+  read: CatalogRead = "cached"
+) {
   const [jurisdictions, rules] = await Promise.all([
-    listActiveJurisdictions(),
-    listPublishedLegalRules(),
+    listActiveJurisdictions(read),
+    listPublishedLegalRules(read),
   ]);
   const resolved = resolveJurisdiction(location, jurisdictions, rules);
   const jurisdictionId = resolved.jurisdiction.id;

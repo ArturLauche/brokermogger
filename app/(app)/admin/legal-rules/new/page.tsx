@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { EditorForm } from "@/components/admin/editor-form";
 import { PageHeader } from "@/components/common/page-header";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { listActiveJurisdictions } from "@/lib/db/repositories/catalog";
 import { DEFAULT_LEGAL_SOURCE } from "@/lib/jurisdiction/authoring";
 import { createLegalRuleAction } from "../actions";
@@ -9,7 +9,7 @@ import { newLegalRuleFields } from "../fields";
 
 export const metadata = { title: "New legal rule" };
 export default async function NewLegalRulePage() {
-  await requireRole("MAINTAINER");
+  await requireAdminPage("admin:legalRule:manage");
   const jurisdictions = await listActiveJurisdictions();
   return (
     <>

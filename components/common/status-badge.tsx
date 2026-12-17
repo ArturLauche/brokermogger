@@ -215,12 +215,36 @@ function resolve(variant: StatusBadgeVariant): { label: string; tone: StatusTone
 
 export function StatusBadge({ srPrefix, className, ...variant }: StatusBadgeProps) {
   const { label, tone } = resolve(variant);
+  return (
+    <StatusLabel
+      label={label}
+      tone={tone}
+      status={variant.status}
+      srPrefix={srPrefix}
+      className={className}
+    />
+  );
+}
+
+export function StatusLabel({
+  label,
+  tone,
+  status,
+  srPrefix,
+  className,
+}: {
+  label: string;
+  tone: StatusTone;
+  status?: string | undefined;
+  srPrefix?: string | undefined;
+  className?: string | undefined;
+}) {
   const Icon = STATUS_TONE_ICONS[tone];
 
   return (
     <Badge
       variant="outline"
-      data-status={variant.status}
+      data-status={status}
       data-tone={tone}
       className={cn(
         "h-6 gap-1.5 rounded-md px-2 text-xs font-medium",

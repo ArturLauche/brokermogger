@@ -17,7 +17,7 @@ import {
   listBreakGlass,
   getAdminAuditVerification,
 } from "@/lib/admin/service";
-import { requireRole } from "@/lib/auth";
+import { requireAdminPage } from "@/app/_lib/admin-page";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListNavigation } from "@/components/common/list-navigation";
@@ -45,7 +45,7 @@ export default async function AdminAuditPage({
     check?: string;
   }>;
 }) {
-  const actor = await requireRole("INSTANCE_ADMIN");
+  const actor = await requireAdminPage("admin:audit:read");
   const { formatStamp } = await getDateFormatter();
   const params = await searchParams;
   const result = await readListResult(
