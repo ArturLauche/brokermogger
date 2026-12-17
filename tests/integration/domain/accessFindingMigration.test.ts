@@ -29,6 +29,7 @@ it("keeps historical access replies and sealed letters unchanged without inferri
       });
 
       const request = await client.removalRequest.create({
+        select: { id: true },
         data: {
           userId: user.id,
           profileId: profile.id,
@@ -39,8 +40,11 @@ it("keeps historical access replies and sealed letters unchanged without inferri
           legalBasisText: "Synthetic basis",
         },
       });
-      // This rehearsal stops at the original finding migration, before review continuity.
-      const omit = { classificationSinceRevision: true } as const;
+      // This rehearsal stops before both review continuity and the reply calendar.
+      const omit = {
+        classificationSinceRevision: true,
+        receivedOnTimezone: true,
+      } as const;
       const reply = await client.brokerResponse.create({
         omit,
         data: {
@@ -111,7 +115,7 @@ it("adds review continuity without treating past decisions as current", async ()
     async (client, deploy, name) => {
       const user = await client.user.create({ data: { email: `${name}@example.org` } });
       const reply = await client.brokerResponse.create({
-        omit: { classificationSinceRevision: true },
+        omit: { classificationSinceRevision: true, receivedOnTimezone: true },
         data: {
           userId: user.id,
           receivedAt: new Date(),
@@ -125,7 +129,10 @@ it("adds review continuity without treating past decisions as current", async ()
       deploy();
       deploy();
       expect(
-        await client.brokerResponse.findUniqueOrThrow({ where: { id: reply.id } })
+        await client.brokerResponse.findUniqueOrThrow({
+          where: { id: reply.id },
+          omit: { receivedOnTimezone: true },
+        })
       ).toEqual({
         ...reply,
         classificationSinceRevision: null,
