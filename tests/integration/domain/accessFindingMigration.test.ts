@@ -1,45 +1,11 @@
 import { expect, it } from "vitest";
-import { rehearseMigration } from "../../helpers/migration";
+import { rehearseMigration, legacyPostalRequest } from "../../helpers/migration";
 
 it("keeps historical access replies and sealed letters unchanged without inferring findings on upgrade", async () => {
   await rehearseMigration(
     "20261212090000_access_findings",
     async (client, deploy, name) => {
-      const user = await client.user.create({ data: { email: `${name}@example.org` } });
-      const profile = await client.userProfile.create({
-        data: {
-          ownerUserId: user.id,
-          kind: "SELF",
-          consentStatus: "SELF",
-          displayName: "Synthetic upgrade profile",
-          countryCode: "DE",
-        },
-      });
-      const jurisdiction = await client.jurisdiction.create({
-        data: { code: "DE", name: "Synthetic Germany", countryCode: "DE" },
-      });
-      const broker = await client.broker.create({
-        data: {
-          slug: name,
-          legalName: "Synthetic migration broker",
-          category: "PEOPLE_SEARCH",
-          isDemoData: true,
-          productionSendingEnabled: false,
-        },
-      });
-
-      const request = await client.removalRequest.create({
-        select: { id: true },
-        data: {
-          userId: user.id,
-          profileId: profile.id,
-          brokerId: broker.id,
-          jurisdictionId: jurisdiction.id,
-          requestType: "ACCESS",
-          channel: "POSTAL",
-          legalBasisText: "Synthetic basis",
-        },
-      });
+      const { user, broker, request } = await legacyPostalRequest(client, name);
       // This historical rehearsal stops before the new reply calendar column.
       const omit = { receivedOnTimezone: true } as const;
       const reply = await client.brokerResponse.create({
