@@ -1,4 +1,4 @@
-import type { ConsentStatus } from "@prisma/client";
+import type { ConsentStatus, RequestSnapshot } from "@prisma/client";
 import { AppError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import {
@@ -10,26 +10,24 @@ import {
 import { matchesApprovedSnapshot } from "@/lib/requests/actionAvailability";
 import { readSnapshotText } from "@/lib/requests/snapshot";
 import { sendingIdentityInTx } from "./inboundMailboxes";
+import { assertCurrentRecipient, assertCurrentTemplateInTx } from "./requestRoute";
+import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
 import { assertPostalReplyInTx } from "./requestPostalReply";
 import {
   assertCurrentProfileConsent,
   type loadRequestForDecision,
 } from "./requestDecision";
 
-/** The caller owns the account/profile/request locks and has checked its action. */
-export async function readApprovedMessageInTx(
+type Decision = Awaited<ReturnType<typeof loadRequestForDecision>>;
+
+/** The caller holds account, profile, request and broker locks. Only recording an
+ * already submitted letter or reading its history can skip the live route. */
+export async function readReviewedMessageInTx(
   tx: PrismaTransaction,
-  request: Awaited<ReturnType<typeof loadRequestForDecision>>,
-  snapshotId: string
+  request: Decision,
+  snapshot: RequestSnapshot,
+  purpose: "approval" | "dispatch" | "download" | "history"
 ) {
-  const snapshot = await tx.requestSnapshot.findFirst({
-    where: { id: snapshotId, removalRequestId: request.id },
-  });
-  if (!snapshot || !matchesApprovedSnapshot(request, snapshot))
-    throw new AppError({
-      code: "CONFLICT",
-      message: "This message requires fresh approval of its complete envelope.",
-    });
   const envelope = readApprovalEnvelope(snapshot);
   const text = readSnapshotText(snapshot);
   const identifiers = await tx.profileIdentifier.findMany({
@@ -49,9 +47,43 @@ export async function readApprovedMessageInTx(
       ? currentSendingIdentity()
       : await sendingIdentityInTx(tx, request.userId)
   );
-  if (envelope.postalReply)
-    await assertPostalReplyInTx(tx, request, envelope.postalReply);
   const household = assertCurrentProfileConsent(request.profile);
+  if (purpose !== "history") {
+    await assertCurrentLegalBasisInTx(tx, request);
+    assertCurrentRecipient(request, snapshot.variables);
+    await assertPostalReplyInTx(tx, request, envelope.postalReply);
+    await assertCurrentTemplateInTx(tx, request, {
+      templateVersionId: envelope.templateVersionId,
+      followUpNumber: envelope.followUpNumber,
+      followUpKind: request.templateVersion?.template.requestType,
+      approvedManual: purpose === "download",
+    });
+  } else if (envelope.postalReply) {
+    await assertPostalReplyInTx(tx, request, envelope.postalReply);
+  }
+  return { envelope, text, household };
+}
+
+export async function readApprovedMessageInTx(
+  tx: PrismaTransaction,
+  request: Decision,
+  snapshotId: string,
+  purpose: "dispatch" | "download" | "history"
+) {
+  const snapshot = await tx.requestSnapshot.findFirst({
+    where: { id: snapshotId, removalRequestId: request.id },
+  });
+  if (!snapshot || !matchesApprovedSnapshot(request, snapshot))
+    throw new AppError({
+      code: "CONFLICT",
+      message: "This message requires fresh approval of its complete envelope.",
+    });
+  const { envelope, text, household } = await readReviewedMessageInTx(
+    tx,
+    request,
+    snapshot,
+    purpose
+  );
   const proof = await findCurrentApprovalProofInTx(tx, {
     request,
     consentStatus: request.profile.consentStatus,

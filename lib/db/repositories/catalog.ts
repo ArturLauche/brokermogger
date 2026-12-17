@@ -7,6 +7,7 @@
  * Directory searches are not cached: the key would be unbounded free text.
  */
 import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
+import { templateChannels, templateScopes } from "@/lib/templates/scopes";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
@@ -132,15 +133,19 @@ const PILOT_TEMPLATE_SCOPE = {
   ...SHIPPED_PILOT_TEMPLATE,
   jurisdiction: { code: "DE" },
 } satisfies Prisma.RequestTemplateWhereInput;
-export async function findPublishedTemplate(input: {
-  requestType: RequestType;
-  jurisdictionId: string | null;
-  channel?: RequestChannel;
-  germanyPostalSuppressionPilot?: boolean;
-  germanyPostalRight?: GermanyPostalRight | undefined;
-}) {
+type TemplateReader = Pick<Prisma.TransactionClient, "requestTemplate">;
+
+export async function findPublishedTemplate(
+  input: {
+    requestType: RequestType;
+    jurisdictionId: string | null;
+    channel?: RequestChannel;
+    germanyPostalSuppressionPilot?: boolean;
+    germanyPostalRight?: GermanyPostalRight | undefined;
+  },
+  db: TemplateReader = prisma
+) {
   const channel = input.channel ?? "EMAIL";
-  const jurisdictions = input.jurisdictionId ? [input.jurisdictionId, null] : [null];
   const allowPilotTemplate =
     input.germanyPostalSuppressionPilot &&
     input.jurisdictionId &&
@@ -152,54 +157,55 @@ export async function findPublishedTemplate(input: {
       ? input.germanyPostalRight
       : undefined;
   if (postalRight && input.jurisdictionId) {
-    const plan = await planGermanyPostalLetter(prisma, input.jurisdictionId, postalRight);
+    const plan = await planGermanyPostalLetter(db, input.jurisdictionId, postalRight);
     return plan.kind === "effective" ? plan : null;
   }
   const scopedRight = Object.values(GERMANY_POSTAL_RIGHTS).find(
     ({ requestType }) => requestType === input.requestType
   );
-  // Jurisdiction language takes precedence. EMAIL is the shared plain-letter
-  // fallback for manual channels; a portal template never serves an email.
-  const channels = templateChannels(channel);
-  for (const jurisdictionId of jurisdictions) {
-    for (const deliveryChannel of channels) {
-      const excluded: Prisma.RequestTemplateWhereInput[] = [];
-      if (deliveryChannel === "POSTAL") {
-        if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
-        if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
-      }
-      const selected = await readPublishedTemplate({
-        requestType: input.requestType,
-        jurisdictionId,
-        channel: deliveryChannel,
-        ...(excluded.length ? { NOT: excluded } : {}),
-      });
-      if (!selected) continue;
-      // The pilot letter takes precedence only over the shipped generic fallback.
-      if (
-        !allowPilotTemplate ||
-        jurisdictionId !== null ||
-        deliveryChannel !== "EMAIL" ||
-        selected.template.key !== "generic.suppression" ||
-        selected.template.createdById ||
-        selected.template.updatedById ||
-        selected.version.createdById
-      )
-        return selected;
-      genericSuppression = selected;
+  for (const { jurisdictionId, channel: deliveryChannel } of templateScopes(
+    input.jurisdictionId,
+    channel
+  )) {
+    const excluded: Prisma.RequestTemplateWhereInput[] = [];
+    if (deliveryChannel === "POSTAL") {
+      if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
+      if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
     }
+    const selected = await readPublishedTemplate(db, {
+      requestType: input.requestType,
+      jurisdictionId,
+      channel: deliveryChannel,
+      ...(excluded.length ? { NOT: excluded } : {}),
+    });
+    if (!selected) continue;
+    // The pilot letter takes precedence only over the shipped generic fallback.
+    if (
+      !allowPilotTemplate ||
+      jurisdictionId !== null ||
+      deliveryChannel !== "EMAIL" ||
+      selected.template.key !== "generic.suppression" ||
+      selected.template.createdById ||
+      selected.template.updatedById ||
+      selected.version.createdById
+    )
+      return selected;
+    genericSuppression = selected;
   }
   if (!allowPilotTemplate) return null;
   return (
-    (await readPublishedTemplate({
+    (await readPublishedTemplate(db, {
       ...PILOT_TEMPLATE_SCOPE,
       jurisdictionId: input.jurisdictionId,
     })) ?? genericSuppression
   );
 }
 
-async function readPublishedTemplate(scope: Prisma.RequestTemplateWhereInput) {
-  const template = await prisma.requestTemplate.findFirst({
+async function readPublishedTemplate(
+  db: TemplateReader,
+  scope: Prisma.RequestTemplateWhereInput
+) {
+  const template = await db.requestTemplate.findFirst({
     where: {
       ...scope,
       isActive: true,
@@ -216,10 +222,6 @@ async function readPublishedTemplate(scope: Prisma.RequestTemplateWhereInput) {
     },
   });
   return template?.versions[0] ? { template, version: template.versions[0] } : null;
-}
-
-function templateChannels(channel: RequestChannel): RequestChannel[] {
-  return channel === "EMAIL" ? [channel] : [channel, "EMAIL"];
 }
 
 /** Resolve the same location, initial types and rule/template channels for both pages. */

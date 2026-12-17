@@ -33,7 +33,12 @@ import { requestListSchema } from "@/lib/requests/queries";
 import { parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema } from "@/lib/validation/ids";
 import { createdBeforeCursor, cursorPage } from "@/lib/pagination";
-import { POSTAL_MATCHING_PROVENANCE } from "@/lib/brokers/requirements";
+import {
+  assertCurrentRecipient,
+  assertCurrentTemplateInTx,
+  messageBrokerInclude,
+  type MessageBroker,
+} from "./requestRoute";
 import type { PostalReply } from "@/lib/requests/postalReply";
 import { assertPostalReplyInTx } from "./requestPostalReply";
 
@@ -45,23 +50,19 @@ function clampTake(take: number | undefined): number {
 }
 
 export async function getOwnedRequest(actor: ActorContext, requestId: string) {
-  await requireOwnedRequestPrivate(actor, requestId);
+  const ref = await requireOwnedRequestPrivate(actor, requestId);
   const request = await prisma.removalRequest.findFirst({
     where: {
       id: requestId,
       deletedAt: null,
+      userId: ref.userId,
+      profile: { ownerUserId: ref.userId, deletedAt: null },
       ...(!actor.isSystem
-        ? { userId: actor.userId, user: { status: "ACTIVE", deletionRequestedAt: null } }
+        ? { user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null } }
         : {}),
     },
     include: {
-      broker: {
-        include: {
-          contactMethods: true,
-          jurisdictionCoverage: true,
-          seedSources: POSTAL_MATCHING_PROVENANCE,
-        },
-      },
+      broker: { include: messageBrokerInclude },
       profile: { select: { displayName: true, consentStatus: true } },
       jurisdiction: true,
       snapshots: { orderBy: { version: "desc" }, take: 1 },
@@ -121,18 +122,17 @@ export async function requireOwnedRequestPrivate(actor: ActorContext, rawId: unk
     where: {
       id,
       deletedAt: null,
+      profile: { deletedAt: null },
       ...(!actor.isSystem
-        ? {
-            user: { status: "ACTIVE", deletionRequestedAt: null },
-            profile: { deletedAt: null },
-          }
+        ? { user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null } }
         : {}),
     },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, profile: { select: { ownerUserId: true } } },
   });
-  if (!request) throw new NotFoundError("This request does not exist.");
+  if (!request || request.userId !== request.profile.ownerUserId)
+    throw new NotFoundError("This request does not exist.");
   requirePermission(actor, "request:readPrivate", { ownerUserId: request.userId });
-  return request;
+  return { id: request.id, userId: request.userId };
 }
 
 /** Snapshot pinned at approval. Callers must not fall back to the latest version. */
@@ -148,9 +148,10 @@ export async function getSnapshotForRequest(
       profile: { deletedAt: null },
       user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
     },
-    select: { userId: true },
+    select: { userId: true, profile: { select: { ownerUserId: true } } },
   });
-  if (!request) throw new NotFoundError("This request does not exist.");
+  if (!request || request.userId !== request.profile.ownerUserId)
+    throw new NotFoundError("This request does not exist.");
   requirePermission(actor, "request:update", { ownerUserId: request.userId });
   const snapshot = await prisma.requestSnapshot.findFirst({
     where: { id: snapshotId, removalRequestId },
@@ -317,20 +318,14 @@ export interface SnapshotInput {
 
 export async function insertSnapshot(
   input: SnapshotInput,
-  tx: PrismaTransaction = prisma
+  tx: PrismaTransaction,
+  broker: MessageBroker
 ) {
   const contentHash = sha256Hex(`${input.subject}\n${input.body}`);
   const id = randomUUID();
   const request = await tx.removalRequest.findUniqueOrThrow({
     where: { id: input.removalRequestId },
     include: {
-      broker: {
-        select: {
-          isDemoData: true,
-          verificationStatus: true,
-          seedSources: POSTAL_MATCHING_PROVENANCE,
-        },
-      },
       jurisdiction: { select: { code: true } },
       profile: {
         select: {
@@ -361,7 +356,20 @@ export async function insertSnapshot(
       message:
         "Profile details or selected identifiers changed while preparing this draft. Regenerate it and try again.",
     });
-  await assertPostalReplyInTx(tx, request, input.postalReply);
+  if (request.brokerId !== broker.id)
+    throw new AppError({
+      code: "CONFLICT",
+      message: "This broker no longer matches the draft.",
+    });
+  const route = { ...request, broker };
+  const followUpNumber = Number(input.variables.followUpNumber ?? request.followUpCount);
+  assertCurrentRecipient(route, input.variables, true);
+  await assertPostalReplyInTx(tx, route, input.postalReply);
+  await assertCurrentTemplateInTx(tx, route, {
+    templateVersionId: input.templateVersionId,
+    followUpNumber,
+    followUpKind: input.variables.followUpKind,
+  });
   const sendingIdentity = input.postalReply
     ? currentSendingIdentity()
     : await sendingIdentityInTx(tx, request.userId);
@@ -385,7 +393,7 @@ export async function insertSnapshot(
     profileDigest: profileIdentityDigest(request.profile),
     templateVersionId: input.templateVersionId,
     legalRuleVersionId: input.legalRuleVersionId,
-    followUpNumber: Number(input.variables.followUpNumber ?? request.followUpCount),
+    followUpNumber,
   });
   return tx.requestSnapshot.create({
     data: {

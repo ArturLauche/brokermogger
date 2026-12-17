@@ -1,3 +1,4 @@
+import { templateScopes } from "@/lib/templates/scopes";
 import type { PrismaClient } from "@prisma/client";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
@@ -8,7 +9,6 @@ import {
 import { systemActor } from "@/lib/permissions/actor";
 import { canonicalJson, sha256Hex } from "@/lib/security/crypto";
 import {
-  germanyPostalTemplateScopes,
   planGermanyPostalLetter,
   unmodifiedPostalFallback,
 } from "@/lib/templates/germanyPostal";
@@ -38,7 +38,7 @@ async function planPostalTemplate(
   lock: boolean,
   { template, right }: PostalTemplate
 ) {
-  const scopes = germanyPostalTemplateScopes(jurisdictionId);
+  const scopes = templateScopes(jurisdictionId, "POSTAL");
   if (lock) {
     for (const { jurisdictionId, channel } of scopes)
       await lockTemplateSeedScope(

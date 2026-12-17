@@ -27,10 +27,20 @@ export async function getApprovedManualMessage(actor: ActorContext, requestId: s
         code: "CONFLICT",
         message: "Review and approve a manual message before downloading it.",
       });
+    const submitted = await tx.manualSubmission.findFirst({
+      where: { removalRequestId: request.id, snapshotId: request.approvedSnapshotId },
+      select: { id: true },
+    });
+    if (!submitted && request.status !== "NEEDS_USER_ACTION")
+      throw new AppError({
+        code: "CONFLICT",
+        message: "This message is no longer awaiting manual submission.",
+      });
     const { text, envelope } = await readApprovedMessageInTx(
       tx,
       request,
-      request.approvedSnapshotId
+      request.approvedSnapshotId,
+      submitted ? "history" : "download"
     );
     return { subject: text.subject, body: text.body, envelope };
   });
@@ -64,7 +74,12 @@ export async function persistManualSubmission(
         message:
           "Approve a request that uses a manual channel before recording submission.",
       });
-    const { snapshot } = await readApprovedMessageInTx(tx, request, input.snapshotId);
+    const { snapshot } = await readApprovedMessageInTx(
+      tx,
+      request,
+      input.snapshotId,
+      "history"
+    );
     const today = dateInTimeZone(new Date(), request.user.timezone);
     for (const field of ["submittedOn", "receivedOn"] as const) {
       if (input[field] && formatIsoDate(input[field]) > today)

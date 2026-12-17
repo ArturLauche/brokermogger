@@ -2,14 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { GermanyPostalRight } from "@/lib/brokers/requirements";
 import { extractPlaceholders } from "./variables";
 
-export function germanyPostalTemplateScopes(jurisdictionId: string) {
-  return [
-    { jurisdictionId, channel: "POSTAL" },
-    { jurisdictionId, channel: "EMAIL" },
-    { jurisdictionId: null, channel: "POSTAL" },
-    { jurisdictionId: null, channel: "EMAIL" },
-  ] as const;
-}
+import { templateScopes } from "./scopes";
 
 /** Pick the same effective published letter for preview, directory and preparation. */
 export async function planGermanyPostalLetter(
@@ -17,7 +10,7 @@ export async function planGermanyPostalLetter(
   jurisdictionId: string,
   right: GermanyPostalRight
 ) {
-  const scopes = germanyPostalTemplateScopes(jurisdictionId);
+  const scopes = templateScopes(jurisdictionId, "POSTAL");
   const candidates = await db.requestTemplate.findMany({
     where: {
       OR: [

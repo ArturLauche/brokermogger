@@ -452,25 +452,13 @@ export async function commitFollowUpDraft(
       where: { removalRequestId: request.id },
       _max: { version: true },
     });
-    const template = input.snapshot.templateVersionId
-      ? await tx.requestTemplateVersion.findFirst({
-          where: {
-            id: input.snapshot.templateVersionId,
-            status: "PUBLISHED",
-            template: {
-              isActive: true,
-              deletedAt: null,
-              requestType: input.kind ?? "FOLLOW_UP",
-            },
-          },
-          select: { id: true },
-        })
-      : null;
-    if (!template)
+    if (
+      input.snapshot.variables.followUpKind !== (input.kind ?? "FOLLOW_UP") ||
+      Number(input.snapshot.variables.followUpNumber) !== input.followUpNumber
+    )
       throw new AppError({
         code: "CONFLICT",
-        message:
-          "The reminder template changed. Retry preparation using a current published template.",
+        message: "The prepared reminder no longer matches this operation.",
       });
     const delivery = selectRequestDelivery(request.broker);
     assertRenderedDelivery(input.snapshot.variables, delivery);
@@ -513,7 +501,8 @@ export async function commitFollowUpDraft(
         version: (previous._max.version ?? 0) + 1,
         createdByUserId: actor.isSystem ? null : actor.userId,
       },
-      tx
+      tx,
+      request.broker
     );
     await tx.removalRequest.update({
       where: { id: request.id },

@@ -16,6 +16,7 @@ import {
 import { assertTransition } from "@/lib/requests/stateMachine";
 import { hashContextValue } from "@/lib/security/crypto";
 
+import { messageBrokerSelect } from "./requestRoute";
 import { reserveWeightedRequestCreate } from "./rateLimit";
 import { appendRequestEventInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
@@ -111,29 +112,11 @@ export async function createPreparedDrafts(
           await tx.$executeRaw`SELECT 1 FROM "Broker" WHERE id = ${id} FOR SHARE`;
         const brokers = await tx.broker.findMany({
           where: { id: { in: drafts.map((draft) => draft.brokerId) } },
-          select: {
-            id: true,
-            isActive: true,
-            deletedAt: true,
-            isDemoData: true,
-            verificationStatus: true,
-            jurisdictionCoverage: true,
-            contactMethods: {
-              select: {
-                id: true,
-                type: true,
-                value: true,
-                isActive: true,
-                isVerified: true,
-                isPreferred: true,
-                priority: true,
-                deletedAt: true,
-              },
-            },
-          },
+          select: messageBrokerSelect,
         });
+        const byId = new Map(brokers.map((broker) => [broker.id, broker]));
         for (const draft of drafts) {
-          const broker = brokers.find((row) => row.id === draft.brokerId);
+          const broker = byId.get(draft.brokerId);
           if (!broker)
             throw new AppError({
               code: "NOT_FOUND",
@@ -199,7 +182,8 @@ export async function createPreparedDrafts(
               removalRequestId: draft.id,
               createdByUserId: actor.userId,
             },
-            tx
+            tx,
+            byId.get(draft.brokerId)!
           );
           await tx.removalRequest.update({
             where: { id: draft.id },

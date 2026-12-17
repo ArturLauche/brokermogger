@@ -1,29 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 import { env } from "@/lib/config/env";
-import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
 import { AppError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import type { ActorContext } from "@/lib/permissions/actor";
-import {
-  assertEnvelopeMatchesRequest,
-  readApprovalEnvelope,
-  currentSendingIdentity,
-  snapshotIdentifierSelect,
-  type ApprovalCommand,
-} from "@/lib/requests/envelope";
-import { readSnapshotText } from "@/lib/requests/snapshot";
+import type { ApprovalCommand } from "@/lib/requests/envelope";
 import { nextDispatchAttempt } from "@/lib/requests/dispatchAttempt";
 import { blindIndex, encryptField, sha256Hex } from "@/lib/security/crypto";
 import { maskEmail } from "@/lib/security/masking";
 
 import { appendConsentRecordInTx } from "./consent";
-import { sendingIdentityInTx } from "./inboundMailboxes";
-import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
+import { loadRequestForDecision } from "./requestDecision";
+import { readReviewedMessageInTx } from "./requestApprovedMessage";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
-import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
-import { assertPostalReplyInTx } from "./requestPostalReply";
+import { isAwaitingDraftReview } from "@/lib/requests/actionAvailability";
 
 const STATEMENT =
   "I have reviewed the profile, consent status, destination, channel, reply address, legal basis, selected identifiers and final request text. I approve this exact message.";
@@ -47,63 +38,27 @@ export async function commitRequestApproval(actor: ActorContext, input: Approval
           code: "CONFLICT",
           message: "The message changed. Reload its review before approving.",
         });
-      const envelope = readApprovalEnvelope(snapshot);
-      const text = readSnapshotText(snapshot);
-      const identifiers = await tx.profileIdentifier.findMany({
-        where: {
-          profileId: request.profileId,
-          id: { in: request.includedIdentifierIds },
-          deletedAt: null,
-        },
-        select: snapshotIdentifierSelect,
-      });
-      assertEnvelopeMatchesRequest(
-        envelope,
-        request,
-        identifiers,
-        request.profile,
-        envelope.postalReply
-          ? currentSendingIdentity()
-          : await sendingIdentityInTx(tx, request.userId)
-      );
-      const consent = assertCurrentProfileConsent(request.profile);
-      await assertCurrentLegalBasisInTx(tx, request);
-      assertBrokerRequestCompatible(
-        request.broker,
-        request.jurisdictionId,
-        request.requestType
-      );
-      if (
+      const alreadyApproved =
         request.approvedSnapshotId === snapshot.id &&
         request.approvedEnvelopeHash === snapshot.envelopeHash &&
-        request.approvalConsentRecordId
-      )
-        return { requestId: request.id, alreadyApproved: true };
-      await assertPostalReplyInTx(tx, request, envelope.postalReply);
-      if (!["AWAITING_USER_APPROVAL", "MANUAL_REVIEW_REQUIRED"].includes(request.status))
+        request.approvalConsentRecordId;
+      if (!alreadyApproved && !isAwaitingDraftReview(request.status))
         throw new AppError({
           code: "CONFLICT",
           message:
             "This request is not awaiting approval. Regenerate or edit a fresh draft before approving it.",
         });
+      const {
+        envelope,
+        text,
+        household: consent,
+      } = await readReviewedMessageInTx(tx, request, snapshot, "approval");
+      if (alreadyApproved) return { requestId: request.id, alreadyApproved: true };
       if (!envelope.destination)
         throw new AppError({
           code: "BROKER_NOT_SENDABLE",
           message:
             "This draft has no destination. Update the broker contact and regenerate the draft.",
-        });
-      const matchingActiveContact = request.broker.contactMethods.find(
-        (method) =>
-          !method.deletedAt &&
-          method.isActive &&
-          method.type === request.destinationType &&
-          method.value.trim() === envelope.destination?.trim()
-      );
-      if (!matchingActiveContact)
-        throw new AppError({
-          code: "BROKER_NOT_SENDABLE",
-          message:
-            "The broker destination for this draft is no longer active. Regenerate the draft to use a current broker contact.",
         });
       if (request.status === "MANUAL_REVIEW_REQUIRED") {
         await applyRequestStatusInTx(tx, {

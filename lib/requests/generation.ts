@@ -68,6 +68,7 @@ import { workflowSchema } from "./initial";
 
 import {
   deliveryVariables,
+  recipientDigest,
   sendingIdentityVariables,
   formatIdentifierList,
   requestReference,
@@ -417,6 +418,11 @@ export async function prepareRequestDrafts(
         legalRuleVersionId: rule.legalRuleVersionId,
         variables: {
           ...deliveryVariables(delivery),
+          recipientDigest: recipientDigest({
+            broker,
+            jurisdictionId: resolved.jurisdiction.id,
+            requestType: input.requestType,
+          }),
           ...sendingIdentityVariables(sendingIdentity),
           "request.reference": reference,
           "broker.name": broker.tradingNames[0] ?? broker.legalName,

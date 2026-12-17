@@ -1,3 +1,4 @@
+import { templateScopeKey } from "@/lib/templates/scopes";
 import type { Prisma, RequestTemplate } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -295,7 +296,11 @@ async function lockTemplateScope(tx: PrismaTransaction, templateId: string) {
     where: { id: templateId, deletedAt: null },
   });
   if (!parent) throw new NotFoundError("This template does not exist.");
-  const lock = `catalogue:template-scope:${parent.requestType}:${parent.channel}:${parent.jurisdictionId ?? "generic"}`;
+  const lock = templateScopeKey(
+    parent.requestType,
+    parent.channel,
+    parent.jurisdictionId
+  );
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
   // All replacements acquire parent rows in the same order, even across template keys.
   await tx.$executeRaw`SELECT id FROM "RequestTemplate"
