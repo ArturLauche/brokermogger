@@ -39,7 +39,10 @@ it("keeps historical access replies and sealed letters unchanged without inferri
           legalBasisText: "Synthetic basis",
         },
       });
+      // This historical rehearsal stops before the new reply calendar column.
+      const omit = { receivedOnTimezone: true } as const;
       const reply = await client.brokerResponse.create({
+        omit,
         data: {
           userId: user.id,
           brokerId: broker.id,
@@ -68,7 +71,7 @@ it("keeps historical access replies and sealed letters unchanged without inferri
         await client.requestSnapshot.findUniqueOrThrow({ where: { id: snapshot.id } })
       ).toEqual(snapshot);
       expect(
-        await client.brokerResponse.findUniqueOrThrow({ where: { id: reply.id } })
+        await client.brokerResponse.findUniqueOrThrow({ where: { id: reply.id }, omit })
       ).toEqual(reply);
       const event = await client.removalRequestEvent.create({
         data: {
@@ -92,6 +95,7 @@ it("keeps historical access replies and sealed letters unchanged without inferri
       expect(await client.accessFinding.findFirstOrThrow()).toEqual(revision);
       // An older app only knows how to tombstone replies.
       await client.brokerResponse.update({
+        omit,
         where: { id: reply.id },
         data: { deletedAt: new Date(), bodyPreview: null },
       });
