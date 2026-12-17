@@ -59,6 +59,36 @@ export async function listProfilesForActor(actor: ActorContext) {
   });
 }
 
+/** The composer only selects the caller's own profile. Do not fetch raw identifier values. */
+export async function getOwnedComposerProfile(actor: ActorContext, profileId: string) {
+  requirePermission(actor, "profile:read", { ownerUserId: actor.userId });
+  const profile = await prisma.userProfile.findFirst({
+    where: {
+      id: parseWithSchema(entityIdSchema, profileId),
+      ownerUserId: actor.userId,
+      deletedAt: null,
+      owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
+    select: {
+      ...currentProfileConsentSelect,
+      displayName: true,
+      identifiers: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          type: true,
+          isPrimary: true,
+          label: true,
+          maskedPreview: true,
+        },
+      },
+    },
+  });
+  if (!profile) throw new NotFoundError("This profile does not exist.");
+  return profile;
+}
+
 export async function getOwnedProfile(actor: ActorContext, profileId: string) {
   const id = parseWithSchema(entityIdSchema, profileId);
   const available = {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { RequestStatus } from "@prisma/client";
 
 import { EmptyState } from "@/components/common/empty-state";
+import { LinkPending } from "@/components/common/link-pending";
 import { PageHeader } from "@/components/common/page-header";
 import {
   REQUEST_STATUS_LABELS,
@@ -11,7 +12,7 @@ import {
 } from "@/components/common/status-badge";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { Button } from "@/components/ui/button";
-import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
+import { getWorkspaceProfileForRender } from "@/app/_lib/active-profile";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
@@ -67,7 +68,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const actor = await requireActorOrRedirect();
-  const { active } = await resolveActiveProfileForRequest(actor);
+  const { active } = await getWorkspaceProfileForRender(actor);
   const [dashboard, fairUse, operatorNote, dates] = await Promise.all([
     getOwnedDashboard(actor, active?.id ?? null),
     getEffectiveFairUse(actor.userId),
@@ -110,13 +111,15 @@ export default async function DashboardPage() {
             {active ? (
               <Button asChild variant="outline">
                 <Link href="/brokers/access" prefetch={false}>
-                  Find brokers I can ask
+                  <LinkPending>Find brokers I can ask</LinkPending>
                 </Link>
               </Button>
             ) : null}
             <Button asChild>
               <Link href={active ? "/requests/new" : "/onboarding"}>
-                {active ? "Start a new request" : "Set up your profile"}
+                <LinkPending>
+                  {active ? "Start a new request" : "Set up your profile"}
+                </LinkPending>
               </Link>
             </Button>
           </>

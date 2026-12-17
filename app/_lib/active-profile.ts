@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 
 import type { ActorContext } from "@/lib/permissions/actor";
@@ -12,3 +13,6 @@ export async function resolveActiveProfileForRequest(actor: ActorContext) {
   const jar = await cookies();
   return resolveActiveProfile(actor, jar.get(ACTIVE_PROFILE_COOKIE)?.value ?? null);
 }
+
+/** Shared only by Server Components in one render. Actions use the fresh resolver above. */
+export const getWorkspaceProfileForRender = cache(resolveActiveProfileForRequest);

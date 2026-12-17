@@ -1,4 +1,4 @@
-import { Prisma, type RequestStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { getSetting } from "@/lib/config/runtimeSettings";
 import { isAppError, NotFoundError } from "@/lib/core/errors";
@@ -206,6 +206,22 @@ export async function getOwnedDashboard(
         where,
         _count: { _all: true },
       });
+      const byStatus = new Map(groups.map((group) => [group.status, group._count._all]));
+      // Every list and count below is a subset of this same repeatable-read scope.
+      // An empty owned scope is conclusive only after the account and profile checks.
+      if (!groups.length)
+        return {
+          total: 0,
+          byStatus,
+          brokerCount: 0,
+          sentCount: 0,
+          awaitingCount: 0,
+          attentionCount: 0,
+          upcomingCount: 0,
+          attention: [],
+          upcoming: [],
+          recent: [],
+        };
       const brokers = await tx.$queryRaw<{ count: number }[]>(Prisma.sql`
         SELECT COUNT(DISTINCT r."brokerId")::int AS count
         FROM "RemovalRequest" r
@@ -217,30 +233,33 @@ export async function getOwnedDashboard(
       const sentCount = await tx.removalRequest.count({
         where: { ...where, ...evidence.sentRequest },
       });
-      const awaitingCount = await tx.removalRequest.count({
-        where: { ...submittedWaiting, responses: { none: pendingReply } },
-      });
-      const upcomingCount = await tx.removalRequest.count({ where: upcomingWhere });
+      const awaitingCount = sentCount
+        ? await tx.removalRequest.count({
+            where: { ...submittedWaiting, responses: { none: pendingReply } },
+          })
+        : 0;
+      const upcomingCount = sentCount
+        ? await tx.removalRequest.count({ where: upcomingWhere })
+        : 0;
       const attentionCount = await tx.removalRequest.count({ where: attentionWhere });
-      const { items: attention } = await priorityPage(
-        scope,
-        where,
-        5,
-        undefined,
-        (args) =>
-          tx.removalRequest.findMany({ ...args, select: attentionSelect(pendingReply) })
-      );
-      const upcoming = await tx.removalRequest.findMany({
-        where: upcomingWhere,
-        select: {
-          ...REQUEST_LINK,
-          deadlineAt: true,
-          deadlineOn: true,
-          deadlineIsEstimate: true,
-        },
-        orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
-        take: 5,
-      });
+      const { items: attention } = attentionCount
+        ? await priorityPage(scope, where, 5, undefined, (args) =>
+            tx.removalRequest.findMany({ ...args, select: attentionSelect(pendingReply) })
+          )
+        : { items: [] };
+      const upcoming = upcomingCount
+        ? await tx.removalRequest.findMany({
+            where: upcomingWhere,
+            select: {
+              ...REQUEST_LINK,
+              deadlineAt: true,
+              deadlineOn: true,
+              deadlineIsEstimate: true,
+            },
+            orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
+            take: 5,
+          })
+        : [];
       const recent = await listDashboardActivity(tx, where, actor.userId, evidence);
       const candidates = attention.filter((request) =>
         canOfferFollowUp(request, followUpLimit, request.outboundEmails.length > 0)
@@ -266,9 +285,7 @@ export async function getOwnedDashboard(
         });
       return {
         total: groups.reduce((total, group) => total + group._count._all, 0),
-        byStatus: new Map<RequestStatus, number>(
-          groups.map((group) => [group.status, group._count._all])
-        ),
+        byStatus,
         brokerCount: brokers[0]?.count ?? 0,
         sentCount,
         awaitingCount,
