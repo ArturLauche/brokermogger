@@ -90,11 +90,12 @@ async function exercisePostalPilot(
     const generate = page.getByRole("button", { name: "Generate drafts" });
     const noDraft = () =>
       expect(db.removalRequest.count({ where: { userId: user.id } })).resolves.toBe(0);
-    const addressRequired = "Select a current postal address to prepare this request.";
-    const addressError = page.getByRole("alert").filter({ hasText: addressRequired });
+    const addressRequired = "Select a current postal address.";
+    const addressError = page.getByText(addressRequired, { exact: true });
+    await expect(page.getByRole("button", { name: "Add postal address" })).toBeVisible();
     await expect(postalAddress).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: /^Email address/ })).toBeChecked();
-    await generate.click();
+    await expect(generate).toBeDisabled();
     await expect(addressError).toHaveText(addressRequired);
     await noDraft();
 
@@ -121,15 +122,15 @@ async function exercisePostalPilot(
     await page.goto(workflowUrl);
     await expect(postalAddress).toBeVisible();
     await expect(postalAddress).not.toBeChecked();
-    await generate.click();
+    await expect(generate).toBeDisabled();
     await expect(addressError).toHaveText(addressRequired);
     await noDraft();
 
     await postalAddress.check();
     await page.getByRole("checkbox", { name: /^Email address/ }).uncheck();
     await generate.click();
-    await expect(page).toHaveURL(/\/requests\?created=1/);
-    await page.getByRole("link", { name: broker.legalName, exact: true }).click();
+    await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+    await page.getByRole("link", { name: "Return to request", exact: true }).click();
     await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
     const id = new URL(page.url()).pathname.split("/").at(-1)!;
     await page.getByRole("link", { name: "Review", exact: true }).click();
@@ -166,6 +167,9 @@ async function exercisePostalPilot(
       `${subject}\n\n${body}\n`
     );
 
+    const date = page.getByLabel("Submission date", { exact: true });
+    await expect(date).toHaveValue("");
+    await date.fill((await date.getAttribute("max"))!);
     await page
       .getByLabel(
         "I submitted this exact approved message myself, and these dates are accurate."

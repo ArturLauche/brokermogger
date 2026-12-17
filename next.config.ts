@@ -27,7 +27,14 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
-  serverExternalPackages: ["@prisma/client", "pdfkit", "pino"],
+  serverExternalPackages: ["@prisma/client", "pdfkit", "fontkit", "pino"],
+  outputFileTracingIncludes: {
+    "/api/requests/*/download": [
+      "./app/fonts/Geist-Print.ttf",
+      "./app/fonts/LICENSE.txt",
+    ],
+    "/requests/*/submit": ["./app/fonts/Geist-Print.ttf", "./app/fonts/LICENSE.txt"],
+  },
   experimental: {
     // Server Actions are only accepted from the configured origins.
     serverActions: {

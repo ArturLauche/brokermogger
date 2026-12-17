@@ -204,15 +204,33 @@ for (const scenario of cases) {
       const workflowUrl = page.url();
       const matching = page.getByLabel(scenario.matchingField);
       const reply = page.getByLabel("Letter reply contact", { exact: true });
+      await expect(matching).toHaveCount(0);
+      if (scenario.type === "DELETION") await expect(reply).toHaveCount(0);
+      else await expect(reply).toHaveValue("");
+      const generate = page.getByRole("button", { name: "Generate drafts" });
+      await expect(generate).toBeDisabled();
+      const add = page.getByRole("button", {
+        name: "Add " + scenario.matchingLabel.toLowerCase(),
+        exact: true,
+      });
+      await add.focus();
+      await page.keyboard.press("Enter");
+      const editor = page.getByRole("dialog");
+      await expect(editor).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(add).toBeFocused();
+      await add.click();
+      await editor.locator("#detail-value").fill(scenario.matching);
+      await editor.getByLabel("Private label (optional)").fill("Matching fixture");
+      await editor.getByRole("button", { name: "Save in vault" }).click();
+      await expect(editor).toBeHidden();
+      await expect(page).toHaveURL(workflowUrl);
+      await expect(scopedBroker).toBeChecked();
+      await expect(matching).toBeFocused();
       await expect(matching).toHaveValue("");
       await expect(reply).toHaveValue("");
-
-      await saveIdentifier(
-        page,
-        scenario.matchingType,
-        scenario.matching,
-        "Matching fixture"
-      );
+      await expect(generate).toBeDisabled();
+      expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
       await saveIdentifier(
         page,
         scenario.replyType,
@@ -238,8 +256,8 @@ for (const scenario of cases) {
           : `Selected reply fixture · ${scenario.replyLabel} — ${maskIdentifier(scenario.replyType, scenario.reply)}`,
       });
       await page.getByRole("button", { name: "Generate drafts" }).click();
-      await expect(page).toHaveURL(/\/requests\?created=1/);
-      await page.getByRole("link", { name: broker.legalName, exact: true }).click();
+      await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
+      await page.getByRole("link", { name: "Return to request", exact: true }).click();
       await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
       await page.getByRole("link", { name: "Review", exact: true }).click();
@@ -360,7 +378,25 @@ for (const scenario of cases) {
       expect(await readFile(await (await download).path(), "utf8")).toBe(
         `${subject}\n\n${body}\n`
       );
-      const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
+      const pdfLink = page.getByRole("link", { name: "Download A4 PDF" });
+      const href = (await pdfLink.getAttribute("href"))!;
+      const wrong = new URL(href, baseURL);
+      wrong.searchParams.set("snapshot", "different-version");
+      expect((await page.request.get(wrong.href)).status()).toBe(409);
+      const pdf = page.waitForEvent("download");
+      await pdfLink.click();
+      const artifact = await pdf;
+      expect(artifact.suggestedFilename()).toBe("approved-request.pdf");
+      const bytes = await readFile(await artifact.path());
+      expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(bytes.toString("latin1")).toMatch(/\/MediaBox \[0 0 595\.28 841\.89\]/);
+      expect(await db.manualSubmission.count({ where: { removalRequestId: id } })).toBe(
+        0
+      );
+      const submitted = page.getByLabel("Submission date", { exact: true });
+      await expect(submitted).toHaveValue("");
+      const date = (await submitted.getAttribute("max"))!;
+      await submitted.fill(date);
       const access = scenario.type === "ACCESS";
       try {
         if (access) {
@@ -379,6 +415,7 @@ for (const scenario of cases) {
           ).toBeVisible();
           const denied = await page.request.get(`/api/requests/${id}/download`);
           expect(denied.status()).toBe(409);
+          expect((await page.request.get(href)).status()).toBe(409);
           expect(await denied.json()).toEqual({
             error: "CONFLICT",
             message:
@@ -418,6 +455,7 @@ for (const scenario of cases) {
         deadlineBasis: "RECORDED_RECEIPT",
         manualSubmissions: [{ snapshotId: expect.any(String) }],
       });
+      expect((await page.request.get(href)).status()).toBe(409);
       expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
       expect(
         await db.backgroundJob.count({
