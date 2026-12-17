@@ -13,6 +13,7 @@ export const EXPORT_SECTIONS = [
   "requestEvents",
   "manualSubmissions",
   "responses",
+  "accessFindings",
   "evidenceFiles",
   "reports",
   "notifications",

@@ -133,7 +133,12 @@ export async function getEscalationSummary(actor: ActorContext, rawId: string) {
     });
     const replies = await tx.brokerResponse.groupBy({
       by: ["classification"],
-      where: { removalRequestId: id, deletedAt: null, confirmedAt: { not: null } },
+      where: {
+        removalRequestId: id,
+        userId: ref.userId,
+        deletedAt: null,
+        confirmedAt: { not: null },
+      },
       _count: { _all: true },
     });
     const submissions = await tx.manualSubmission.aggregate({

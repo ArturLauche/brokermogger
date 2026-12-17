@@ -8,6 +8,9 @@ import { testPrisma } from "../../helpers/db";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import {
   getOwnedProfile,
+  getIdentifierEditorSummary,
+  getProfileEditorSummary,
+  revealOwnedProfileForEditing,
   createSelfProfile,
   addIdentifier,
   revealOwnedIdentifier,
@@ -47,7 +50,44 @@ describe("ownership isolation", () => {
       type: "PHONE",
       value: "+12025550123",
     });
+    const profileInfo = await getProfileEditorSummary(actor, profile.id);
+    const identifierInfo = await getIdentifierEditorSummary(actor, identifier.id);
+    expect(profileInfo).toMatchObject({ displayName: "Synthetic account" });
+    expect(identifierInfo).toMatchObject({ type: "PHONE" });
+    for (const secret of [
+      "Synthetic legal name",
+      "pending-erasure@example.org",
+      "+12025550123",
+      profile.legalNameEnc!,
+    ])
+      expect(JSON.stringify({ profileInfo, identifierInfo })).not.toContain(secret);
+    const reveals = () =>
+      testPrisma.auditLog.count({
+        where: {
+          actorUserId: userId,
+          action: { in: ["identifier.revealed", "profile.revealed"] },
+        },
+      });
+    expect(await reveals()).toBe(0);
+    expect(await revealOwnedProfileForEditing(actor, profile.id)).toMatchObject({
+      legalName: "Synthetic legal name",
+      contactEmail: "pending-erasure@example.org",
+    });
+    expect((await revealOwnedIdentifier(actor, identifier.id)).value).toBe(
+      "+12025550123"
+    );
+    expect(await reveals()).toBe(2);
     await markAccountDeletionRequested(actor);
+    await expect(getProfileEditorSummary(actor, profile.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(getIdentifierEditorSummary(actor, identifier.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(revealOwnedProfileForEditing(actor, profile.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await reveals()).toBe(2);
     expect(
       (
         await testPrisma.profileIdentifier.findUniqueOrThrow({
@@ -89,6 +129,18 @@ describe("ownership isolation", () => {
         scope: `user:${ownerId}`,
         expiresAt: new Date(Date.now() + 60_000),
       },
+    });
+    const privateIdentifier = await testPrisma.profileIdentifier.findFirstOrThrow({
+      where: { profileId: profile.id },
+    });
+    await expect(getProfileEditorSummary(admin, profile.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      getIdentifierEditorSummary(admin, privateIdentifier.id)
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(revealOwnedProfileForEditing(admin, profile.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
     const reads = vi.spyOn(prisma.userProfile, "findFirst");
     const result = await getOwnedProfile(admin, profile.id);

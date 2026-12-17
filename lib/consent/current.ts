@@ -1,26 +1,40 @@
-import type { ConsentStatus, HouseholdConsentStatus, ProfileKind } from "@prisma/client";
-import { AppError } from "@/lib/core/errors";
+import type { HouseholdConsent, HouseholdMember, UserProfile } from "@prisma/client";
+import { AppError, isAppError } from "@/lib/core/errors";
 import { profileIdentityDigest, type ProfileIdentity } from "@/lib/requests/envelope";
 import { assertConsentAllowsRequests } from "./status";
 
-export function assertCurrentProfileConsent(
-  profile: ProfileIdentity & {
-    id: string;
-    kind: ProfileKind;
-    consentStatus: ConsentStatus;
-    onboardingCompletedAt: Date | null;
-    householdMember: {
-      revokedAt: Date | null;
-      consents: {
-        id: string;
-        status: HouseholdConsentStatus;
-        verifiedAt: Date | null;
-        revokedAt: Date | null;
-        scope: unknown;
-      }[];
-    } | null;
-  }
+type Profile = Pick<UserProfile, "id" | "ownerUserId" | "kind" | "deletedAt">;
+type Member = Pick<HouseholdMember, "profileId" | "ownerUserId" | "deletedAt">;
+type Invitation = Pick<HouseholdConsent, "profileId" | "requestedByUserId">;
+
+/** Check the same adult and inviting account both at verification and on every use. */
+export function matchesHouseholdInvitation(
+  profile: Profile,
+  member: Member,
+  invitation: Invitation
 ) {
+  return (
+    !profile.deletedAt &&
+    !member.deletedAt &&
+    profile.kind === "HOUSEHOLD_ADULT" &&
+    profile.id === invitation.profileId &&
+    member.profileId === invitation.profileId &&
+    profile.ownerUserId === invitation.requestedByUserId &&
+    member.ownerUserId === invitation.requestedByUserId
+  );
+}
+
+type CurrentGrant = Invitation &
+  Pick<HouseholdConsent, "id" | "status" | "verifiedAt" | "revokedAt" | "scope">;
+type CurrentMember = Member &
+  Pick<HouseholdMember, "status" | "revokedAt"> & { consents: CurrentGrant[] };
+type ConsentProfile = Profile &
+  ProfileIdentity &
+  Pick<UserProfile, "consentStatus" | "onboardingCompletedAt"> & {
+    householdMember: CurrentMember | null;
+  };
+
+export function assertCurrentProfileConsent(profile: ConsentProfile) {
   if (profile.kind === "SELF" && !profile.onboardingCompletedAt)
     throw new AppError({
       code: "CONSENT_REQUIRED",
@@ -34,7 +48,8 @@ export function assertCurrentProfileConsent(
       consentStatus: profile.consentStatus,
       consentVerifiedAt: null,
     });
-  const consent = profile.householdMember?.consents[0];
+  const member = profile.householdMember;
+  const consent = member?.consents[0];
   const bound =
     consent?.scope &&
     typeof consent.scope === "object" &&
@@ -42,8 +57,10 @@ export function assertCurrentProfileConsent(
     consent.scope.profileDigest === profileIdentityDigest(profile);
   if (
     profile.kind !== "SELF" &&
-    (profile.householdMember?.revokedAt ||
+    (member?.status !== "ACTIVE" ||
+      member.revokedAt ||
       consent?.status !== "VERIFIED" ||
+      !matchesHouseholdInvitation(profile, member, consent) ||
       consent.revokedAt ||
       !bound)
   )
@@ -59,5 +76,17 @@ export function assertCurrentProfileConsent(
     consentVerifiedAt:
       profile.kind === "SELF" ? new Date() : (consent?.verifiedAt ?? null),
   });
-  return consent;
+  return profile.kind === "SELF" ? undefined : consent;
+}
+
+/** A revoked profile is expected when a queued notification is picked up late. */
+export function hasCurrentProfileConsent(profile: ConsentProfile) {
+  try {
+    assertCurrentProfileConsent(profile);
+    return true;
+  } catch (error) {
+    if (isAppError(error) && ["CONSENT_INVALID", "CONSENT_REQUIRED"].includes(error.code))
+      return false;
+    throw error;
+  }
 }

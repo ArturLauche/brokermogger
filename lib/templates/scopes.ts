@@ -1,4 +1,4 @@
-import type { RequestChannel, RequestType } from "@prisma/client";
+import type { RequestChannel, RequestType, RequestTemplate } from "@prisma/client";
 
 export function templateChannels(channel: RequestChannel): RequestChannel[] {
   return channel === "EMAIL" ? [channel] : [channel, "EMAIL"];
@@ -20,4 +20,15 @@ export function templateScopeKey(
   jurisdictionId: string | null
 ) {
   return `catalogue:template-scope:${requestType}:${channel}:${jurisdictionId ?? "generic"}`;
+}
+
+/**
+ * Older installations used a parent edit as the override signal. Keep the
+ * installed choice until an operator publishes. From then on, draft and metadata
+ * writes can change the revision and editor without changing letter selection.
+ */
+export function hasOperatorPublication(
+  template: Pick<RequestTemplate, "updatedById" | "hasOperatorPublication">
+) {
+  return template.hasOperatorPublication ?? template.updatedById !== null;
 }

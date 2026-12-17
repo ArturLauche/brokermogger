@@ -15,8 +15,10 @@ import {
   profileIdentityDigest,
   identifierDigest,
   currentSendingIdentity,
+  matchingPreviews,
   snapshotIdentifierSelect,
 } from "@/lib/requests/envelope";
+import { reviewedInputDigest } from "@/lib/requests/identity";
 import { randomUUID } from "node:crypto";
 
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
@@ -24,7 +26,13 @@ import { AppError, NotFoundError } from "@/lib/core/errors";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { encryptSnapshotText, readSnapshotText } from "@/lib/requests/snapshot";
-import { UNCERTAIN_DISPATCH_STATES } from "@/lib/requests/actionAvailability";
+import { cancelRequestWorkInTx } from "./requestCancellation";
+import { dismissNotificationsInTx } from "./notifications";
+import { isRecheckReminderApplicable } from "@/lib/requests/reminders";
+import {
+  isAwaitingDraftReview,
+  UNCERTAIN_DISPATCH_STATES,
+} from "@/lib/requests/actionAvailability";
 import { assertTransition, type TransitionActor } from "@/lib/requests/stateMachine";
 import { canonicalJson, chainHash, sha256Hex } from "@/lib/security/crypto";
 import { sendingIdentityInTx } from "./inboundMailboxes";
@@ -63,13 +71,15 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
     },
     include: {
       broker: { include: messageBrokerInclude },
-      profile: { select: { displayName: true, consentStatus: true } },
+      profile: {
+        select: { displayName: true, kind: true, consentStatus: true, region: true },
+      },
       jurisdiction: true,
       snapshots: { orderBy: { version: "desc" }, take: 1 },
       legalRuleVersion: true,
       templateVersion: { include: { template: { select: { requestType: true } } } },
       responses: {
-        where: { deletedAt: null },
+        where: { userId: ref.userId, deletedAt: null },
         orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
         take: 25,
         select: {
@@ -81,7 +91,9 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
           deletedAt: true,
         },
       },
-      _count: { select: { responses: { where: { deletedAt: null } } } },
+      _count: {
+        select: { responses: { where: { userId: ref.userId, deletedAt: null } } },
+      },
       outboundEmails: {
         where: {
           dispatchState: { in: UNCERTAIN_DISPATCH_STATES },
@@ -111,7 +123,14 @@ export async function getOwnedRequest(actor: ActorContext, requestId: string) {
     ...request,
     currentSnapshotSubmitted,
     responsesTruncated: request._count.responses > request.responses.length,
-    snapshots: request.snapshots.map(readSnapshotText),
+    snapshots: request.snapshots.map((snapshot) => ({
+      ...readSnapshotText(snapshot),
+      // A replacement publication must not relabel an older letter or the erasure notice.
+      locale:
+        !snapshot.erasedAt && snapshot.templateVersionId === request.templateVersion?.id
+          ? request.templateVersion.locale
+          : undefined,
+    })),
   };
 }
 
@@ -127,12 +146,17 @@ export async function requireOwnedRequestPrivate(actor: ActorContext, rawId: unk
         ? { user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null } }
         : {}),
     },
-    select: { id: true, userId: true, profile: { select: { ownerUserId: true } } },
+    select: {
+      id: true,
+      userId: true,
+      profileId: true,
+      profile: { select: { ownerUserId: true } },
+    },
   });
   if (!request || request.userId !== request.profile.ownerUserId)
     throw new NotFoundError("This request does not exist.");
   requirePermission(actor, "request:readPrivate", { ownerUserId: request.userId });
-  return { id: request.id, userId: request.userId };
+  return { id: request.id, userId: request.userId, profileId: request.profileId };
 }
 
 /** Snapshot pinned at approval. Callers must not fall back to the latest version. */
@@ -187,6 +211,7 @@ export async function listOwnedRequests(
       ? {
           OR: [
             { id: { contains: input.search, mode: "insensitive" } },
+            { externalReference: { contains: input.search, mode: "insensitive" } },
             { broker: { legalName: { contains: input.search, mode: "insensitive" } } },
           ],
         }
@@ -200,6 +225,7 @@ export async function listOwnedRequests(
         createdAt: true,
         status: true,
         requestType: true,
+        externalReference: true,
         deadlineOn: true,
         deadlineIsEstimate: true,
         broker: { select: { legalName: true } },
@@ -224,7 +250,14 @@ export async function getOwnedRequestChoice(actor: ActorContext, rawId: unknown)
       user: { status: "ACTIVE", deletionRequestedAt: null },
       profile: { ownerUserId: actor.userId, deletedAt: null },
     },
-    select: { id: true, status: true, broker: { select: { legalName: true } } },
+    select: {
+      id: true,
+      status: true,
+      requestType: true,
+      externalReference: true,
+      profile: { select: { id: true, displayName: true } },
+      broker: { select: { legalName: true } },
+    },
   });
   if (!row) throw new NotFoundError("This request does not exist.");
   return row;
@@ -239,6 +272,7 @@ export interface RequestEventInput {
   actorUserId: string | null;
   message: string | null;
   payload?: Record<string, unknown>;
+  correctsEventId?: string;
 }
 
 async function lockRequestEventChain(
@@ -265,6 +299,10 @@ export async function appendRequestEventInTx(
   const createdAt = new Date(
     Math.max(Date.now(), (previous?.createdAt.getTime() ?? 0) + 1)
   );
+  // Include the correction link in the hashed payload, preserving older canonical rows.
+  const payload = input.correctsEventId
+    ? { ...input.payload, correctsEventId: input.correctsEventId }
+    : (input.payload ?? {});
   const canonical = canonicalJson({
     removalRequestId: input.removalRequestId,
     type: input.type,
@@ -273,7 +311,7 @@ export async function appendRequestEventInTx(
     actorType: input.actorType,
     actorUserId: input.actorUserId,
     message: input.message,
-    payload: input.payload ?? {},
+    payload,
     createdAt,
   });
   const hash = chainHash(previous?.hash ?? null, canonical);
@@ -287,7 +325,8 @@ export async function appendRequestEventInTx(
       actorType: input.actorType,
       actorUserId: input.actorUserId,
       message: input.message,
-      payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+      payload: payload as Prisma.InputJsonValue,
+      correctsEventId: input.correctsEventId ?? null,
       prevHash: previous?.hash ?? null,
       hash,
       createdAt,
@@ -329,6 +368,9 @@ export async function insertSnapshot(
       jurisdiction: { select: { code: true } },
       profile: {
         select: {
+          id: true,
+          legalNameEnc: true,
+          contactEmailEnc: true,
           legalNameBi: true,
           contactEmailBi: true,
           countryCode: true,
@@ -344,12 +386,14 @@ export async function insertSnapshot(
       id: { in: request.includedIdentifierIds },
       deletedAt: null,
     },
-    select: snapshotIdentifierSelect,
+    select: { ...snapshotIdentifierSelect, maskedPreview: true },
   });
   if (
     input.profileDigest !== profileIdentityDigest(request.profile) ||
     input.identifierDigest !== identifierDigest(identifiers, input.postalReply) ||
-    identifiers.length !== request.includedIdentifierIds.length
+    identifiers.length !== request.includedIdentifierIds.length ||
+    input.variables.reviewedInputDigest !==
+      reviewedInputDigest(request.profile, identifiers)
   )
     throw new AppError({
       code: "CONFLICT",
@@ -395,7 +439,8 @@ export async function insertSnapshot(
     legalRuleVersionId: input.legalRuleVersionId,
     followUpNumber,
   });
-  return tx.requestSnapshot.create({
+  await tx.requestSnapshot.create({
+    select: { id: true },
     data: {
       id,
       removalRequestId: input.removalRequestId,
@@ -412,6 +457,14 @@ export async function insertSnapshot(
       createdByUserId: input.createdByUserId,
     },
   });
+  return {
+    currentSnapshotId: id,
+    includedIdentifiers: matchingPreviews(
+      request.includedIdentifierIds,
+      identifiers,
+      input.postalReply
+    ),
+  };
 }
 
 export async function patchRequest(
@@ -492,6 +545,8 @@ export async function applyRequestStatusInTx(
     extra.approvedSnapshotId = null;
     extra.approvedEnvelopeHash = null;
   }
+  if (input.cancelPendingJobTypes?.includes("PREPARE_FOLLOW_UP"))
+    extra.nextFollowUpAt = null;
   if (input.to === "CLOSED") extra.closedAt = new Date();
   if (input.to === "COMPLETED") extra.completedAt = new Date();
   if (input.to === "DELIVERED") extra.deliveredAt = new Date();
@@ -521,40 +576,15 @@ export async function applyRequestStatusInTx(
     message: input.message,
   });
 
-  if (input.cancelPendingJobTypes && input.cancelPendingJobTypes.length > 0) {
-    await tx.backgroundJob.updateMany({
-      where: {
-        relatedRequestId: input.requestId,
-        type: { in: [...input.cancelPendingJobTypes] },
-        status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
-      },
-      data: {
-        status: "CANCELLED",
-        cancelledAt: new Date(),
-        lastError: "Cancelled because the request left a waiting state.",
-        lockedAt: null,
-        lockedBy: null,
-        lockExpiresAt: null,
-        leaseToken: null,
-      },
+  const cancel = new Set(input.cancelPendingJobTypes);
+  if (isRecheckReminderApplicable(input.from) && !isRecheckReminderApplicable(input.to))
+    cancel.add("RECHECK_REMINDER");
+  if (cancel.size) await cancelRequestWorkInTx(tx, input.requestId, [...cancel]);
+  if (isAwaitingDraftReview(input.from) && !isAwaitingDraftReview(input.to))
+    await dismissNotificationsInTx(tx, {
+      removalRequestId: input.requestId,
+      dedupeKey: { startsWith: "follow-up-approval:" },
     });
-    await tx.outboundEmail.updateMany({
-      where: { removalRequestId: input.requestId, dispatchState: "PREPARED" },
-      data: { dispatchState: "CANCELLED", dispatchToken: null },
-    });
-    await tx.outboundEmail.updateMany({
-      where: {
-        removalRequestId: input.requestId,
-        dispatchState: { in: ["DISPATCHING", "AMBIGUOUS"] },
-      },
-      data: {
-        dispatchState: "RECONCILIATION_REQUIRED",
-        dispatchToken: null,
-        lastError:
-          "The request was closed after dispatch began. The provider may still deliver the message; accepted email cannot be recalled.",
-      },
-    });
-  }
 }
 
 export async function countOpenRequests(userId: string, since: Date): Promise<number> {

@@ -1,16 +1,24 @@
 "use client";
+
+import Link from "next/link";
+
+import { RouteError, type RouteErrorProps } from "@/components/common/route-error";
 import { Button } from "@/components/ui/button";
-export default function AdminError({ reset }: { reset: () => void }) {
+
+export default function AdminError({ error }: RouteErrorProps) {
   return (
-    <div className="max-w-2xl space-y-4">
-      <h1 className="text-2xl font-semibold">Administration could not be loaded</h1>
-      <p>Try again to load the current configuration.</p>
-      <Button onClick={reset}>Try again</Button>
-      <p>
-        <a href="/admin" className="underline">
-          Return to administration
-        </a>
-      </p>
-    </div>
+    <RouteError
+      error={error}
+      fallbackCode="ADMIN_LOAD_FAILED"
+      title="Administration could not be loaded"
+      description="Reload to see the current configuration. Check the saved values or the audit log before repeating a change."
+      action={
+        <Button asChild variant="outline">
+          <Link href="/admin" prefetch={false}>
+            Return to administration
+          </Link>
+        </Button>
+      }
+    />
   );
 }

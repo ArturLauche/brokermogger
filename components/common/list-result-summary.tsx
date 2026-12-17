@@ -10,7 +10,11 @@ export function ListResultSummary({
   order?: string;
 }) {
   return (
-    <p className="text-[13px] text-muted-foreground tabular-nums">
+    <p
+      aria-live="polite"
+      aria-atomic="true"
+      className="text-[13px] text-muted-foreground tabular-nums"
+    >
       Showing {shown} of {total} matching {noun}
       {total === 1 ? "" : "s"}. {order}.
     </p>

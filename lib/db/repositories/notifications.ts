@@ -212,6 +212,32 @@ export async function updateNotificationPreferences(actor: ActorContext, raw: un
   });
 }
 
+/** Dismiss only superseded actions, keeping their inbox rows and delivery history. */
+export async function dismissNotificationsInTx(
+  tx: PrismaTransaction,
+  where: Prisma.NotificationWhereInput
+) {
+  const rows = await tx.notification.findMany({
+    where: { ...where, dismissedAt: null },
+    select: { id: true, userId: true },
+  });
+  if (!rows.length) return;
+  await tx.notification.updateMany({
+    where: { id: { in: rows.map((row) => row.id) } },
+    data: { dismissedAt: new Date() },
+  });
+  for (const [userId, owned] of Object.entries(
+    Object.groupBy(rows, (row) => row.userId)
+  )) {
+    if (owned?.length)
+      await cancelNotificationEmailsInTx(
+        tx,
+        userId,
+        owned.map((row) => row.id)
+      );
+  }
+}
+
 async function cancelNotificationEmailsInTx(
   tx: PrismaTransaction,
   userId: string,

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { ListNavigation } from "@/components/common/list-navigation";
+import { AdminBackLink } from "@/components/admin/admin-back-link";
+import { PublicationLabel } from "@/components/admin/publication-label";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
@@ -49,6 +52,8 @@ export default async function TemplateHistoryPage({
     throw error;
   }
   const { template, versions } = result;
+  const published = template.versions[0];
+  const path = "/admin/templates/" + template.id;
   const scope = {
     templateId: template.id,
     expectedUpdatedAt: template.updatedAt.toISOString(),
@@ -56,12 +61,10 @@ export default async function TemplateHistoryPage({
   return (
     <>
       <PageHeader
+        breadcrumb={<AdminBackLink href="/admin/templates" label="Back to templates" />}
         title={template.name}
         description={`${REQUEST_TYPE_LABELS[template.requestType]} · ${template.channel.toLowerCase().replaceAll("_", " ")} · ${template.jurisdiction?.name ?? "Generic"}`}
       />
-      <Link href="/admin/templates" className="text-sm underline">
-        Back to templates
-      </Link>
       {filters.saved === "details" ? (
         <p role="status" className="text-sm">
           Template details saved.
@@ -72,14 +75,69 @@ export default async function TemplateHistoryPage({
           Template deactivated. Existing snapshots and history are preserved.
         </p>
       ) : null}
-      <div className="max-w-[680px] space-y-8">
+      <section className="min-w-0 space-y-3" aria-labelledby="template-history">
+        <h2 id="template-history" className="font-heading text-lg font-semibold">
+          Version history
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Open a version to check the saved preview, edit a draft or start a correction.
+          Published text stays unchanged.
+        </p>
+        {versions.items.length ? (
+          <Table scrollLabel="Template version history" reflow>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Version</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Language</TableHead>
+                <TableHead>Review notes</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {versions.items.map((version) => (
+                <TableRow key={version.id}>
+                  <TableCell>
+                    <Link
+                      className="inline-block py-2 font-medium underline underline-offset-4"
+                      href={path + "/versions/" + version.id}
+                    >
+                      Version {version.version}
+                    </Link>
+                  </TableCell>
+                  <TableCell mobileLabel="Status">
+                    <PublicationLabel version={version} />
+                  </TableCell>
+                  <TableCell mobileLabel="Language">{version.locale}</TableCell>
+                  <TableCell
+                    mobileLabel="Review notes"
+                    className="max-w-sm whitespace-normal"
+                  >
+                    {version.changeNotes || "No review notes yet"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <p className="text-sm">No versions yet.</p>
+        )}
+        <ListNavigation
+          path={path}
+          filters={{}}
+          cursor={filters.cursor}
+          nextCursor={versions.nextCursor}
+          label="Template history"
+        />
+      </section>
+      <div className="grid items-start gap-6 border-t pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.55fr)] lg:gap-10">
         <section className="space-y-4" aria-labelledby="template-details">
           <h2 id="template-details" className="text-lg font-semibold">
             Template details
           </h2>
           <p className="text-sm text-muted-foreground">
-            Stable key: <code>{template.key}</code>. The request type, channel and
-            jurisdiction are fixed; create a separate template to change the scope.
+            The key <code className="text-foreground">{template.key}</code> and request
+            scope are fixed. Create another template to change the channel, request type
+            or jurisdiction.
           </p>
           <EditorForm
             key={scope.expectedUpdatedAt}
@@ -93,92 +151,47 @@ export default async function TemplateHistoryPage({
           />
         </section>
         <section
-          className="space-y-4 border-t pt-6"
+          className="min-w-0 space-y-4 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
           aria-labelledby="template-availability"
         >
-          <h2 id="template-availability" className="text-lg font-semibold">
+          <h2 id="template-availability" className="font-heading text-lg font-semibold">
             Availability
           </h2>
-          <p className="text-sm">
-            {template.isActive
-              ? "Active. Its published version can be selected for new requests."
-              : "Inactive. Publish a reviewed draft to make this template available."}
+          <p className="text-sm leading-6">
+            {!template.isActive ? (
+              "Inactive. Publish a reviewed draft to enable this template."
+            ) : !published ? (
+              "Enabled, with no published version."
+            ) : template.jurisdiction?.isActive === false ? (
+              "The jurisdiction is inactive."
+            ) : (
+              <>
+                <Link
+                  className="font-medium underline underline-offset-4"
+                  href={path + "/versions/" + published.id}
+                >
+                  Version {published.version}
+                </Link>{" "}
+                is published. Selection depends on the route and jurisdiction.
+              </>
+            )}
           </p>
-          {template.isActive ? (
+          {template.isActive && (
             <EditorForm
               key={scope.expectedUpdatedAt}
               action={deactivateTemplateAction}
               initialValues={scope}
               fields={[]}
               submitLabel="Deactivate template"
+              confirmation={{
+                title: "Deactivate this template?",
+                description:
+                  "This template will be unavailable for new requests. A fallback may be selected. Recheck affected approvals before delivery. The original snapshots and history remain on file.",
+              }}
             />
-          ) : null}
+          )}
         </section>
       </div>
-      <section className="space-y-4 border-t pt-6" aria-labelledby="template-history">
-        <h2 id="template-history" className="text-lg font-semibold">
-          Version history
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Open a version to preview it, edit a draft, or start a new draft. Published text
-          stays immutable.
-        </p>
-        {versions.items.length ? (
-          <div
-            role="region"
-            aria-label="Template version history"
-            tabIndex={0}
-            className="min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Table scrollLabel="Template versions">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Version</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Language</TableHead>
-                  <TableHead>Review notes</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {versions.items.map((version) => (
-                  <TableRow key={version.id}>
-                    <TableCell>
-                      <Link
-                        className="inline-block py-2 font-medium underline"
-                        href={`/admin/templates/${template.id}/versions/${version.id}`}
-                      >
-                        Version {version.version}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{version.status.toLowerCase()}</TableCell>
-                    <TableCell>{version.locale}</TableCell>
-                    <TableCell className="max-w-sm whitespace-normal">
-                      {version.changeNotes || "No review notes yet"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : (
-          <p>No versions yet.</p>
-        )}
-        <nav aria-label="Template history pages" className="flex gap-4 text-sm">
-          {filters.cursor ? (
-            <Link className="underline" href={`/admin/templates/${template.id}`}>
-              First page
-            </Link>
-          ) : null}
-          {versions.nextCursor ? (
-            <Link
-              className="underline"
-              href={`/admin/templates/${template.id}?${new URLSearchParams({ cursor: versions.nextCursor })}`}
-            >
-              Next page
-            </Link>
-          ) : null}
-        </nav>
-      </section>
     </>
   );
 }

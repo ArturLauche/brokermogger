@@ -1,3 +1,13 @@
+import { findingIsCurrent } from "@/lib/responses/findings";
+import { lockRequestProof, requestProofWhere } from "./evidenceScope";
+import { ownedReplyWhere } from "./responseScope";
+import {
+  accessFindingBlocker,
+  findingSelect,
+  readFinding,
+  visibleFindingSource,
+} from "./findingSource";
+import { pauseFollowUpsInTx } from "./requestCancellation";
 import { createNotificationInTx } from "./notifications";
 import { invalidateAccountExportsInTx } from "./accountExports";
 import { randomUUID } from "node:crypto";
@@ -22,7 +32,7 @@ import { loadRequestForDecision } from "./requestDecision";
 import { lockActiveAccount } from "./access";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 
-async function ownedResponseInTx(
+export async function ownedResponseInTx(
   tx: PrismaTransaction,
   actor: ActorContext,
   id: string,
@@ -110,18 +120,7 @@ export async function recordManualResponse(
     }
     if (
       input.evidenceFileId &&
-      !(await tx.evidenceFile.findFirst({
-        where: {
-          id: input.evidenceFileId,
-          userId: request.userId,
-          removalRequestId: request.id,
-          storageState: "READY",
-          deletedAt: null,
-          kind: { not: "IDENTITY_DOCUMENT" },
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        select: { id: true },
-      }))
+      !(await lockRequestProof(tx, request, input.evidenceFileId))
     )
       throw new AppError({
         code: "FORBIDDEN",
@@ -137,6 +136,7 @@ export async function recordManualResponse(
         brokerId: request.brokerId,
         receivedAt: new Date(),
         receivedOn: new Date(`${input.receivedOn}T00:00:00Z`),
+        receivedOnTimezone: request.user.timezone,
         channel: input.channel,
         ...encryptResponseContent(id, input),
         suggestedClassification: suggestion,
@@ -179,6 +179,17 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
           id: true,
           status: true,
           externalReference: true,
+          profileId: true,
+          userId: true,
+          profile: { select: { ownerUserId: true, deletedAt: true, displayName: true } },
+          user: { select: { timezone: true } },
+          brokerId: true,
+          broker: { select: { isDemoData: true } },
+          requestType: true,
+          metadata: true,
+          deadlineSnapshotId: true,
+          deadlineTimezone: true,
+          deadlineBasis: true,
           sentAt: true,
           deletedAt: true,
         },
@@ -188,19 +199,53 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
   });
   if (!row) throw new NotFoundError("This response does not exist.");
   requirePermission(actor, "response:read", { ownerUserId: row.userId });
-  const evidence = row.evidenceFileId
-    ? await prisma.evidenceFile.findFirst({
-        where: {
-          id: row.evidenceFileId,
-          userId: row.userId,
-          storageState: "READY",
-          deletedAt: null,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        select: { id: true },
-      })
-    : null;
+  const request = row.removalRequest;
+  if (
+    request &&
+    (request.userId !== row.userId ||
+      request.profile.ownerUserId !== row.userId ||
+      request.deletedAt ||
+      request.profile.deletedAt)
+  )
+    throw new NotFoundError("This response does not exist.");
+  const evidence =
+    row.evidenceFileId && request
+      ? await prisma.evidenceFile.findFirst({
+          where: { id: row.evidenceFileId, ...requestProofWhere(request) },
+          select: { id: true },
+        })
+      : null;
+  const content = readResponseContent(row);
+  const review =
+    request?.requestType === "ACCESS" && request.brokerId === row.brokerId
+      ? {
+          blocker: await accessFindingBlocker(
+            prisma,
+            request,
+            row,
+            Boolean((content.body.trim() && !content.previewOnly) || evidence)
+          ),
+          history: (
+            await prisma.accessFinding.findMany({
+              where: {
+                responseId: row.id,
+                event: { removalRequestId: request.id, actorUserId: row.userId },
+                ...visibleFindingSource(row.userId, request.id),
+              },
+              orderBy: { revision: "desc" },
+              take: 10,
+              select: findingSelect,
+            })
+          ).map(readFinding),
+        }
+      : null;
+  const latest = review?.history[0];
+  const finding = review && {
+    ...review,
+    current: !review.blocker && latest && findingIsCurrent(row, latest) ? latest : null,
+  };
   return {
+    finding,
     id: row.id,
     removalRequestId: row.removalRequestId,
     receivedAt: row.receivedAt,
@@ -208,11 +253,21 @@ export async function getOwnedResponse(actor: ActorContext, id: string) {
     confirmedAt: row.confirmedAt,
     classification: row.classification,
     classificationRevision: row.classificationRevision,
+    classificationSinceRevision: row.classificationSinceRevision,
     suggestedClassification: row.suggestedClassification,
-    removalRequest: row.removalRequest,
+    removalRequest: request
+      ? {
+          id: request.id,
+          status: request.status,
+          requestType: request.requestType,
+          sentAt: request.sentAt,
+          externalReference: request.externalReference,
+          profile: { displayName: request.profile.displayName },
+        }
+      : null,
     broker: row.broker,
     evidenceFileId: evidence?.id ?? null,
-    content: readResponseContent(row),
+    content,
   };
 }
 
@@ -226,9 +281,8 @@ export async function listOwnedResponses(actor: ActorContext, raw: unknown = {})
   );
   const rows = await prisma.brokerResponse.findMany({
     where: {
-      userId: actor.userId,
-      deletedAt: null,
-      user: { status: "ACTIVE", deletionRequestedAt: null },
+      AND: [ownedReplyWhere(actor.userId)],
+      user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
       ...(page.filter === "unmatched"
         ? { removalRequestId: null }
         : page.filter === "review"
@@ -244,6 +298,13 @@ export async function listOwnedResponses(actor: ActorContext, raw: unknown = {})
       classification: true,
       confirmedAt: true,
       removalRequestId: true,
+      removalRequest: {
+        select: {
+          requestType: true,
+          externalReference: true,
+          profile: { select: { displayName: true } },
+        },
+      },
       broker: { select: { legalName: true } },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -262,7 +323,7 @@ export async function searchResponseRequestChoices(actor: ActorContext, raw: unk
     where: {
       userId: actor.userId,
       deletedAt: null,
-      profile: { deletedAt: null },
+      profile: { ownerUserId: actor.userId, deletedAt: null },
       user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
       AND: [
         createdBeforeCursor(input.cursor),
@@ -291,6 +352,7 @@ export async function searchResponseRequestChoices(actor: ActorContext, raw: unk
       id: true,
       createdAt: true,
       externalReference: true,
+      requestType: true,
       status: true,
       profile: { select: { displayName: true } },
       broker: { select: { legalName: true } },
@@ -341,20 +403,15 @@ export async function confirmOwnedResponse(
         "request:recordOutcome"
       );
     if (target) {
-      const evidence = response.evidenceFileId
-        ? await tx.evidenceFile.findFirst({
-            where: {
-              id: response.evidenceFileId,
-              userId: response.userId,
-              deletedAt: null,
-              storageState: "READY",
-              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-            },
-            select: { id: true },
-          })
-        : null;
       const content = readResponseContent(response);
-      if ((!content.body || content.previewOnly) && !evidence)
+      if (
+        (!content.body.trim() || content.previewOnly) &&
+        !(
+          request &&
+          response.evidenceFileId &&
+          (await lockRequestProof(tx, request, response.evidenceFileId))
+        )
+      )
         throw new AppError({
           code: "CONFLICT",
           message:
@@ -392,6 +449,12 @@ export async function confirmOwnedResponse(
           ],
         });
     }
+    if (
+      request &&
+      RESPONSE_STATUS[input.classification] &&
+      (!target || target === request.status)
+    )
+      await pauseFollowUpsInTx(tx, request);
     await tx.brokerResponse.update({
       where: { id: response.id },
       data: {
@@ -401,6 +464,12 @@ export async function confirmOwnedResponse(
         confirmedAt: new Date(),
         confirmedById: actor.userId,
         classificationRevision: { increment: 1 },
+        // A status decision is a new review, not a new interpretation of the reply.
+        // Old rows start at their last confirmed review, never at an inferred revision.
+        classificationSinceRevision:
+          response.confirmedAt && response.classification === input.classification
+            ? (response.classificationSinceRevision ?? response.classificationRevision)
+            : null,
         appliedStatus: target ?? null,
         requiresUserAction: ["VERIFICATION_REQUESTED", "UNCLEAR", "REJECTED"].includes(
           input.classification
@@ -458,6 +527,11 @@ export async function linkOwnedResponse(actor: ActorContext, input: LinkResponse
         message:
           "This message was already matched or reviewed. Reload before assigning it.",
       });
+    const reviewedOutcome =
+      response.confirmedAt && RESPONSE_STATUS[response.classification]
+        ? response.classification
+        : null;
+    if (reviewedOutcome) await pauseFollowUpsInTx(tx, request);
     await tx.brokerResponse.update({
       where: { id: response.id },
       data: {
@@ -475,7 +549,10 @@ export async function linkOwnedResponse(actor: ActorContext, input: LinkResponse
       actorUserId: actor.userId,
       message:
         "The account holder assigned an unmatched reply to this request. Its classification does not change the request automatically.",
-      payload: { responseId: response.id },
+      payload: {
+        responseId: response.id,
+        ...(reviewedOutcome ? { classification: reviewedOutcome } : {}),
+      },
     });
   });
 }
@@ -494,6 +571,7 @@ export async function deleteOwnedResponse(actor: ActorContext, id: string) {
         subjectEnc: null,
         bodyEnc: null,
         bodyPreview: null,
+        receivedOnTimezone: null,
         metadataEnc: null,
         rawMetadata: {},
         evidenceFileId: null,

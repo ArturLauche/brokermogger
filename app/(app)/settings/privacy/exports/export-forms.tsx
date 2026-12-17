@@ -1,5 +1,7 @@
 "use client";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
+import { useActionForm } from "@/components/common/use-action-form";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/validation/actionResult";
@@ -11,19 +13,26 @@ export function ExportForm({ submissionKey }: { submissionKey: string }) {
     createExportAction,
     initialActionState({ mode: "MASKED", confirmationAccepted: "false", submissionKey })
   );
+  const { key, ref } = useActionForm(state);
   const [mode, setMode] = useState("MASKED");
   const [accepted, setAccepted] = useState(false);
   return (
-    <form action={action} aria-busy={pending} className="max-w-2xl space-y-5">
-      <FormFeedback state={state} />
+    <form
+      key={key}
+      ref={ref}
+      action={action}
+      aria-busy={pending}
+      className="min-w-0 space-y-4"
+    >
+      {state.values.mode === mode && <FormFeedback state={state} focusableError />}
       <input type="hidden" name="submissionKey" value={state.values.submissionKey} />
       <fieldset
         disabled={pending}
-        className="space-y-3"
+        className="min-w-0 space-y-0"
         aria-describedby="export-choice-help mode-error"
       >
-        <legend className="mb-3 font-medium">Choose what to include</legend>
-        <label className="flex min-h-11 items-start gap-3">
+        <legend className="sr-only">Choose what to include</legend>
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 border-t py-3 text-sm last-of-type:border-b">
           <input
             type="radio"
             name="mode"
@@ -33,17 +42,17 @@ export function ExportForm({ submissionKey }: { submissionKey: string }) {
               setMode("MASKED");
               setAccepted(false);
             }}
-            className="mt-1 size-4"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
           />
           <span>
             <span className="font-medium">Masked account export</span>
-            <span className="mt-1 block text-sm leading-6 text-muted-foreground">
-              Your account history, masked identifiers, consent proof and record details.
-              Full letters, replies and private payloads are omitted.
+            <span className="mt-1 block leading-5 text-muted-foreground">
+              Includes masked identifiers, consent proof, history and links from findings
+              to replies. Omits letters, reply text and the recorded answers.
             </span>
           </span>
         </label>
-        <label className="flex min-h-11 items-start gap-3">
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 border-t py-3 text-sm last-of-type:border-b">
           <input
             type="radio"
             name="mode"
@@ -53,22 +62,21 @@ export function ExportForm({ submissionKey }: { submissionKey: string }) {
               setMode("SENSITIVE");
               setAccepted(false);
             }}
-            className="mt-1 size-4"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
           />
           <span>
             <span className="font-medium">Sensitive account export</span>
-            <span className="mt-1 block text-sm leading-6 text-muted-foreground">
-              Also includes unmasked personal details, stored letters, replies and private
-              correspondence metadata.
+            <span className="mt-1 block leading-5 text-muted-foreground">
+              Adds unmasked personal details, letters, replies, correspondence metadata
+              and the answers and corrections recorded for access requests.
             </span>
           </span>
         </label>
         <FieldError id="mode-error" message={state.fieldErrors.mode} />
       </fieldset>
       <p id="export-choice-help" className="text-sm leading-6 text-muted-foreground">
-        Both exports are JSON files. Original files are downloaded separately from
-        Evidence; available private download paths are included. Choose a masked copy
-        unless you need the full text.
+        Download original files separately from Evidence. Both exports include private
+        links to files that are still available.
       </p>
       {mode === "SENSITIVE" ? (
         <div className="space-y-3 border-y py-4">
@@ -82,7 +90,7 @@ export function ExportForm({ submissionKey }: { submissionKey: string }) {
               checked={accepted}
               onChange={(event) => setAccepted(event.target.checked)}
               disabled={pending}
-              className="mt-1 size-4"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
               aria-describedby="sensitive-export-notice confirmationAccepted-error"
               aria-invalid={Boolean(state.fieldErrors.confirmationAccepted)}
             />
@@ -100,18 +108,60 @@ export function ExportForm({ submissionKey }: { submissionKey: string }) {
     </form>
   );
 }
-export function DeleteExportForm({ id, working }: { id: string; working: boolean }) {
+
+export function DeleteExportForm({
+  id,
+  working,
+  description,
+}: {
+  id: string;
+  working: boolean;
+  description: string;
+}) {
   const [state, action, pending] = useActionState(
     deleteExportAction,
     initialActionState({ id })
   );
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = working ? "Cancel and remove" : "Delete copy";
   return (
-    <form action={action} aria-busy={pending} className="space-y-2">
-      <input type="hidden" name="id" value={id} />
-      <FormFeedback state={state} />
-      <Button variant="outline" disabled={pending}>
-        {pending ? "Removing…" : working ? "Cancel and remove" : "Delete copy"}
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        aria-haspopup="dialog"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+        disabled={pending}
+      >
+        {label}
       </Button>
-    </form>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={trigger}
+        title={working ? "Cancel and remove this export?" : "Delete this copy?"}
+        description={description}
+        consequences={[
+          working
+            ? "Processing stops and any stored file is scheduled for cleanup."
+            : "Download access ends now. Cleanup removes the stored file.",
+          "The original records and files you have already downloaded are unaffected.",
+        ]}
+        pending={pending}
+        destructive
+        keepOpenOnConfirm
+        cancelLabel="Keep copy"
+        confirmLabel={pending ? "Removing…" : label}
+        errorMessage={state.status === "error" ? state.message : null}
+        onConfirm={() => {
+          const form = new FormData();
+          form.set("id", id);
+          startTransition(() => action(form));
+        }}
+      />
+    </>
   );
 }

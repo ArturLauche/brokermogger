@@ -50,12 +50,63 @@ appends history in the same transaction as the clock. It uses the original
 submitted snapshot, even after a follow-up exists. Account, profile and
 identifier erasure remove these dates, their snapshot link and correction trail.
 
+For older requests without a linked snapshot, the desk checks the first send
+time against the owner's original manual submission or the provider's accepted
+initial request. A follow-up cannot supply that proof, even when both letters
+went out on the same day. If the original submission cannot be verified, the
+desk preserves the existing clock and withholds the correction form.
+
 A changed original receipt date cancels only preparation proven to have been
 scheduled automatically for the old response target, plus its obsolete recheck.
 It fences a running attempt and clears warning/handled markers so the new target
 can be processed. Explicitly requested reminder preparation survives the
 correction. A future corrected target can return an overdue request to waiting;
 approved text and previously submitted messages remain unchanged.
+
+## Personal reminders and follow-ups
+
+A personal reminder is off until the owner sets a future calendar date on
+a submitted request. The job is due at the start of that day in the account
+time zone shown when saving. A later time zone change does not move it.
+Moving or cancelling the reminder invalidates the previous worker lease.
+The worker checks the database clock after acquiring its locks. If a retry
+runs early, the same occurrence remains scheduled for the original instant.
+The request keeps its original receipt and response target. Correcting a
+receipt does not replace a date the owner picked.
+
+The existing deadline watch still warns and prepares eligible drafts.
+It no longer creates a second recheck at draft preparation time. Pending
+legacy rechecks can finish under the same ownership and consent checks.
+An explicit date supersedes them. A new reviewable draft, confirmed outcome,
+closure or loss of access stops the old reminder. An acknowledgement alone
+leaves it in place. A reply classified without applying its substantive
+outcome pauses follow-up work until the owner applies or corrects it.
+After each confirmed outcome, reload the request before setting another date
+or preparing a follow-up. This also applies when two consecutive partial
+replies leave the same status on screen, or when an already reviewed reply
+is linked and later removed or reclassified. An acknowledgement alone does
+not invalidate an open form. Cancellation still uses the current reminder version.
+
+After a partial outcome cancels an unprepared final reminder, the owner can
+choose a regular follow-up for the unresolved part. A running preparation
+cannot be switched to a different kind.
+
+Moving to a different jurisdiction leaves the existing submission and target
+in place. Owners can still record replies and set personal reminders. A new
+follow-up requires a confirmed profile location that still resolves to the
+original jurisdiction. The worker rechecks that match before preparing and
+saving a draft, and again before using an approved letter.
+
+Each occurrence has one inbox entry. Optional generic email uses the
+existing notification preference. Nothing here contacts a broker. A separate
+approval binds each draft to its reviewed recipient, content and method.
+Once a provider has begun accepting mail, cancellation cannot recall it.
+
+Deploy the matching app and worker together. The existing job table and
+`RECHECK_REMINDER` payload accept legacy rows without a personal date.
+Before rolling back, pause the worker and cancel any pending personal
+reminders so an older worker cannot interpret them as listing rechecks.
+No destructive database rollback is needed.
 
 ## Upgrade
 

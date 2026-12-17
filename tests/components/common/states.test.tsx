@@ -10,9 +10,11 @@ import {
   CardSkeleton,
   ListSkeleton,
   LoadingState,
+  PageLoading,
   TableSkeleton,
 } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
+import { RouteError } from "@/components/common/route-error";
 import { Button } from "@/components/ui/button";
 
 describe("PageHeader", () => {
@@ -88,6 +90,49 @@ describe("EmptyState", () => {
   });
 });
 
+describe("RouteError", () => {
+  it("announces only the digest and retries the same filtered page with a fresh navigation", async () => {
+    const user = userEvent.setup();
+    const replace = vi.fn();
+    const href = "https://example.test/requests?status=SENT";
+    const error = Object.assign(new Error("Private server details"), { digest: "12345" });
+    vi.stubGlobal("location", { href: href + "#history", replace });
+    try {
+      render(
+        <RouteError
+          error={error}
+          fallbackCode="REQUEST_LOAD_FAILED"
+          title="Request unavailable"
+          description="Check the request history."
+        />
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("12345");
+      expect(alert).not.toHaveTextContent(error.message);
+      expect(
+        screen.getByRole("heading", { name: "Request unavailable", level: 1 })
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(replace).toHaveBeenCalledExactlyOnceWith(href);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("has a stable code for failures without a digest", () => {
+    render(
+      <RouteError
+        error={new Error("Private server details")}
+        fallbackCode="EXPORTS_LOAD_FAILED"
+        title="Account exports could not be loaded"
+        description="Check your existing copies."
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("EXPORTS_LOAD_FAILED");
+    expect(screen.queryByText(/Private server details/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ErrorState", () => {
   it("announces itself, shows the error code and retries", async () => {
     const user = userEvent.setup();
@@ -117,6 +162,18 @@ describe("ErrorState", () => {
 });
 
 describe("loading placeholders", () => {
+  it.each([true, false])(
+    "keeps a visible title and one progress announcement for a page (table %s)",
+    (table) => {
+      render(
+        <PageLoading title="Brokers" label="Loading broker review work…" table={table} />
+      );
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Brokers");
+      expect(screen.getByRole("status")).toHaveTextContent("Loading broker review work…");
+      expect(screen.getByText("Loading broker review work…")).not.toHaveClass("sr-only");
+    }
+  );
+
   it("announce a specific loading text through role=status", () => {
     render(
       <>

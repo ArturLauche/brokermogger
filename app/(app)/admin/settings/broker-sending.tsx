@@ -56,7 +56,7 @@ export function BrokerSendingStatus({
 
 export function SendingPrerequisites({ deployment }: { deployment: SendingDeployment }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <p className="text-sm leading-6 text-muted-foreground">
         Broker email requires both switches, the Resend provider, a sendable broker with a
         verified contact and applicable coverage, approval of the exact message and valid
@@ -70,8 +70,8 @@ export function SendingPrerequisites({ deployment }: { deployment: SendingDeploy
           Read-only here. Update the environment and restart the web and worker processes
           to apply deployment changes.
         </p>
-        <dl className="grid gap-px overflow-hidden rounded-md border border-border bg-border text-sm sm:grid-cols-2">
-          <div className="min-w-0 space-y-1 bg-card px-3 py-2">
+        <dl className="grid gap-3 border-y py-3 text-sm sm:grid-cols-2">
+          <div className="min-w-0 space-y-1">
             <dt>External sending</dt>
             <dd className="font-medium">
               {deployment.allowExternalSending ? "Enabled" : "Disabled"}
@@ -81,7 +81,7 @@ export function SendingPrerequisites({ deployment }: { deployment: SendingDeploy
               {" · Default Disabled"}
             </dd>
           </div>
-          <div className="min-w-0 space-y-1 bg-card px-3 py-2">
+          <div className="min-w-0 space-y-1">
             <dt>Email provider</dt>
             <dd className="font-medium">{deployment.provider}</dd>
             <dd className="text-xs text-muted-foreground">

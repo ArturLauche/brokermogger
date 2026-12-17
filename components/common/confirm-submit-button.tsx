@@ -15,25 +15,35 @@ function isNextRedirectError(error: unknown): boolean {
   );
 }
 
-export function ConfirmSubmitButton({
-  action,
-  hidden,
-  label,
-  title,
-  description,
-  consequences,
-  confirmationPhrase,
-  destructive = false,
-}: {
+type ConfirmationProps = {
   action: (formData: FormData) => Promise<void>;
   hidden: Record<string, string>;
   label: string;
+  triggerLabel?: string;
   title: string;
   description: string;
   consequences?: readonly string[];
   confirmationPhrase?: string;
   destructive?: boolean;
-}) {
+};
+
+// A refreshed server component can keep the trigger in place while replacing
+// its hidden revision. Never carry an open confirmation across that change.
+export function ConfirmSubmitButton(props: ConfirmationProps) {
+  return <Confirmation key={JSON.stringify([props.label, props.hidden])} {...props} />;
+}
+
+function Confirmation({
+  action,
+  hidden,
+  label,
+  triggerLabel,
+  title,
+  description,
+  consequences,
+  confirmationPhrase,
+  destructive = false,
+}: ConfirmationProps) {
   const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -43,6 +53,8 @@ export function ConfirmSubmitButton({
     <>
       <Button
         ref={triggerRef}
+        aria-label={triggerLabel}
+        aria-haspopup="dialog"
         type="button"
         variant={destructive ? "destructive" : "outline"}
         disabled={pending}

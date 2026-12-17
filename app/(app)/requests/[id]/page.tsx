@@ -1,3 +1,5 @@
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -5,10 +7,7 @@ import { ConfirmSubmitButton } from "@/components/common/confirm-submit-button";
 import { DefinitionList } from "@/components/common/definition-list";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
-import {
-  manualSubmissionRecordedText,
-  requestStatusGuidance,
-} from "@/lib/requests/statusGuidance";
+import { manualSubmissionRecordedText } from "@/lib/requests/statusGuidance";
 import { Timeline } from "@/components/common/timeline";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,6 +15,8 @@ import { LetterPreview } from "@/components/common/letter-preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { isAppError } from "@/lib/core/errors";
+import { listRequestFindings } from "@/lib/db/repositories/accessFindings";
+import { FINDING_LABELS } from "@/lib/responses/findings";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
 import {
   getRequestAccessSummary,
@@ -31,15 +32,13 @@ import { responseTargetLabel } from "@/lib/jurisdiction/deadlines";
 import { getRequestReceiptContext } from "@/lib/db/repositories/requestReceipt";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { can } from "@/lib/permissions/policy";
-import {
-  canOfferFollowUp,
-  hasCurrentManualApproval,
-  isAwaitingDraftReview,
-} from "@/lib/requests/actionAvailability";
+import { isRecheckReminderApplicable } from "@/lib/requests/reminders";
+import { addCalendarDays } from "@/lib/format/calendar";
+import { NextStep } from "./next-step";
+import { PersonalReminder } from "./personal-reminder";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { ReceiptForm, ReconciliationForm, VerificationForm } from "./manual-forms";
-import { getRequestWork } from "@/lib/db/repositories/requestWork";
-import { BackgroundRefresh } from "@/components/common/background-refresh";
+import { readRequestWithWork } from "@/lib/db/repositories/requestWork";
 import { SubmitButton } from "@/components/common/submit-button";
 import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { RESPONSE_LABELS } from "@/lib/responses/labels";
@@ -49,9 +48,7 @@ import { getSetting } from "@/lib/config/runtimeSettings";
 import {
   closeRequestAction,
   markCompletedAction,
-  prepareFollowUpAction,
   prepareEscalationAction,
-  returnToDraftAction,
 } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -134,7 +131,7 @@ export default async function RequestDetailPage({
             { term: "Request", description: access.request.id },
             {
               term: "Type",
-              description: access.request.requestType.toLowerCase().replaceAll("_", " "),
+              description: REQUEST_TYPE_LABELS[access.request.requestType],
             },
             { term: "Jurisdiction", description: access.request.jurisdiction.name },
             {
@@ -150,14 +147,23 @@ export default async function RequestDetailPage({
         />
       </div>
     );
-  const request = await getOwnedRequest(actor, id).catch(accessError);
+  const {
+    work,
+    detail: { request, historyResult },
+  } = await readRequestWithWork(actor, id, async () => {
+    const request = await getOwnedRequest(actor, id);
 
-  const historyResult = await readListResult(
-    Promise.all([
-      listRequestEvents(actor, request.id, { cursor: historyCursor }),
-      listRequestSubmissions(actor, request.id, { cursor: submissionCursor }),
-    ])
-  );
+    const historyResult = await readListResult(
+      Promise.all([
+        listRequestEvents(actor, request.id, { cursor: historyCursor }),
+        listRequestSubmissions(actor, request.id, { cursor: submissionCursor }),
+        request.requestType === "ACCESS" && request._count.responses
+          ? listRequestFindings(actor, request.id)
+          : [],
+      ])
+    );
+    return { request, historyResult };
+  }).catch(accessError);
   if (!historyResult.ok)
     return (
       <ListInputErrorPage
@@ -165,60 +171,41 @@ export default async function RequestDetailPage({
         path={`/requests/${request.id}`}
       />
     );
-  const [history, submissions] = historyResult.value;
+  const [history, submissions, findings] = historyResult.value;
 
   const canManage = can(actor, "request:update", { ownerUserId: request.userId }).allowed;
   const receipt =
     canManage && request.sentAt
       ? await getRequestReceiptContext(actor, request.id)
       : null;
-  const work = await getRequestWork(actor, request.id);
   const followUpLimit = await getSetting("followUpMaxAttempts");
-  const followUpFailed =
-    canManage &&
-    request.status === "FOLLOW_UP_SCHEDULED" &&
-    (!work.followUp ||
-      work.followUp.invalidPayload ||
-      ["FAILED", "CANCELLED", "COMPLETED"].includes(work.followUp.status));
-  const sendFailed =
-    canManage &&
-    request.status === "APPROVED" &&
-    (!work.send || ["FAILED", "CANCELLED", "COMPLETED"].includes(work.send.status));
   const snapshot = request.snapshots[0];
-  const canReview = canManage && isAwaitingDraftReview(request.status);
+  const today = dateInTimeZone(new Date(), timeZone);
+  const reminder = work.reminder;
+  const showReminder =
+    canManage &&
+    work.hasConsent &&
+    !work.pendingReply &&
+    request.sentAt &&
+    request.currentSnapshotId &&
+    isRecheckReminderApplicable(request.status);
   const canClose = canManage && canTransition(request.status, "CLOSED", "USER");
   const canComplete =
     canManage &&
     Boolean(request.sentAt) &&
     canTransition(request.status, "COMPLETED", "USER");
-  const canFollowUp =
-    canManage &&
-    canOfferFollowUp(request, followUpLimit, request.outboundEmails.length > 0);
-
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
+        breadcrumb={
+          <Link href="/requests" className="hover:underline">
+            All requests
+          </Link>
+        }
         title={request.broker.legalName}
-        description={`${request.requestType.toLowerCase().replaceAll("_", " ")} · ${request.jurisdiction.name}`}
+        description={`${REQUEST_TYPE_LABELS[request.requestType]} · ${request.jurisdiction.name}`}
         actions={<StatusBadge kind="request" status={request.status} />}
       />
-      <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-        {requestStatusGuidance({
-          status: request.status,
-          isDemoBroker: request.broker.isDemoData,
-          deadlineBasis: request.deadlineBasis,
-          manualSubmissionCount: submissions.total,
-          sentAt: Boolean(request.sentAt),
-          followUpCount: request.followUpCount,
-        })}
-      </p>
-      {(request.status === "APPROVED" && !sendFailed) ||
-      (request.status === "FOLLOW_UP_SCHEDULED" && !followUpFailed) ? (
-        <BackgroundRefresh
-          working
-          message="This page checks for updates while work is queued."
-        />
-      ) : null}
       {error ? (
         <Alert variant="destructive">
           <AlertTitle>That action could not be completed</AlertTitle>
@@ -228,7 +215,9 @@ export default async function RequestDetailPage({
               : error === "CONSENT_REQUIRED" || error === "CONSENT_INVALID"
                 ? "Consent for this profile is missing or no longer valid. Complete consent for the profile first, then try again."
                 : error === "LEGAL_RULE_UNAVAILABLE"
-                  ? "The legal rule for this request is no longer available. Create a fresh draft from the current catalogue before continuing."
+                  ? !work.matchesJurisdiction
+                    ? "The current profile location no longer matches this request. Check the location before preparing a follow-up."
+                    : "The legal rule for this request is no longer available. Create a fresh draft from the current catalogue before continuing."
                   : "Reload this page and check the request history before trying again — do not assume that nothing happened. If it keeps failing, pass the error code below to the instance operator."}{" "}
             Error code: <code>{error}</code>
           </AlertDescription>
@@ -250,226 +239,262 @@ export default async function RequestDetailPage({
           </span>
         </p>
       ) : null}
-      {canManage && request.status === "FOLLOW_UP_SCHEDULED" ? (
-        <section className="space-y-3 border-y py-5" aria-labelledby="follow-up-state">
-          <h2 id="follow-up-state" className="text-lg font-semibold">
-            {followUpFailed
-              ? "The follow-up could not be prepared"
-              : work.followUp?.kind === "FINAL_REMINDER"
-                ? "Final reminder being prepared"
-                : "Follow-up being prepared"}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {followUpFailed
-              ? work.followUp?.invalidPayload
-                ? "The saved follow-up is damaged and cannot be used. Prepare a new one to replace it — you will need to review and approve the new draft before it is sent."
-                : "Preparing the follow-up did not finish. Try again, or close the request if you no longer need it."
-              : `A follow-up draft will be prepared ${request.nextFollowUpAt ? formatStamp(request.nextFollowUpAt) : "shortly"}. You will need to review and approve it before it is sent.`}
-          </p>
-          {followUpFailed && work.followUp?.invalidPayload ? (
-            <div className="flex flex-wrap gap-3">
-              <form action={prepareFollowUpAction}>
-                <input type="hidden" name="requestId" value={request.id} />
-                <input type="hidden" name="kind" value="FOLLOW_UP" />
-                <SubmitButton pendingText="Scheduling…">Prepare follow-up</SubmitButton>
-              </form>
-              {work.hasSubmittedFollowUp ? (
-                <form action={prepareFollowUpAction}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <input type="hidden" name="kind" value="FINAL_REMINDER" />
-                  <SubmitButton variant="outline" pendingText="Scheduling…">
-                    Prepare final reminder
-                  </SubmitButton>
-                </form>
-              ) : null}
-            </div>
-          ) : followUpFailed ? (
-            <form action={prepareFollowUpAction}>
-              <input type="hidden" name="requestId" value={request.id} />
-              <SubmitButton pendingText="Scheduling…">Retry preparation</SubmitButton>
-            </form>
+      <div className="grid min-w-0 items-start gap-5 @4xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)] @5xl:gap-8">
+        <div className="min-w-0 space-y-5">
+          <section
+            aria-labelledby="next-action"
+            className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+          >
+            <NextStep
+              request={request}
+              work={work}
+              followUpLimit={followUpLimit}
+              canManage={canManage}
+              canReviewReply={
+                can(actor, "response:confirm", { ownerUserId: request.userId }).allowed
+              }
+              manualCount={submissions.total}
+              canRecordReceipt={!!receipt}
+              formatStamp={formatStamp}
+            />
+            {showReminder ? (
+              <div className="border-t pt-2">
+                <a
+                  href="#personal-reminder"
+                  className="inline-flex min-h-11 items-center gap-2 text-sm font-medium underline underline-offset-4 md:min-h-8"
+                >
+                  <BellIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {reminder?.active
+                    ? `Manage my reminder for ${reminder.day}`
+                    : reminder?.status === "FAILED"
+                      ? "Review failed reminder"
+                      : "Remind me once"}
+                </a>
+              </div>
+            ) : null}
+          </section>
+          {request.outboundEmails.map((attempt) => (
+            <section
+              key={attempt.id}
+              className="space-y-4 border-y py-5"
+              aria-labelledby={`uncertain-${attempt.id}`}
+            >
+              <h2 id={`uncertain-${attempt.id}`} className="text-lg font-semibold">
+                We do not know yet whether this email was accepted
+              </h2>
+              <p className="text-sm">
+                Sending started{" "}
+                {attempt.dispatchStartedAt
+                  ? formatStamp(attempt.dispatchStartedAt)
+                  : "at an unknown time"}
+                .{" "}
+                {attempt.dispatchState === "RECONCILIATION_REQUIRED"
+                  ? "Automatic sending is paused until the outcome is clear."
+                  : "The provider has not confirmed acceptance. A retry that is already queued would reuse the same approved message."}
+              </p>
+              {work.send?.status === "RUNNING" &&
+              work.send.lockExpiresAt &&
+              work.send.lockExpiresAt > new Date() ? (
+                <p className="text-sm text-muted-foreground">
+                  Sending is still in progress. Wait for it to finish before recording
+                  what the provider did.
+                </p>
+              ) : (
+                <ReconciliationForm requestId={request.id} outboundEmailId={attempt.id} />
+              )}
+            </section>
+          ))}
+          {canManage && request.status === "BROKER_REQUESTED_VERIFICATION" ? (
+            <section
+              className="space-y-4 border-y py-5"
+              aria-labelledby="verification-step"
+            >
+              <h2 id="verification-step" className="text-lg font-semibold">
+                The broker requested verification
+              </h2>
+              <VerificationForm requestId={request.id} />
+            </section>
           ) : null}
-        </section>
-      ) : null}
-      {sendFailed ||
-      (request.status === "NEEDS_USER_ACTION" &&
-        !request.approvedSnapshotId &&
-        !request.outboundEmails.length) ? (
-        <section className="space-y-3 border-y py-5" aria-labelledby="send-held">
-          <h2 id="send-held" className="text-lg font-semibold">
-            Sending stopped
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Check the newest timeline entry below for the reason. Fix your profile or the
-            broker details if needed, then create a fresh draft and approve it again. Or
-            close this request.
-          </p>
-        </section>
-      ) : null}
-      {canManage &&
-      hasCurrentManualApproval(request, snapshot, request.currentSnapshotSubmitted) ? (
-        <section className="space-y-3 border-y py-5" aria-labelledby="manual-next-step">
-          <h2 id="manual-next-step" className="text-lg font-semibold">
-            Ready for you to submit
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            You approved this message. Nothing has been submitted yet. Follow the broker’s
-            steps and record your submission.
-          </p>
-          <Button asChild>
-            <Link href={`/requests/${request.id}/submit`}>Submit manually</Link>
-          </Button>
-        </section>
-      ) : null}
-      {request.outboundEmails.map((attempt) => (
-        <section
-          key={attempt.id}
-          className="space-y-4 border-y py-5"
-          aria-labelledby={`uncertain-${attempt.id}`}
+          <section aria-label="Request details" className="min-w-0">
+            <DefinitionList
+              layout="inline"
+              items={[
+                { term: "Profile", description: request.profile.displayName },
+                {
+                  term: "How this is sent",
+                  description: REQUEST_CHANNEL_LABELS[request.channel],
+                },
+                {
+                  term: "Destination",
+                  description: request.destinationValue ?? "Not recorded",
+                },
+                { term: "Legal basis", description: request.legalBasisText },
+                {
+                  term: "Reference",
+                  description: request.externalReference ? (
+                    <code className="font-mono text-xs">{request.externalReference}</code>
+                  ) : (
+                    "—"
+                  ),
+                },
+              ]}
+            />
+          </section>
+        </div>
+        <aside
+          aria-label={
+            request.requestType === "ACCESS" && !request.broker.isDemoData
+              ? "Data findings, dates and reminders"
+              : "Dates and reminders"
+          }
+          className="min-w-0 space-y-5 border-t pt-4 @4xl:border-t-0 @4xl:border-l @4xl:pt-1 @4xl:pl-5 @5xl:pl-8"
         >
-          <h2 id={`uncertain-${attempt.id}`} className="text-lg font-semibold">
-            We do not know yet whether this email was accepted
-          </h2>
-          <p className="text-sm">
-            Sending started{" "}
-            {attempt.dispatchStartedAt
-              ? formatStamp(attempt.dispatchStartedAt)
-              : "at an unknown time"}
-            .{" "}
-            {attempt.dispatchState === "RECONCILIATION_REQUIRED"
-              ? "Automatic sending is paused until the outcome is clear."
-              : "The provider has not confirmed acceptance. A retry that is already queued would reuse the same approved message."}
-          </p>
-          {work.send?.status === "RUNNING" &&
-          work.send.lockExpiresAt &&
-          work.send.lockExpiresAt > new Date() ? (
-            <p className="text-sm text-muted-foreground">
-              Sending is still in progress. Wait for it to finish before recording what
-              the provider did.
-            </p>
-          ) : (
-            <ReconciliationForm requestId={request.id} outboundEmailId={attempt.id} />
-          )}
-        </section>
-      ))}
-      {canManage && request.status === "BROKER_REQUESTED_VERIFICATION" ? (
-        <section className="space-y-4 border-y py-5" aria-labelledby="verification-step">
-          <h2 id="verification-step" className="text-lg font-semibold">
-            The broker requested verification
-          </h2>
-          <VerificationForm requestId={request.id} />
-        </section>
-      ) : null}
-      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
-        <DefinitionList
-          layout="inline"
-          items={[
-            { term: "Profile", description: request.profile.displayName },
-            {
-              term: "How this is sent",
-              description: REQUEST_CHANNEL_LABELS[request.channel],
-            },
-            {
-              term: "Destination",
-              description: request.destinationValue ?? "Not recorded",
-            },
-            {
-              term: responseTargetLabel(request.deadlineIsEstimate),
-              description: request.deadlineOn
+          {request.requestType === "ACCESS" && !request.broker.isDemoData ? (
+            <section
+              aria-labelledby="access-results"
+              className="space-y-2 border-b pb-4 text-sm"
+            >
+              <h2 className="font-semibold" id="access-results">
+                Data findings
+              </h2>
+              {findings.length ? (
+                <>
+                  <ul className="divide-y">
+                    {findings.map(({ responseId, receivedAt, receivedOn, finding }) => (
+                      <li key={responseId} className="space-y-1 py-2">
+                        <p className="font-medium">
+                          {FINDING_LABELS[finding?.outcome ?? "UNCONFIRMED"]}
+                        </p>
+                        <Link
+                          className="underline underline-offset-4"
+                          href={`/responses/${responseId}#access-finding`}
+                        >
+                          Reply received{" "}
+                          {receivedOn
+                            ? formatIsoDate(receivedOn)
+                            : formatStamp(receivedAt)}
+                        </Link>
+                        <p className="text-muted-foreground">
+                          {finding
+                            ? `Recorded by you on ${formatStamp(finding.createdAt)}`
+                            : "Review changed. Check this reply again."}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  {findings.length === 3 ? (
+                    <Link className="text-sm underline" href="/responses">
+                      Latest three sources shown. Browse all replies
+                    </Link>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p>{FINDING_LABELS.UNCONFIRMED}</p>
+                  <p className="text-muted-foreground">
+                    Only a broker’s explicit reply can confirm what it holds. Record the
+                    answer when reviewing that reply.
+                  </p>
+                  {request.responses[0] ? (
+                    <Link
+                      className="inline-block py-1 underline"
+                      href={`/responses/${request.responses[0].id}`}
+                    >
+                      Review the latest reply
+                    </Link>
+                  ) : null}
+                </>
+              )}
+            </section>
+          ) : null}
+          <section aria-labelledby="response-clock" className="space-y-2">
+            <h2 id="response-clock" className="font-semibold tracking-tight">
+              {responseTargetLabel(request.deadlineIsEstimate)}
+            </h2>
+            <p
+              className={
+                request.deadlineOn ? "text-lg font-medium tabular-nums" : "text-sm"
+              }
+            >
+              {request.deadlineOn
                 ? formatIsoDate(request.deadlineOn)
                 : request.sentAt
                   ? "No fixed date recorded"
-                  : "After you submit the request or record that the broker received it",
-            },
-            { term: "Legal basis", description: request.legalBasisText },
-            {
-              term: "Reference",
-              description: request.externalReference ? (
-                <code className="font-mono text-xs">{request.externalReference}</code>
-              ) : (
-                "—"
-              ),
-            },
-          ]}
-        />
-        {request.deadlineNote ? (
-          <p className="max-w-prose border-t border-border/80 pt-3 text-xs leading-5 text-muted-foreground">
-            {request.deadlineNote}
-          </p>
-        ) : null}
-      </section>
-      {receipt ? (
-        <details>
-          <summary className="w-fit cursor-pointer py-2 text-sm font-medium">
-            {request.deadlineBasis === "RECORDED_RECEIPT"
-              ? "Correct original receipt date"
-              : "Record original receipt date"}
-          </summary>
-          <ReceiptForm
-            key={`${request.deadlineBasis ?? ""}:${request.deadlineAnchorOn?.toISOString() ?? ""}`}
-            initial={{
-              requestId: request.id,
-              receivedOn:
-                request.deadlineBasis === "RECORDED_RECEIPT" && request.deadlineAnchorOn
-                  ? formatIsoDate(request.deadlineAnchorOn)
-                  : "",
-              previousAnchorOn: request.deadlineAnchorOn
-                ? formatIsoDate(request.deadlineAnchorOn)
-                : "",
-              previousBasis: request.deadlineBasis ?? "",
-              confirmationAccepted: "",
-            }}
-            submittedOn={receipt.submittedOn}
-            today={dateInTimeZone(new Date(), timeZone)}
-            timeZone={timeZone}
-          />
-        </details>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
+                  : "After you submit the request or record that the broker received it"}
+            </p>
+            {request.deadlineBasis === "RECORDED_RECEIPT" && request.deadlineAnchorOn ? (
+              <p className="text-sm">
+                Original receipt recorded on {formatIsoDate(request.deadlineAnchorOn)}.
+              </p>
+            ) : null}
+            {request.deadlineNote ? (
+              <p className="max-w-prose border-t border-border/80 pt-3 text-xs leading-5 text-muted-foreground">
+                {request.deadlineNote}
+              </p>
+            ) : null}
+            {receipt ? (
+              <details>
+                <summary className="w-fit cursor-pointer py-2 text-sm font-medium">
+                  {request.deadlineBasis === "RECORDED_RECEIPT"
+                    ? "Correct original receipt date"
+                    : "Record original receipt date"}
+                </summary>
+                <ReceiptForm
+                  key={`${request.deadlineBasis ?? ""}:${request.deadlineAnchorOn?.toISOString() ?? ""}`}
+                  initial={{
+                    requestId: request.id,
+                    receivedOn:
+                      request.deadlineBasis === "RECORDED_RECEIPT" &&
+                      request.deadlineAnchorOn
+                        ? formatIsoDate(request.deadlineAnchorOn)
+                        : "",
+                    previousAnchorOn: request.deadlineAnchorOn
+                      ? formatIsoDate(request.deadlineAnchorOn)
+                      : "",
+                    previousBasis: request.deadlineBasis ?? "",
+                    confirmationAccepted: "",
+                  }}
+                  submittedOn={receipt.submittedOn}
+                  today={dateInTimeZone(new Date(), timeZone)}
+                  timeZone={timeZone}
+                />
+              </details>
+            ) : null}
+          </section>
+          {showReminder && request.currentSnapshotId ? (
+            <div className="border-t pt-4">
+              <PersonalReminder
+                key={`${request.status}:${work.lastOutcomeId ?? ""}:${reminder?.version ?? "off"}`}
+                initial={{
+                  requestId: request.id,
+                  snapshotId: request.currentSnapshotId,
+                  expectedStatus: request.status,
+                  expectedOutcomeId: work.lastOutcomeId ?? "",
+                  expectedVersion: reminder?.version ?? "",
+                  remindOn: reminder?.active ? reminder.day : "",
+                }}
+                timeZone={timeZone}
+                earliest={addCalendarDays(today, 1)}
+                scheduledZone={reminder?.timeZone ?? null}
+                saved={saved}
+                failed={reminder?.status === "FAILED"}
+              />
+            </div>
+          ) : null}
+        </aside>
+      </div>
+      <div
+        role="group"
+        aria-label="Request actions"
+        className="flex flex-wrap gap-2 border-y py-3"
+      >
         <Button asChild variant="outline">
           <Link href={`/brokers/${request.brokerId}`}>Broker instructions</Link>
         </Button>
-        {canManage &&
-        snapshot &&
-        !request.outboundEmails.length &&
-        !request.currentSnapshotSubmitted &&
-        (request.status === "DRAFT" || canTransition(request.status, "DRAFT", "USER")) ? (
-          request.status === "APPROVED" ? (
-            <form action={returnToDraftAction}>
-              <input name="requestId" type="hidden" value={request.id} />
-              <Button variant="outline">Withdraw approval and edit</Button>
-            </form>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href={`/requests/${request.id}/edit`}>Edit draft</Link>
-            </Button>
-          )
-        ) : null}
-        {canReview ? (
-          <Button asChild>
-            <Link href={`/requests/${request.id}/review`}>Review</Link>
+        {canManage ? (
+          <Button asChild variant="outline">
+            <Link href={`/evidence?requestId=${request.id}`}>Upload evidence</Link>
           </Button>
-        ) : null}
-        {canFollowUp ? (
-          <form
-            id="prepare-follow-up"
-            className="scroll-mt-20"
-            action={prepareFollowUpAction}
-          >
-            <input type="hidden" name="requestId" value={request.id} />
-            <SubmitButton variant="outline" pendingText="Scheduling…">
-              Prepare follow-up
-            </SubmitButton>
-          </form>
-        ) : null}
-        {canFollowUp && work.hasSubmittedFollowUp ? (
-          <form action={prepareFollowUpAction}>
-            <input type="hidden" name="requestId" value={request.id} />
-            <input type="hidden" name="kind" value="FINAL_REMINDER" />
-            <SubmitButton variant="outline" pendingText="Scheduling…">
-              Prepare final reminder
-            </SubmitButton>
-          </form>
         ) : null}
         {canComplete ? (
           <ConfirmSubmitButton
@@ -507,44 +532,34 @@ export default async function RequestDetailPage({
             title="Close this request"
             description="Closed requests stay in the account until the retention period ends. You can still read the history."
             consequences={[
-              "Queued sends and follow-ups will be cancelled. A send already started may still be delivered; accepted email cannot be recalled.",
+              "Closing cancels queued sends, follow-ups and reminders. A send already in progress may still be delivered. Accepted email cannot be recalled.",
             ]}
             destructive
           />
         ) : null}
-        {canManage ? (
-          <Button asChild variant="outline">
-            <Link href={`/evidence?requestId=${request.id}`}>Upload evidence</Link>
-          </Button>
-        ) : null}
       </div>
-      {canManage &&
-      request.sentAt &&
-      request.followUpCount >= followUpLimit &&
-      canTransition(request.status, "FOLLOW_UP_SCHEDULED", "USER") ? (
-        <p className="text-sm text-muted-foreground">
-          This request has reached the instance’s limit of {followUpLimit} prepared
-          reminders. This is an operational limit. Review the correspondence and
-          escalation guidance, or close the request when appropriate.
-        </p>
-      ) : null}
       <Tabs defaultValue={submissionCursor ? "evidence" : "timeline"}>
-        <TabsList aria-label="Request details">
+        <TabsList
+          aria-label="Request details"
+          className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit [&_[role=tab]]:px-2.5 [&_[role=tab]]:whitespace-normal sm:[&_[role=tab]]:flex-none"
+        >
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="snapshot">Message text</TabsTrigger>
           <TabsTrigger value="evidence">Evidence</TabsTrigger>
           <TabsTrigger value="responses">Broker responses</TabsTrigger>
         </TabsList>
         <TabsContent value="timeline">
-          <section aria-labelledby="timeline-heading" className="space-y-4 border-t pt-6">
-            <h2 id="timeline-heading" className="text-lg font-semibold">
-              Timeline
-            </h2>
-            <ListResultSummary
-              shown={history.items.length}
-              total={history.total}
-              noun="event"
-            />
+          <section aria-labelledby="timeline-heading" className="space-y-4 border-t pt-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="timeline-heading" className="font-heading text-base font-semibold">
+                Timeline
+              </h2>
+              <ListResultSummary
+                shown={history.items.length}
+                total={history.total}
+                noun="event"
+              />
+            </div>
             <Timeline
               label="Request history"
               events={history.items.map((event) => ({
@@ -575,7 +590,11 @@ export default async function RequestDetailPage({
         </TabsContent>
         <TabsContent value="snapshot">
           {snapshot ? (
-            <LetterPreview subject={snapshot.subject} body={snapshot.body} />
+            <LetterPreview
+              subject={snapshot.subject}
+              body={snapshot.body}
+              locale={snapshot.locale}
+            />
           ) : (
             <p className="py-4 text-sm text-muted-foreground">
               No message text saved yet. A saved version appears here once you prepare or

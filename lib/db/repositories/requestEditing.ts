@@ -12,11 +12,17 @@ import {
 } from "@/lib/requests/envelope";
 import { canTransition } from "@/lib/requests/stateMachine";
 import type { PreparedDraft } from "./requestGeneration";
+import {
+  assertReviewedInputsCurrent,
+  reviewedInputDigest,
+} from "@/lib/requests/identity";
 import { assertCurrentProfileConsent, loadRequestForDecision } from "./requestDecision";
 import { evaluateRequestManualReviewInTx } from "./requestFollowUp";
 import { applyRequestStatusInTx, insertSnapshot, type SnapshotInput } from "./requests";
 import { assertCurrentRecipient } from "./requestRoute";
 import { assertCurrentLegalBasisInTx } from "./requestLegalEligibility";
+
+import { assertFollowUpCurrentInTx } from "./followUpGuard";
 
 async function assertCurrentMessageNotSubmitted(
   tx: PrismaTransaction,
@@ -96,6 +102,7 @@ export async function replaceRequestDraft(
         "request:update"
       );
       assertCurrentProfileConsent(request.profile);
+      if (request.followUpCount > 0) await assertFollowUpCurrentInTx(tx, request);
       if (request.currentSnapshotId !== input.previousSnapshotId)
         throw new AppError({
           code: "CONFLICT",
@@ -175,6 +182,13 @@ export async function replaceRequestDraft(
           code: "CONFLICT",
           message: "Select valid identifiers before regenerating this draft.",
         });
+      if (!freshSnapshot)
+        assertReviewedInputsCurrent(
+          previous.variables,
+          request.profile,
+          identifiers,
+          "edit"
+        );
       if (!freshSnapshot && previous.identifierDigest !== identifierDigest(identifiers))
         throw new AppError({
           code: "CONFLICT",
@@ -215,7 +229,6 @@ export async function replaceRequestDraft(
             legalBasisText: draft.legalBasisText,
             deadlineDays: draft.deadlineDays,
             includedIdentifierIds: selectedIds,
-            includedIdentifiers: draft.includedIdentifiers,
           },
         });
       if (input.regeneratedSnapshot) {
@@ -249,6 +262,7 @@ export async function replaceRequestDraft(
           legalRuleVersionId:
             freshSnapshot?.legalRuleVersionId ?? request.legalRuleVersionId,
           variables: freshSnapshot?.variables ?? {
+            reviewedInputDigest: reviewedInputDigest(request.profile, identifiers),
             sendingIdentityDigest: previousSendingDigest,
             recipientDigest: recipientDigest(request),
             followUpNumber: String(request.followUpCount),
@@ -287,7 +301,7 @@ export async function replaceRequestDraft(
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
-          currentSnapshotId: snapshot.id,
+          ...snapshot,
           manualReviewRequired: reasons.length > 0,
           manualReviewReasons: reasons,
           manualReviewResolvedAt: null,
@@ -315,7 +329,7 @@ export async function replaceRequestDraft(
         actorUserId: actor.userId,
         message: "Review and approve this complete message before submission.",
       });
-      return { requestId: request.id, snapshotId: snapshot.id };
+      return { requestId: request.id, snapshotId: snapshot.currentSnapshotId };
     },
     { timeout: 15_000 }
   );

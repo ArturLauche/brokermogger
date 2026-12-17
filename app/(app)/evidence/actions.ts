@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActor } from "@/lib/auth";
+import { getOwnedRequestChoice } from "@/lib/db/repositories/requests";
 import { deleteEvidence, uploadEvidence } from "@/lib/evidence/service";
 import { formString, parseWithSchema } from "@/lib/validation/form";
 import { entityIdSchema, optionalEntityIdSchema } from "@/lib/validation/ids";
@@ -38,8 +39,10 @@ export async function uploadEvidenceAction(
     identityConsent: formData.get("identityConsent") === "on" ? "true" : "false",
     file: "",
   };
+  const result = new URLSearchParams({ stored: "1" });
   try {
     const { kind, requestId } = parseWithSchema(uploadSchema, values);
+    if (requestId) result.set("requestId", requestId);
     const file = formData.get("file");
     let buffer: Buffer;
     try {
@@ -67,19 +70,31 @@ export async function uploadEvidenceAction(
     return failedAction(error, values);
   }
   revalidatePath("/evidence");
-  redirect("/evidence?stored=1");
+  redirect(`/evidence?${result}`);
 }
 
 export async function deleteEvidenceAction(formData: FormData): Promise<void> {
   const actor = await requireActor();
+  const result = new URLSearchParams();
   try {
+    const requestId = parseWithSchema(
+      optionalEntityIdSchema,
+      formString(formData, "requestId")
+    );
+    if (requestId)
+      result.set("requestId", (await getOwnedRequestChoice(actor, requestId)).id);
     await deleteEvidence(
       actor,
       parseWithSchema(entityIdSchema, formString(formData, "evidenceId"))
     );
   } catch (error) {
-    if (isAppError(error)) redirect(`/evidence?error=delete&code=${error.code}`);
+    if (isAppError(error)) {
+      result.set("error", "delete");
+      result.set("code", error.code);
+      redirect(`/evidence?${result}`);
+    }
     throw error;
   }
-  redirect("/evidence");
+  result.set("removed", "1");
+  redirect(`/evidence?${result}`);
 }

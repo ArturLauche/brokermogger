@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 
-import { DEMO_BROKER_SENDABILITY_REASON } from "@/lib/brokers/sendable";
+import { DEMO_BROKER_SENDABILITY_REASON, hasDemoOrigin } from "@/lib/brokers/sendable";
 
 import type { PrismaTransaction } from "@/lib/db/client";
 import { WAITING_STATUSES } from "@/lib/requests/stateMachine";
@@ -180,7 +180,6 @@ export async function listDashboardActivity(
       };
     }),
     ...manual.map(({ removalRequest, ...entry }) => {
-      const reasons = jsonField(removalRequest.metadata, "sendableReasons");
       return {
         ...entry,
         kind: "manual" as const,
@@ -190,8 +189,7 @@ export async function listDashboardActivity(
           broker: { legalName: removalRequest.broker.legalName },
         },
         practice:
-          removalRequest.broker.isDemoData ||
-          (Array.isArray(reasons) && reasons.includes(DEMO_BROKER_SENDABILITY_REASON)),
+          removalRequest.broker.isDemoData || hasDemoOrigin(removalRequest.metadata),
       };
     }),
     ...[...mail, ...reconciled].flatMap((entry) => {

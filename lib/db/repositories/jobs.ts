@@ -9,6 +9,7 @@ import type { JobStatus, JobType, Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/client";
 import { env } from "@/lib/config/env";
+import { currentJobLeaseSql } from "./jobLease";
 
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import type { ClaimedJob, EnqueueOptions, JobResult, JobLease } from "@/lib/jobs/types";
@@ -141,12 +142,11 @@ export async function claimDueJobs(
 export async function heartbeatJob(job: JobLease, minimumSeconds = 0): Promise<boolean> {
   const lockSeconds = Math.max(env.JOB_LOCK_SECONDS, minimumSeconds);
   const changed = await prisma.$executeRaw`
-    UPDATE "BackgroundJob" SET "lockExpiresAt" = GREATEST(
-      "lockExpiresAt", NOW() + (${lockSeconds}::text || ' seconds')::interval
-    ),
-      "updatedAt" = NOW()
-    WHERE id = ${job.id} AND "leaseToken" = ${job.leaseToken}
-      AND status = 'RUNNING' AND "lockExpiresAt" > NOW()
+    UPDATE "BackgroundJob" AS job SET "lockExpiresAt" = GREATEST(
+      lease."lockExpiresAt", lease."checkedAt" + (${lockSeconds}::text || ' seconds')::interval
+    ), "updatedAt" = lease."checkedAt"
+    FROM (${currentJobLeaseSql(job)}) AS lease
+    WHERE job.id = lease.id
   `;
   return changed === 1;
 }
@@ -177,12 +177,10 @@ async function finishAttempt(
   }
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<{ attemptCount: number }[]>`
-      SELECT "attemptCount" FROM "BackgroundJob" WHERE id = ${job.id}
-        AND "leaseToken" = ${job.leaseToken} AND status = 'RUNNING' AND "lockExpiresAt" > NOW()
-      FOR UPDATE
-    `;
-    if (!rows[0]) return false;
+    const [lease] = await tx.$queryRaw<{ attemptCount: number }[]>(
+      currentJobLeaseSql(job)
+    );
+    if (!lease) return false;
     await tx.backgroundJob.update({
       where: { id: job.id },
       data: { ...data, ...releasedLease },
@@ -190,7 +188,7 @@ async function finishAttempt(
     await tx.backgroundJobLog.create({
       data: {
         jobId: job.id,
-        attempt: rows[0].attemptCount,
+        attempt: lease.attemptCount,
         level: log.level,
         message: log.message.slice(0, 2000),
         durationMs: log.durationMs,
@@ -206,16 +204,17 @@ export async function markJobCompleted(
   result: JobResult,
   durationMs: number
 ): Promise<boolean> {
-  const repeatAt =
-    result.repeatAfterSeconds && result.repeatAfterSeconds > 0
+  const nextRun =
+    result.deferUntil ??
+    (result.repeatAfterSeconds && result.repeatAfterSeconds > 0
       ? new Date(Date.now() + result.repeatAfterSeconds * 1000)
-      : null;
+      : null);
   return finishAttempt(
     job,
-    repeatAt
+    nextRun
       ? {
           status: "PENDING",
-          runAt: repeatAt,
+          runAt: nextRun,
           attemptCount: 0,
           completedAt: null,
           lastError: null,

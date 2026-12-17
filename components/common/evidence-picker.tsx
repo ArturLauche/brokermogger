@@ -92,9 +92,12 @@ export function EvidencePicker({
               id={id}
               type="button"
               variant="outline"
+              aria-labelledby={`${id}-action ${id}-label`}
               aria-describedby={describedBy}
             >
-              {selected.id ? "Change evidence" : "Choose evidence"}
+              <span id={`${id}-action`}>
+                {selected.id ? "Change evidence" : "Choose evidence"}
+              </span>
             </Button>
           </DialogTrigger>
           <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-lg">

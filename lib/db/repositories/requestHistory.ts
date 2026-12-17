@@ -1,3 +1,4 @@
+import { requestProofWhere } from "./evidenceScope";
 import { prisma } from "@/lib/db/client";
 import { NotFoundError } from "@/lib/core/errors";
 import { recordAuditOrThrow } from "@/lib/audit/service";
@@ -92,42 +93,37 @@ export async function listRequestSubmissions(
         createdAt: true,
         submittedOn: true,
         receivedOn: true,
-        evidenceFile: {
-          select: {
-            id: true,
-            userId: true,
-            storageState: true,
-            expiresAt: true,
-            deletedAt: true,
-          },
-        },
+        evidenceFileId: true,
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,
     }),
     prisma.manualSubmission.count({ where }),
   ]);
-  const now = new Date();
   const page = cursorPage(rows, input.limit);
+  const ids = page.items.flatMap((row) =>
+    row.evidenceFileId ? [row.evidenceFileId] : []
+  );
+  const available = new Set(
+    ids.length
+      ? (
+          await prisma.evidenceFile.findMany({
+            where: { id: { in: ids }, ...requestProofWhere(request, "submission") },
+            select: { id: true },
+          })
+        ).map((file) => file.id)
+      : []
+  );
   return {
     ...page,
     total,
-    items: page.items.map(({ evidenceFile, ...row }) => ({
-      ...row,
-      evidenceFileId:
-        evidenceFile &&
-        evidenceFile.userId === request.userId &&
-        !evidenceFile.deletedAt &&
-        evidenceFile.storageState === "READY" &&
-        (!evidenceFile.expiresAt || evidenceFile.expiresAt > now)
-          ? evidenceFile.id
-          : null,
-      unavailableEvidence:
-        !!evidenceFile &&
-        (evidenceFile.userId !== request.userId ||
-          !!evidenceFile.deletedAt ||
-          evidenceFile.storageState !== "READY" ||
-          (!!evidenceFile.expiresAt && evidenceFile.expiresAt <= now)),
-    })),
+    items: page.items.map(({ evidenceFileId, ...row }) => {
+      const unavailableEvidence = !!evidenceFileId && !available.has(evidenceFileId);
+      return {
+        ...row,
+        evidenceFileId: unavailableEvidence ? null : evidenceFileId,
+        unavailableEvidence,
+      };
+    }),
   };
 }

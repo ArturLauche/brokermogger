@@ -5,7 +5,7 @@ import { Slot } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 outline-none select-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex max-w-full shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-medium text-center leading-snug whitespace-normal [overflow-wrap:anywhere] transition-[background-color,border-color,color,box-shadow,transform] duration-150 outline-none select-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -22,10 +22,10 @@ const buttonVariants = cva(
         link: "text-foreground underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-11 gap-2 px-3.5 pointer-fine:md:h-9",
-        xs: "h-11 gap-1 px-2 text-xs pointer-fine:md:h-7 [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-11 gap-1.5 px-3 text-[13px] pointer-fine:md:h-8 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-11 gap-2 px-5 text-sm pointer-fine:md:h-10",
+        default: "min-h-11 gap-2 px-3.5 py-1.5 pointer-fine:md:min-h-9",
+        xs: "min-h-11 gap-1 px-2 text-xs pointer-fine:md:min-h-7 [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "min-h-11 gap-1.5 px-3 py-1 text-[13px] pointer-fine:md:min-h-8 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "min-h-11 gap-2 px-5 text-sm pointer-fine:md:min-h-10",
         icon: "size-11 pointer-fine:md:size-9",
         "icon-xs":
           "size-11 pointer-fine:md:size-7 [&_svg:not([class*='size-'])]:size-3.5",

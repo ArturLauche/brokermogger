@@ -6,7 +6,7 @@ import { missingPostalReply, type PostalReply } from "@/lib/requests/postalReply
 import { sendingIdentityInTx } from "./inboundMailboxes";
 
 type PostalRequest = {
-  broker: Parameters<typeof germanyPostalRight>[0];
+  broker: Parameters<typeof allowsGermanyPostalRight>[0];
   jurisdiction: { code: string };
   channel: Parameters<typeof allowsGermanyPostalRight>[2]["channel"];
   requestType: Parameters<typeof allowsGermanyPostalRight>[2]["requestType"];

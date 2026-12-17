@@ -8,17 +8,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { BrandMark } from "@/components/common/brand-mark";
-import { ThemeToggle } from "@/components/common/theme-toggle";
+import { SignInFrame } from "@/components/layout/sign-in";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { anonymousAuditActor, recordAudit } from "@/lib/audit/service";
 import { readRequestContext } from "@/lib/auth/requestContext";
 import { env } from "@/lib/config/env";
@@ -67,7 +59,7 @@ function explain(code: string | undefined): ErrorExplanation {
       return {
         title: "This sign in link no longer works",
         detail:
-          "A link can only be opened once, and it expires after a short time. If you opened it twice, or if the link sat in your inbox for too long, it stops working.",
+          "A sign-in link works once. This one may have expired or already been used.",
         next: "Request a new link and open it on the device you want to use.",
       };
     case "AccessDenied":
@@ -83,7 +75,7 @@ function explain(code: string | undefined): ErrorExplanation {
       return {
         title: "This instance is not configured correctly",
         detail:
-          "Signing in failed before the link was checked. This is a server side configuration problem, not a problem with your address.",
+          "A server configuration problem stopped sign-in before the link could be checked.",
         next: "The operator of this instance needs to check the server logs and the email configuration.",
       };
     default:
@@ -156,60 +148,24 @@ export default async function LoginErrorPage({
   const throttled = await countFailedAttempt(error);
 
   return (
-    <main
-      id="main-content"
-      className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center gap-6 px-4 py-12"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground"
-        >
-          <BrandMark className="size-[18px]" />
-          Brokermogger
-        </Link>
-        <ThemeToggle />
-      </div>
-
-      <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">
-        {explanation.title}
-      </h1>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>What happened</CardTitle>
-          <CardDescription>{explanation.detail}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <Alert>
-            <AlertTitle>What you can do</AlertTitle>
-            <AlertDescription>{explanation.next}</AlertDescription>
-          </Alert>
-
-          {throttled ? (
-            <Alert variant="destructive">
-              <AlertTitle>Too many failed attempts from this network</AlertTitle>
-              <AlertDescription>
-                Requesting another link will not work right now. Please wait about an hour
-                before you try again.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          <Button asChild className="w-full">
-            <Link href="/login">Request a new link</Link>
-          </Button>
-        </CardContent>
-      </Card>
-
-      <p className="text-sm text-muted-foreground">
-        <Link
-          href="/"
-          className="underline underline-offset-4 transition-colors hover:text-foreground"
-        >
-          Back to the start page
-        </Link>
-      </p>
-    </main>
+    <SignInFrame title={explanation.title} description={explanation.detail}>
+      {throttled ? (
+        <Alert variant="destructive">
+          <AlertTitle>Too many failed attempts from this network</AlertTitle>
+          <AlertDescription>Wait about an hour before trying again.</AlertDescription>
+        </Alert>
+      ) : (
+        <div className="space-y-4">
+          <p className="border-l-2 border-foreground/30 pl-4 text-sm leading-6 [overflow-wrap:anywhere]">
+            {explanation.next}
+          </p>
+          {error !== "AccessDenied" && error !== "Configuration" && (
+            <Button asChild className="w-full">
+              <Link href="/login">Request a new link</Link>
+            </Button>
+          )}
+        </div>
+      )}
+    </SignInFrame>
   );
 }

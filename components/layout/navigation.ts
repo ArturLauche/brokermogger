@@ -11,6 +11,13 @@
  */
 import {
   Building2Icon,
+  BookOpenIcon,
+  ClipboardListIcon,
+  FileCode2Icon,
+  ScaleIcon,
+  ActivityIcon,
+  SlidersHorizontalIcon,
+  ShieldCheckIcon,
   FileTextIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
@@ -42,14 +49,22 @@ export const NAV_ICONS = {
   account: SettingsIcon,
   privacy: ShieldIcon,
   admin: ServerIcon,
+  catalogue: BookOpenIcon,
+  templates: FileCode2Icon,
+  legal: ScaleIcon,
+  jobs: ActivityIcon,
+  audit: ShieldCheckIcon,
+  settings: SlidersHorizontalIcon,
+  inventory: ClipboardListIcon,
 } as const satisfies Record<string, LucideIcon>;
 
 export type NavIconName = keyof typeof NAV_ICONS;
 
-export type NavGroup = "workspace" | "settings" | "administration";
+export type NavGroup = "workspace" | "profiles" | "settings" | "administration";
 
 export const NAV_GROUP_LABELS: Record<NavGroup, string> = {
   workspace: "Workspace",
+  profiles: "Profiles",
   settings: "Settings",
   administration: "Administration",
 };
@@ -76,27 +91,6 @@ export const APP_NAV_ITEMS: readonly NavItem[] = [
     icon: "dashboard",
     group: "workspace",
     description: "Overview of your removal workflows.",
-  },
-  {
-    href: "/onboarding",
-    label: "Onboarding",
-    icon: "onboarding",
-    group: "workspace",
-    description: "Set up a profile step by step.",
-  },
-  {
-    href: "/vault",
-    label: "Data vault",
-    icon: "vault",
-    group: "workspace",
-    description: "The identifiers stored for your profiles.",
-  },
-  {
-    href: "/household",
-    label: "Household",
-    icon: "household",
-    group: "workspace",
-    description: "Profiles you manage for other adults.",
   },
   {
     href: "/brokers",
@@ -141,6 +135,27 @@ export const APP_NAV_ITEMS: readonly NavItem[] = [
     description: "Exports of what you sent and what came back.",
   },
   {
+    href: "/vault",
+    label: "Data vault",
+    icon: "vault",
+    group: "profiles",
+    description: "The identifiers stored for your profiles.",
+  },
+  {
+    href: "/household",
+    label: "Household",
+    icon: "household",
+    group: "profiles",
+    description: "Profiles you manage for other adults.",
+  },
+  {
+    href: "/onboarding",
+    label: "Onboarding",
+    icon: "onboarding",
+    group: "profiles",
+    description: "Set up a profile step by step.",
+  },
+  {
     href: "/settings/account",
     label: "Account settings",
     icon: "account",
@@ -161,6 +176,7 @@ export const APP_NAV_ITEMS: readonly NavItem[] = [
     group: "administration",
     description: "Broker curation, legal rules, jobs and audit trail.",
     roles: PRIVILEGED_ROLES,
+    exact: true,
   },
 ];
 

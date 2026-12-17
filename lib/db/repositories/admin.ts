@@ -1,5 +1,11 @@
-import { lockAuthorizedAccount } from "./access";
 /** Authorized catalogue and operations reads. Private job payloads are never listed. */
+import {
+  CANCELLABLE_STATUSES,
+  RETRYABLE_STATUSES,
+  type JobReview,
+} from "@/lib/admin/jobCommands";
+import { nextRevisionDate } from "./revision";
+import { lockAuthorizedAccount } from "./access";
 import { z } from "zod";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { can, requirePermission } from "@/lib/permissions/policy";
@@ -17,7 +23,7 @@ export async function countAdminOverview(actor: ActorContext) {
   requirePermission(actor, "admin:console:access");
   const canReadJobs = can(actor, "admin:job:read").allowed;
   const canReadManualReviews = can(actor, "admin:manualReview:read").allowed;
-  const [unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews] =
+  const [unverifiedBrokers, rulesWithDrafts, failedJobs, pendingManualReviews] =
     await Promise.all([
       prisma.broker.count({
         where: {
@@ -25,7 +31,9 @@ export async function countAdminOverview(actor: ActorContext) {
           verificationStatus: { in: ["UNVERIFIED", "SOURCE_FOUND"] },
         },
       }),
-      prisma.legalRuleVersion.count({ where: { status: "DRAFT" } }),
+      prisma.legalRule.count({
+        where: { deletedAt: null, versions: { some: { status: "DRAFT" } } },
+      }),
       canReadJobs
         ? prisma.backgroundJob.count({ where: { status: "FAILED" } })
         : Promise.resolve(null),
@@ -36,7 +44,7 @@ export async function countAdminOverview(actor: ActorContext) {
         : Promise.resolve(null),
     ]);
 
-  return { unverifiedBrokers, unpublishedRuleDrafts, failedJobs, pendingManualReviews };
+  return { unverifiedBrokers, rulesWithDrafts, failedJobs, pendingManualReviews };
 }
 
 const jobListSchema = pageInputSchema.extend({
@@ -68,6 +76,8 @@ export async function listAdminJobs(actor: ActorContext, raw: unknown = {}) {
         type: true,
         status: true,
         runAt: true,
+        updatedAt: true,
+        lockedAt: true,
         attemptCount: true,
         maxAttempts: true,
         lastError: true,
@@ -217,6 +227,7 @@ export async function listActiveBreakGlassGrants(actor: ActorContext) {
       revokedAt: null,
       grantExpiresAt: { gt: new Date() },
     },
+    select: { id: true, targetUserId: true, grantExpiresAt: true, adminUserId: true },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -252,15 +263,33 @@ export async function revokeAdminAction(actor: ActorContext, id: string) {
   });
 }
 
-export async function retryJobRow(actor: ActorContext, jobId: string) {
+function reviewedJobWhere(
+  id: string,
+  review: JobReview,
+  allowed: readonly JobStatus[]
+): Prisma.BackgroundJobWhereInput {
+  return {
+    id,
+    status: { equals: review.status, in: [...allowed] },
+    attemptCount: review.attemptCount,
+    runAt: review.runAt,
+    // Renewing the same lease updates updatedAt. Starting another attempt changes lockedAt.
+    ...(review.status === "RUNNING"
+      ? { lockedAt: review.lockedAt }
+      : { updatedAt: review.updatedAt }),
+  };
+}
+
+export async function retryJobRow(actor: ActorContext, jobId: string, review: JobReview) {
   requirePermission(actor, "admin:job:manage");
   const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: cleanJobId, status: { in: ["FAILED", "RETRYABLE"] } },
+      where: reviewedJobWhere(cleanJobId, review, RETRYABLE_STATUSES),
       data: {
         status: "RETRYABLE",
+        updatedAt: nextRevisionDate(review.updatedAt),
         runAt: new Date(),
         attemptCount: 0,
         lastError: null,
@@ -275,7 +304,7 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
     if (result.count !== 1)
       throw new AppError({
         code: "CONFLICT",
-        message: "Only failed or retryable jobs can be retried.",
+        message: "This job changed or is no longer retryable. Review its current status.",
       });
     await recordAuditOrThrow(
       {
@@ -290,13 +319,17 @@ export async function retryJobRow(actor: ActorContext, jobId: string) {
   });
 }
 
-export async function cancelJobRow(actor: ActorContext, jobId: string) {
+export async function cancelJobRow(
+  actor: ActorContext,
+  jobId: string,
+  review: JobReview
+) {
   requirePermission(actor, "admin:job:manage");
   const cleanJobId = parseWithSchema(entityIdSchema, jobId);
   return prisma.$transaction(async (tx) => {
     if (!actor.isSystem) await lockAuthorizedAccount(tx, actor, "admin:job:manage");
     const result = await tx.backgroundJob.updateMany({
-      where: { id: cleanJobId, status: { in: ["PENDING", "RETRYABLE", "RUNNING"] } },
+      where: reviewedJobWhere(cleanJobId, review, CANCELLABLE_STATUSES),
       data: {
         status: "CANCELLED",
         cancelledAt: new Date(),
@@ -311,7 +344,8 @@ export async function cancelJobRow(actor: ActorContext, jobId: string) {
     if (result.count !== 1)
       throw new AppError({
         code: "CONFLICT",
-        message: "This job is no longer eligible for cancellation.",
+        message:
+          "This job changed or can no longer be cancelled. Review its current status.",
       });
     await recordAuditOrThrow(
       {

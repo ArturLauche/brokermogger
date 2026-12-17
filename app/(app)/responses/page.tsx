@@ -5,7 +5,11 @@ import { getDateFormatter } from "@/app/_lib/datetime";
 import { formatIsoDate } from "@/lib/format/datetime";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { MailIcon } from "lucide-react";
+import { EmptyState } from "@/components/common/empty-state";
+import { StatusLabel } from "@/components/common/status-badge";
+import { ListNavigation } from "@/components/common/list-navigation";
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import {
   Table,
   TableBody,
@@ -36,10 +40,10 @@ export default async function ResponsesPage({
   const page = result.value;
   const { formatStamp } = await getDateFormatter();
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Correspondence"
-        description="Replies linked to all your profiles. Check each reply, and match any message that arrived at your private reply address to the right request."
+        description="Replies across your profiles. Match each message to its request and check what the broker actually said."
         actions={
           <Button asChild variant="outline">
             <Link href="/requests">Open requests</Link>
@@ -55,29 +59,32 @@ export default async function ResponsesPage({
           files remain.
         </p>
       ) : null}
-      <form
-        key={filter}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3.5"
+      <nav
+        aria-label="Filter correspondence"
+        className="flex flex-wrap gap-1 border-y py-2"
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="filter" className="text-xs text-muted-foreground">
-            Show
-          </Label>
-          <select
-            id="filter"
-            name="filter"
-            defaultValue={filter}
-            className="h-11 rounded-md border border-input bg-card px-3 text-sm md:h-9"
+        {[
+          ["all", "All correspondence"],
+          ["review", "Awaiting review"],
+          ["unmatched", "Unmatched replies"],
+        ].map(([value, label]) => (
+          <Button
+            key={value}
+            asChild
+            size="sm"
+            variant={filter === value ? "secondary" : "ghost"}
           >
-            <option value="all">All correspondence</option>
-            <option value="review">Awaiting review</option>
-            <option value="unmatched">Unmatched replies</option>
-          </select>
-        </div>
-        <Button variant="secondary">Apply filter</Button>
-      </form>
+            <Link
+              aria-current={filter === value ? "page" : undefined}
+              href={value === "all" ? "/responses" : `/responses?filter=${value}`}
+            >
+              {label}
+            </Link>
+          </Button>
+        ))}
+      </nav>
       {page.items.length ? (
-        <Table scrollLabel="Broker correspondence">
+        <Table scrollLabel="Broker correspondence" reflow>
           <TableHeader>
             <TableRow>
               <TableHead>Request</TableHead>
@@ -89,61 +96,73 @@ export default async function ResponsesPage({
           <TableBody>
             {page.items.map((row) => (
               <TableRow key={row.id}>
-                <TableCell className="font-medium">
-                  {row.broker?.legalName ?? "Unmatched reply"}
+                <TableCell>
+                  <span className="font-medium">
+                    {row.broker?.legalName ?? "Unmatched reply"}
+                  </span>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {row.removalRequest ? (
+                      <>
+                        {row.removalRequest.profile.displayName} ·{" "}
+                        {REQUEST_TYPE_LABELS[row.removalRequest.requestType]}{" "}
+                        {row.removalRequest.externalReference ? (
+                          <span className="block font-mono">
+                            {row.removalRequest.externalReference}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      "Choose the matching request"
+                    )}
+                  </p>
                 </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
+                <TableCell mobileLabel="Received" className="text-muted-foreground">
                   {row.receivedOn
                     ? formatIsoDate(row.receivedOn)
                     : formatStamp(row.receivedAt)}
                 </TableCell>
                 <TableCell>
-                  {row.confirmedAt
-                    ? RESPONSE_LABELS[row.classification]
-                    : "Awaiting your confirmation"}
+                  {row.confirmedAt ? (
+                    RESPONSE_LABELS[row.classification]
+                  ) : (
+                    <StatusLabel tone="progress" label="Awaiting your confirmation" />
+                  )}
                 </TableCell>
                 <TableCell>
-                  <Link
-                    className="font-medium text-foreground underline underline-offset-4"
-                    href={`/responses/${row.id}`}
-                  >
-                    Review
-                    <span className="sr-only">
-                      {" "}
-                      reply from {row.broker?.legalName ?? "an unmatched sender"}
-                    </span>
-                  </Link>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/responses/${row.id}`}>
+                      {row.removalRequestId ? "Review" : "Match"}
+                      <span className="sr-only">
+                        {" "}
+                        reply from {row.broker?.legalName ?? "an unmatched sender"}
+                      </span>
+                    </Link>
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       ) : (
-        <div className="space-y-1.5 rounded-lg border border-dashed border-border bg-card/60 p-6">
-          <h2 className="font-heading text-[15px] font-semibold">
-            No replies in this view
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            No replies here yet. To add one, open the request and choose “Record a reply”.
-            If email receiving is set up on this instance, replies to your private address
-            will also appear here.
-          </p>
-        </div>
+        <EmptyState
+          icon={MailIcon}
+          title="No replies in this view"
+          description={
+            filter === "unmatched"
+              ? "No unmatched messages here. Incoming replies without a clear request reference need your help here."
+              : filter === "review"
+                ? "No replies are waiting for your review on this page. Open all correspondence to check earlier decisions."
+                : "Open a request and choose “Record a reply” to add one. If receiving is enabled, replies sent to your private address also appear here."
+          }
+        />
       )}
-      <nav className="flex gap-3" aria-label="Correspondence pages">
-        {params.cursor ? (
-          <Button asChild variant="outline">
-            <Link href={`/responses?filter=${filter}`}>First page</Link>
-          </Button>
-        ) : null}
-        {page.nextCursor ? (
-          <Button asChild variant="outline">
-            <Link href={`/responses?filter=${filter}&cursor=${page.nextCursor}`}>
-              Next 25 replies
-            </Link>
-          </Button>
-        ) : null}
-      </nav>
+      <ListNavigation
+        path="/responses"
+        label="Correspondence"
+        filters={{ filter }}
+        cursor={params.cursor}
+        nextCursor={page.nextCursor}
+      />
     </div>
   );
 }

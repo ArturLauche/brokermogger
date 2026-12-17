@@ -1,3 +1,6 @@
+import { VersionWorkspace } from "@/components/admin/version-workspace";
+import { AdminBackLink } from "@/components/admin/admin-back-link";
+import { PublicationLabel } from "@/components/admin/publication-label";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorForm } from "@/components/admin/editor-form";
@@ -23,7 +26,7 @@ import { templateSourceFields } from "../../../fields";
 export const metadata = { title: "Request template version" };
 const savedMessages: Record<string, string> = {
   created: "Draft created. Review the text and save any changes before publication.",
-  draft: "Draft saved. The preview below uses the saved text.",
+  draft: "Draft saved. The preview uses the saved text.",
   published:
     "Version published for future requests. Existing request snapshots keep their approved content.",
 };
@@ -106,14 +109,18 @@ export default async function TemplateVersionPage({
   return (
     <>
       <PageHeader
+        breadcrumb={
+          <AdminBackLink
+            href={"/admin/templates/" + id}
+            label="Back to template history"
+          />
+        }
+        actions={<PublicationLabel version={version} />}
         title={`${version.template.name} · version ${version.version}`}
-        description={`${version.status.toLowerCase()} · ${version.template.jurisdiction?.name ?? "Generic"} · ${version.template.channel.toLowerCase().replaceAll("_", " ")}`}
+        description={`${version.template.jurisdiction?.name ?? "Generic"} · ${version.template.channel.toLowerCase().replaceAll("_", " ")}`}
       />
-      <Link className="text-sm underline" href={`/admin/templates/${id}`}>
-        Back to template history
-      </Link>
       {typeof saved === "string" && Object.hasOwn(savedMessages, saved) ? (
-        <p role="status" className="text-sm">
+        <p role="status" className="border-l-2 border-success pl-3 text-sm">
           {savedMessages[saved]}
         </p>
       ) : null}
@@ -123,153 +130,181 @@ export default async function TemplateVersionPage({
           requests.
         </p>
       ) : null}
-      <div className="max-w-[680px] space-y-8">
-        {version.status === "DRAFT" ? (
-          <section aria-labelledby="edit-template" className="space-y-4">
-            <h2 id="edit-template" className="text-lg font-semibold">
-              Edit draft
-            </h2>
-            <EditorForm
-              key={`${version.id}:${scope.expectedUpdatedAt}`}
-              action={saveDraftAction}
-              initialValues={{
-                ...scope,
-                subjectTemplate: version.subjectTemplate,
-                bodyTemplate: version.bodyTemplate,
-                locale: version.locale,
-                changeNotes: version.changeNotes,
-              }}
-              fields={templateSourceFields}
-              submitLabel="Save draft and preview"
-            />
-          </section>
-        ) : (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold">Create a new version</h2>
-            <p className="text-sm">
-              Published and retired text cannot be edited. A new draft copies this version
-              and needs its own review.
-            </p>
-            <EditorForm
-              key={scope.expectedUpdatedAt}
-              action={startDraftAction}
-              initialValues={scope}
-              fields={[]}
-              submitLabel="Start a new draft"
-            />
-          </section>
-        )}
-        <section
-          id="preview"
-          aria-labelledby="template-preview"
-          className="space-y-4 border-t pt-6"
-        >
-          <h2 id="template-preview" className="text-lg font-semibold">
-            {postal ? "Germany postal preview" : "Saved preview"}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            This saved example uses synthetic details. No personal records are read and no
-            message is sent. Save changes to refresh the preview.
-            {rule ? (
-              <>
-                {" "}
-                Legal wording comes from{" "}
-                <Link
-                  className="underline underline-offset-4"
-                  href={`/admin/legal-rules/${rule.legalRuleId}/versions/${rule.legalRuleVersionId}`}
-                >
-                  rule v{rule.version}
-                </Link>
-                .
-              </>
-            ) : (
-              " The legal basis is a placeholder until a matching request supplies it."
-            )}
-          </p>
-          {prepared ? (
-            <>
-              <p className="text-sm font-medium">
-                Subject: {prepared.selfPreview.subject}
-              </p>
-              <div className="border-y border-border py-5">
-                <p className="text-sm leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
-                  {prepared.selfPreview.body}
-                </p>
-              </div>
-              <details>
-                <summary className="cursor-pointer py-2 text-sm font-medium">
-                  Preview with household consent
-                </summary>
-                <p className="mt-3 text-sm leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
-                  {prepared.preview.body}
-                </p>
-              </details>
-            </>
+      <VersionWorkspace
+        draft={version.status === "DRAFT"}
+        action={
+          version.status === "DRAFT" ? (
+            <section aria-labelledby="edit-template" className="space-y-4">
+              <h2 id="edit-template" className="text-lg font-semibold">
+                Edit draft
+              </h2>
+              <EditorForm
+                key={`${version.id}:${scope.expectedUpdatedAt}`}
+                action={saveDraftAction}
+                initialValues={{
+                  ...scope,
+                  subjectTemplate: version.subjectTemplate,
+                  bodyTemplate: version.bodyTemplate,
+                  locale: version.locale,
+                  changeNotes: version.changeNotes,
+                }}
+                fields={templateSourceFields}
+                submitLabel="Save draft and preview"
+              />
+            </section>
           ) : (
-            <p role="alert" className="text-sm text-destructive">
-              {previewError} Edit this draft or start a new draft to repair the source.
-            </p>
-          )}
-        </section>
-        {version.status === "DRAFT" ? (
-          <section className="space-y-4 border-t pt-6" aria-labelledby="publish-template">
-            <h2 id="publish-template" className="text-lg font-semibold">
-              Publish reviewed text
-            </h2>
-            <p className="text-sm">
-              Publication replaces active templates with the same request type, channel
-              and jurisdiction. Previous versions remain available in history. New
-              requests still require individual user approval.
-            </p>
-            {publicationErrors.length ? (
-              <div className="space-y-2 text-sm">
-                <p className="font-medium">
-                  Before publishing, fix these items and save the draft:
-                </p>
-                <ul className="list-disc space-y-2 pl-5">
-                  {publicationErrors.map((message, index) => (
-                    <li key={index}>{message}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
+            <section className="space-y-4">
+              <h2 className="text-lg font-semibold">Create a new version</h2>
+              <p className="text-sm">
+                Published and retired text cannot be edited. A new draft copies this
+                version and needs its own review.
+              </p>
               <EditorForm
                 key={scope.expectedUpdatedAt}
-                action={publishTemplateAction}
-                initialValues={{ ...scope, checksum: version.checksum, reviewed: "" }}
-                fields={[
-                  {
-                    name: "reviewed",
-                    label: "Publication review",
-                    kind: "checkboxes",
-                    description:
-                      "Check the saved self and household previews, applicability, sources and manual-channel instructions.",
-                    options: [
-                      {
-                        value: "yes",
-                        label: "I reviewed this saved version and its previews",
-                      },
-                    ],
-                  },
-                ]}
-                submitLabel="Publish this version"
+                action={startDraftAction}
+                initialValues={scope}
+                fields={[]}
+                submitLabel="Start a new draft"
               />
+            </section>
+          )
+        }
+        preview={
+          <section
+            id="preview"
+            aria-labelledby="template-preview"
+            className="min-w-0 scroll-mt-24 space-y-4"
+          >
+            <h2 id="template-preview" className="text-lg font-semibold">
+              {postal ? "Germany postal preview" : "Saved preview"}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              This saved example uses synthetic details. No personal records are read and
+              no message is sent. Save changes to refresh the preview.
+              {rule ? (
+                <>
+                  {" "}
+                  Legal wording comes from{" "}
+                  <Link
+                    className="underline underline-offset-4"
+                    href={`/admin/legal-rules/${rule.legalRuleId}/versions/${rule.legalRuleVersionId}`}
+                  >
+                    rule v{rule.version}
+                  </Link>
+                  .
+                </>
+              ) : (
+                " The legal basis is a placeholder until a matching request supplies it."
+              )}
+            </p>
+            {prepared ? (
+              <>
+                <p className="text-sm font-medium">
+                  <span className="mr-2 text-xs text-muted-foreground">Subject</span>
+                  <bdi lang={version.locale}>{prepared.selfPreview.subject}</bdi>
+                </p>
+                <div className="rounded-md border bg-card p-4 sm:p-5">
+                  <p
+                    lang={version.locale}
+                    dir="auto"
+                    className="text-[15px] leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap"
+                  >
+                    {prepared.selfPreview.body}
+                  </p>
+                </div>
+                <details>
+                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+                    Preview with household consent
+                  </summary>
+                  <p
+                    lang={version.locale}
+                    dir="auto"
+                    className="mt-3 text-sm leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap"
+                  >
+                    {prepared.preview.body}
+                  </p>
+                </details>
+              </>
+            ) : (
+              <p role="alert" className="text-sm text-destructive">
+                {previewError} Edit this draft or start a new draft to repair the source.
+              </p>
             )}
           </section>
-        ) : null}
-        <TemplateReference />
-        <details className="border-t py-4">
-          <summary className="cursor-pointer py-2 text-sm font-medium">
-            Saved source and checksum
-          </summary>
-          <p className="mt-3 font-mono text-xs break-all">SHA-256: {version.checksum}</p>
-          <pre className="mt-4 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
-            {version.subjectTemplate}
-            {"\n\n"}
-            {version.bodyTemplate}
-          </pre>
-        </details>
-      </div>
+        }
+
+        publication={
+          version.status === "DRAFT" ? (
+            <section
+              className="space-y-4 border-t pt-6"
+              aria-labelledby="publish-template"
+            >
+              <h2 id="publish-template" className="text-lg font-semibold">
+                Publish reviewed text
+              </h2>
+              <p className="text-sm">
+                Publication replaces active templates with the same request type, channel
+                and jurisdiction. Previous versions remain available in history. New
+                requests still require individual user approval.
+              </p>
+              {publicationErrors.length ? (
+                <div className="space-y-2 rounded-md border border-warning/40 p-3 text-sm">
+                  <p className="font-medium">Save these changes before publishing</p>
+                  <ul className="list-disc space-y-2 pl-5">
+                    {publicationErrors.map((message, index) => (
+                      <li key={index}>{message}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <EditorForm
+                  key={scope.expectedUpdatedAt}
+                  action={publishTemplateAction}
+                  initialValues={{ ...scope, checksum: version.checksum, reviewed: "" }}
+                  fields={[
+                    {
+                      name: "reviewed",
+                      label: "Publication review",
+                      kind: "checkboxes",
+                      description:
+                        "Check the saved self and household previews, applicability, sources and manual-channel instructions.",
+                      options: [
+                        {
+                          value: "yes",
+                          label: "I reviewed this saved version and its previews",
+                        },
+                      ],
+                    },
+                  ]}
+                  submitLabel="Publish this version"
+                />
+              )}
+            </section>
+          ) : null
+        }
+        reference={
+          <>
+            <TemplateReference />
+            <details className="border-t py-4">
+              <summary className="cursor-pointer py-2 text-sm font-medium">
+                Saved source and checksum
+              </summary>
+              <p className="mt-3 font-mono text-xs break-all">
+                SHA-256: {version.checksum}
+              </p>
+              <pre
+                lang={version.locale}
+                dir="auto"
+                className="mt-4 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap"
+              >
+                {version.subjectTemplate}
+                {"\n\n"}
+                {version.bodyTemplate}
+              </pre>
+            </details>
+          </>
+        }
+      />
     </>
   );
 }

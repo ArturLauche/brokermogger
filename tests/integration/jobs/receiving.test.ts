@@ -156,7 +156,10 @@ describe("optional Resend receiving adapter", () => {
       const operator = await testPrisma.user.create({
         data: { email: "receiving-operator@example.org", role: "INSTANCE_ADMIN" },
       });
-      await retryAdminJob(testActor(operator.id, "INSTANCE_ADMIN"), exhausted.id);
+      const review = await testPrisma.backgroundJob.findUniqueOrThrow({
+        where: { id: exhausted.id },
+      });
+      await retryAdminJob(testActor(operator.id, "INSTANCE_ADMIN"), exhausted.id, review);
       const recoveredFetch = mockContent(event.raw);
       const retried = await claim();
       expect(retried.id).toBe(exhausted.id);

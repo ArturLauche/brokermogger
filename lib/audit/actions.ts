@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS = [
   // Profiles, identifiers, consent
   "profile.created",
   "profile.updated",
+  "profile.revealed",
   "profile.deleted",
   "identifier.created",
   "identifier.updated",
@@ -50,11 +51,13 @@ export const AUDIT_ACTIONS = [
   "request.receipt_recorded",
   "request.send_blocked",
   "request.follow_up_prepared",
+  "request.reminder_recorded",
   "request.closed",
   "request.manual_review_flagged",
   "request.manual_review_resolved",
   "broker_response.recorded",
   "broker_response.confirmed",
+  "broker_response.finding_recorded",
   "broker_response.matched",
   "broker_response.deleted",
 

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { markAccountDeletionRequested } from "@/lib/db/repositories/account";
 import { claimDueJobs, markJobCompleted } from "@/lib/db/repositories/jobs";
+import { beginApprovedDispatch } from "@/lib/db/repositories/requestDispatch";
 import { applyRequestStatus, getOwnedRequest } from "@/lib/db/repositories/requests";
 import { getEmailProvider } from "@/lib/email";
 import { clearMockOutbox, getMockOutbox } from "@/lib/email/providers/mock";
@@ -15,11 +16,11 @@ import {
   prepareFollowUpDraft,
   sendApprovedRequest,
 } from "@/lib/requests/lifecycle";
-import { readApprovalEnvelope, profileIdentityDigest } from "@/lib/requests/envelope";
+import { readApprovalEnvelope } from "@/lib/requests/envelope";
 import { editRequestDraft } from "@/lib/requests/editing";
 import { testActor } from "../../helpers/actor";
-import { testPrisma } from "../../helpers/db";
-import { workflowFixture } from "../../helpers/workflow";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
+import { verifyAdultProfile, workflowFixture } from "../../helpers/workflow";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,36 +36,7 @@ async function concurrently<T>(tasks: Promise<T>[]): Promise<T[]> {
 
 async function draft(household = false) {
   const fixture = await workflowFixture();
-  if (household) {
-    await testPrisma.userProfile.update({
-      where: { id: fixture.profile.id },
-      data: { kind: "HOUSEHOLD_ADULT", consentStatus: "EXPLICIT_CONSENT_OBTAINED" },
-    });
-    await testPrisma.householdMember.create({
-      data: {
-        ownerUserId: fixture.user.id,
-        profileId: fixture.profile.id,
-        relationship: "OTHER_ADULT",
-        status: "ACTIVE",
-        consents: {
-          create: {
-            profileId: fixture.profile.id,
-            requestedByUserId: fixture.user.id,
-            status: "VERIFIED",
-            verifiedAt: new Date(),
-            contactEmailEnc: "synthetic-unused",
-            contactEmailBi: "synthetic-unused",
-            contactEmailMasked: "a***@example.org",
-            tokenHash: "synthetic-token",
-            scope: { profileDigest: profileIdentityDigest(fixture.profile) },
-            statementText: "Synthetic consent proof",
-            statementHash: "synthetic-hash",
-            expiresAt: new Date(Date.now() + 60_000),
-          },
-        },
-      },
-    });
-  }
+  if (household) await verifyAdultProfile(fixture);
   const {
     requestIds: [id],
   } = await generateRequests(fixture.actor, fixture.input);
@@ -526,6 +498,67 @@ describe("atomic message approval and dispatch", () => {
       });
     }
   );
+
+  it("stops a send whose lease expires while waiting for the account lock", async () => {
+    const f = await approveAndClaim();
+    let attempt!: ReturnType<typeof beginApprovedDispatch>;
+    await testPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "User" WHERE id = ${f.user.id} FOR UPDATE`;
+      attempt = beginApprovedDispatch(systemActor(f.job.id), {
+        job: f.job,
+        requestId: f.request.id,
+        attempt: f.payload.attempt,
+        snapshotId: f.payload.snapshotId,
+      });
+      await waitForBlockedTransaction(tx);
+      await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() WHERE id = ${f.job.id}`;
+    });
+    expect(await attempt).toMatchObject({
+      kind: "stopped",
+      message: expect.stringMatching(/lease/),
+    });
+    expect((await testPrisma.outboundEmail.findFirstOrThrow()).dispatchState).toBe(
+      "PREPARED"
+    );
+    expect(getMockOutbox()).toHaveLength(0);
+  });
+
+  it("stops a send whose lease expires while waiting for the final ledger lock", async () => {
+    const f = await approveAndClaim();
+    let attempt!: ReturnType<typeof beginApprovedDispatch>;
+    await testPrisma.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp()+interval '2 seconds' WHERE id = ${f.job.id}`;
+    await testPrisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "OutboundEmail" WHERE "removalRequestId"=${f.request.id} FOR UPDATE`;
+        // Use the database clock. The worker holds the job row by the time it
+        // reaches this gate, so no artificial renewal or mutation is possible.
+        attempt = beginApprovedDispatch(systemActor(f.job.id), {
+          job: f.job,
+          requestId: f.request.id,
+          attempt: f.payload.attempt,
+          snapshotId: f.payload.snapshotId,
+        });
+        await waitForBlockedTransaction(tx);
+        const [row] = await tx.$queryRaw<
+          { remaining: number }[]
+        >`SELECT EXTRACT(epoch FROM "lockExpiresAt"-clock_timestamp())::float8 AS remaining FROM "BackgroundJob" WHERE id = ${f.job.id}`;
+        expect(row!.remaining).toBeGreaterThan(0);
+        await tx.$executeRaw`SELECT pg_sleep(${row!.remaining}+0.05)`;
+      },
+      { timeout: 10000 }
+    );
+    expect(await attempt).toMatchObject({
+      kind: "stopped",
+      message: expect.stringMatching(/lease/),
+    });
+    expect(await testPrisma.outboundEmail.findFirstOrThrow()).toMatchObject({
+      dispatchState: "PREPARED",
+      dispatchToken: null,
+      dispatchStartedAt: null,
+      lastDispatchAt: null,
+    });
+    expect(getMockOutbox()).toHaveLength(0);
+  });
 
   it("keeps an uncertain attempt for reconciliation when a live gate changes", async () => {
     const fixture = await approveAndClaim();

@@ -9,9 +9,9 @@ import {
   withPostalReplyPurpose,
   identifierValue,
   missingPostalReply,
-  postalReplyChoice,
   selectPostalDetails,
 } from "./postalReply";
+import { postalReplyChoice } from "./replyContactChoice";
 import { allowsGermanyPostalRight, germanyPostalRight } from "@/lib/brokers/requirements";
 import { extractPlaceholders } from "@/lib/templates/variables";
 import { followUpKindSchema, type FollowUpKind } from "./followUpKind";
@@ -38,7 +38,7 @@ import type { ActorContext } from "@/lib/permissions/actor";
 import type { JobLease } from "@/lib/jobs/types";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
-import { decryptField } from "@/lib/security/crypto";
+import { readRequestIdentity, reviewedInputDigest } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 
 import {
@@ -51,13 +51,17 @@ import {
 export async function prepareFollowUp(
   actor: ActorContext,
   requestId: string,
-  kind?: FollowUpKind
+  kind?: FollowUpKind,
+  expectedSnapshotId?: string,
+  expectedOutcomeId: string | null = null
 ) {
   const result = await scheduleRequestFollowUp(
     actor,
     requestId,
     await getSetting("followUpMaxAttempts"),
-    kind
+    kind,
+    expectedSnapshotId,
+    expectedOutcomeId
   );
   await recordAudit({
     actor,
@@ -125,27 +129,7 @@ export async function renderFollowUpSnapshot(
 ) {
   followUpKindSchema.parse(kind);
   const profile = await getOwnedProfile(actor, request.profileId);
-  const contactEmail = profile.contactEmailEnc
-    ? decryptField(profile.contactEmailEnc, {
-        table: "UserProfile",
-        column: "contactEmailEnc",
-        recordId: profile.id,
-      })
-    : null;
-  const legalName = profile.legalNameEnc
-    ? decryptField(profile.legalNameEnc, {
-        table: "UserProfile",
-        column: "legalNameEnc",
-        recordId: profile.id,
-      })
-    : profile.displayName;
-
-  if (!contactEmail) {
-    throw new AppError({
-      code: "VALIDATION_FAILED",
-      message: "This profile needs a contact email before a follow up can be prepared.",
-    });
-  }
+  const { legalName, contactEmail } = readRequestIdentity(profile);
 
   const selectedIdentifiers = profile.identifiers.filter((identifier) =>
     request.includedIdentifierIds.includes(identifier.id)
@@ -260,6 +244,7 @@ export async function renderFollowUpSnapshot(
     templateVersionId: template.version.id,
     legalRuleVersionId: rule.legalRuleVersionId,
     variables: {
+      reviewedInputDigest: reviewedInputDigest(profile, selectedIdentifiers),
       ...deliveryVariables(delivery),
       recipientDigest: recipientDigest(request),
       ...sendingIdentityVariables(sendingIdentity),

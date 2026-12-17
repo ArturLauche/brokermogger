@@ -134,6 +134,31 @@ test("pages private history, retains attachment choices and recovers from invali
   }
   await page.goto(`/requests/${id}`);
   await expect(page.getByText("Synthetic event 75", { exact: true })).toBeVisible();
+  const previous = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 780 });
+  const tabs = page.getByRole("tablist", { name: "Request details", exact: true });
+  await expect(tabs.getByRole("tab")).toHaveCount(4);
+  expect(
+    await tabs.getByRole("tab").evaluateAll((items) =>
+      items.every((tab) => {
+        const rect = tab.getBoundingClientRect();
+        return (
+          rect.left >= 0 &&
+          rect.right <= innerWidth &&
+          tab.scrollWidth <= tab.clientWidth + 1
+        );
+      })
+    )
+  ).toBe(true);
+  const timeline = tabs.getByRole("tab", { name: "Timeline" });
+  const replies = tabs.getByRole("tab", { name: "Broker responses" });
+  await timeline.press("End");
+  await expect(replies).toBeFocused();
+  await expect(replies).toHaveAttribute("aria-selected", "true");
+  await replies.press("Home");
+  await expect(timeline).toBeFocused();
+  await expect(timeline).toHaveAttribute("aria-selected", "true");
+  await page.setViewportSize(previous);
   await expect(page.getByText("Synthetic event 00", { exact: true })).toHaveCount(0);
   for (let index = 0; index < 3; index++) {
     const previousUrl = page.url();

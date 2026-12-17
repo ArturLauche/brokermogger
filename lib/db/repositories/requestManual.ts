@@ -1,3 +1,5 @@
+import { lockRequestProof } from "./evidenceScope";
+import { verificationReplyWhere } from "./responseScope";
 import { AppError } from "@/lib/core/errors";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
@@ -106,21 +108,7 @@ export async function persistManualSubmission(
       });
     if (
       input.evidenceFileId &&
-      !(await tx.evidenceFile.findFirst({
-        where: {
-          id: input.evidenceFileId,
-          userId: request.userId,
-          deletedAt: null,
-          storageState: "READY",
-          kind: { not: "IDENTITY_DOCUMENT" },
-          AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
-          OR: [
-            { removalRequestId: request.id },
-            { removalRequestId: null, profileId: request.profileId },
-          ],
-        },
-        select: { id: true },
-      }))
+      !(await lockRequestProof(tx, request, input.evidenceFileId, "submission"))
     )
       throw new AppError({
         code: "FORBIDDEN",
@@ -344,9 +332,7 @@ export async function persistVerificationAction(
       !(await tx.brokerResponse.findFirst({
         where: {
           removalRequestId: request.id,
-          classification: "VERIFICATION_REQUESTED",
-          confirmedAt: { not: null },
-          deletedAt: null,
+          ...verificationReplyWhere(request.userId),
         },
         select: { id: true },
       }))

@@ -8,7 +8,7 @@ import {
   allowsGermanyPostalRight,
   germanyPostalRight,
   isCompanyNameIdentifier,
-  isGermanyPostalSuppressionPilot,
+  germanyPostalSuppressionRoute,
 } from "@/lib/brokers/requirements";
 import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
@@ -61,9 +61,14 @@ import {
   assertBrokerRequestCompatible,
   confirmedRequestCoverage,
 } from "@/lib/brokers/coverage";
-import { decryptField } from "@/lib/security/crypto";
+import { readRequestIdentity, reviewedInputDigest } from "./identity";
 import { renderTemplate } from "@/lib/templates/renderer";
 import { parseWithSchema } from "@/lib/validation/form";
+import {
+  accessRouteKey,
+  requireAccessSuggestion,
+  type AccessSelection,
+} from "@/lib/db/repositories/accessSuggestions";
 import { workflowSchema } from "./initial";
 
 import {
@@ -111,8 +116,13 @@ export async function prepareRequestDrafts(
   const profile = await getOwnedProfile(actor, input.profileId);
   assertCurrentProfileConsent(profile);
 
-  const jurisdictions = await listActiveJurisdictions();
-  const rules = await listPublishedLegalRules();
+  // An access suggestion may have just observed a publication from another
+  // process. Do not fall back to a directory cache while preparing its draft.
+  const read = input.requestType === "ACCESS" ? "current" : "cached";
+  const [jurisdictions, rules] = await Promise.all([
+    listActiveJurisdictions(read),
+    listPublishedLegalRules(read),
+  ]);
   const resolved = resolveJurisdiction(
     {
       countryCode: profile.countryCode,
@@ -144,27 +154,7 @@ export async function prepareRequestDrafts(
     });
   }
 
-  const legalName = profile.legalNameEnc
-    ? decryptField(profile.legalNameEnc, {
-        table: "UserProfile",
-        column: "legalNameEnc",
-        recordId: profile.id,
-      })
-    : profile.displayName;
-  const contactEmail = profile.contactEmailEnc
-    ? decryptField(profile.contactEmailEnc, {
-        table: "UserProfile",
-        column: "contactEmailEnc",
-        recordId: profile.id,
-      })
-    : null;
-
-  if (!contactEmail) {
-    throw new AppError({
-      code: "VALIDATION_FAILED",
-      message: "This profile needs a contact email before a request can be generated.",
-    });
-  }
+  const { legalName, contactEmail } = readRequestIdentity(profile);
 
   const drafts: PreparedDraft[] = [];
   const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -193,7 +183,11 @@ export async function prepareRequestDrafts(
       channel: delivery.channel,
     };
     const postalRight = germanyPostalRight(broker);
-    if (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+    const suppression = germanyPostalSuppressionRoute(broker, route);
+    if (
+      suppression === "unverified" ||
+      (postalRight && !allowsGermanyPostalRight(broker, postalRight, route))
+    )
       throw new AppError({
         code: "BROKER_NOT_SENDABLE",
         message:
@@ -203,7 +197,7 @@ export async function prepareRequestDrafts(
       broker,
       coverage,
       delivery,
-      germanyPostalSuppressionPilot: isGermanyPostalSuppressionPilot(broker, route),
+      germanyPostalSuppressionPilot: suppression === "reviewed",
       postalRight,
     };
   });
@@ -240,6 +234,7 @@ export async function prepareRequestDrafts(
     postalSelection?.reply && postalSelection.reply.id !== postalSelection.matching.id
       ? [...selectedIdentifiers, postalSelection.reply]
       : selectedIdentifiers;
+  const inputs = reviewedInputDigest(profile, disclosedIdentifiers);
   const matchingDetails = selectedIdentifiers.map((identifier) => ({
     type: identifier.type,
     value: identifierValue(identifier),
@@ -405,10 +400,6 @@ export async function prepareRequestDrafts(
       manualReviewRequired: review.required,
       manualReviewReasons: review.reasons,
       includedIdentifierIds: disclosedIdentifiers.map((item) => item.id),
-      includedIdentifiers: selectedIdentifiers.map((item) => ({
-        type: item.type,
-        masked: item.maskedPreview,
-      })),
       externalReference: reference,
       sendableReasons: sendable.reasons,
       snapshot: {
@@ -418,6 +409,7 @@ export async function prepareRequestDrafts(
         legalRuleVersionId: rule.legalRuleVersionId,
         variables: {
           ...deliveryVariables(delivery),
+          reviewedInputDigest: inputs,
           recipientDigest: recipientDigest({
             broker,
             jurisdictionId: resolved.jurisdiction.id,
@@ -437,8 +429,46 @@ export async function prepareRequestDrafts(
   return { drafts, fairUse };
 }
 
-export async function generateRequests(actor: ActorContext, input: unknown) {
+export async function generateRequests(
+  actor: ActorContext,
+  input: unknown,
+  access?: AccessSelection
+) {
+  if (access) {
+    const chosen = parseWithSchema(workflowSchema, input);
+    if (
+      chosen.requestType !== "ACCESS" ||
+      chosen.brokerIds.length !== 1 ||
+      chosen.brokerIds[0] !== access.brokerId
+    )
+      throw new AppError({
+        code: "VALIDATION_FAILED",
+        message: "Choose one access route before preparing your draft.",
+      });
+    await requireAccessSuggestion(actor, chosen.profileId, access);
+  }
   const { drafts, fairUse } = await prepareRequestDrafts(actor, input);
+  if (access) {
+    const draft = drafts[0]!;
+    const { recipientDigest: recipient, deliveryDigest: delivery } =
+      draft.snapshot.variables;
+    if (
+      !recipient ||
+      !delivery ||
+      access.route !==
+        accessRouteKey(
+          draft.profileId,
+          draft.jurisdictionId,
+          draft.brokerId,
+          recipient,
+          delivery
+        )
+    )
+      throw new AppError({
+        code: "CONFLICT",
+        message: "The reviewed recipient changed. Find available brokers again.",
+      });
+  }
   const requestIds = await createPreparedDrafts(actor, drafts, fairUse);
   for (const id of requestIds) {
     await recordAudit({

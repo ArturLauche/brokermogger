@@ -100,9 +100,18 @@ export function ConfirmDialog({
           }
         }}
         onCloseAutoFocus={(event) => {
-          if (returnFocusRef?.current) {
-            event.preventDefault();
-            returnFocusRef.current.focus();
+          const trigger = returnFocusRef?.current;
+          if (!trigger) return;
+          event.preventDefault();
+          // A fast server response can focus a field while the dialog is
+          // fading out. Restore the trigger only if focus still needs a home.
+          const { activeElement, body } = trigger.ownerDocument;
+          if (
+            !activeElement ||
+            activeElement === body ||
+            (event.target instanceof Node && event.target.contains(activeElement))
+          ) {
+            trigger.focus();
           }
         }}
       >

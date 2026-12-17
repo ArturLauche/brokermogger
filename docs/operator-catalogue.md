@@ -256,6 +256,19 @@ email request. A bulk generation reuses each channel lookup. Generation, regener
 and follow-up publication reject a destination change that occurs after rendering,
 before writing a new snapshot or reserving draft quota.
 
+Editing a label or saving a draft leaves the choice of published letter intact.
+For example, the reviewed Germany suppression letter takes precedence over the
+stock generic letter until an operator publishes a replacement. A new review is
+required if the letter an approval would use changes. Existing sealed letters
+keep their original text.
+
+Deploy the additive `20261213010000_template_publication_origin` migration
+before updating the app and worker. The nullable publication marker preserves
+existing operator choices, including legacy selections recorded by the parent
+editor field. Do not clear the marker on rollback. An older binary still uses
+that editor field for selection. Pause template edits during a mixed-version
+rollout and check **Germany postal routes** before resuming reviews.
+
 Seeding preserves operator choices, including a published custom template created
 before the default catalogue was installed. A seeded competitor arrives inactive
 with a draft for review. Publication and seeds serialize their scope changes.

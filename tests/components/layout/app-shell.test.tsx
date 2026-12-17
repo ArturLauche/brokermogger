@@ -63,15 +63,15 @@ describe("AppShell", () => {
 
     expect(hrefs).toEqual([
       "/dashboard",
-      "/onboarding",
-      "/vault",
-      "/household",
       "/brokers",
       "/requests",
       "/responses",
       "/notifications",
       "/evidence",
       "/reports",
+      "/vault",
+      "/household",
+      "/onboarding",
       "/settings/account",
       "/settings/privacy",
     ]);

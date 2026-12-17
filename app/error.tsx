@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { ErrorState } from "@/components/common/error-state";
+import { RouteError, type RouteErrorProps } from "@/components/common/route-error";
 import { PublicFooter } from "@/components/layout/public-footer";
 import { PublicHeader } from "@/components/layout/public-header";
 import { Button } from "@/components/ui/button";
@@ -14,32 +14,26 @@ import { Button } from "@/components/ui/button";
  * internal detail. The digest is the identifier that ties this screen to the
  * server log entry, so it is shown as the error code.
  */
-export default function GlobalRouteError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function GlobalRouteError({ error }: RouteErrorProps) {
   return (
     <>
       <meta name="robots" content="noindex, nofollow" />
-      <PublicHeader links={[]} />
+      <PublicHeader links={[]} authMode="single" />
       <main
         id="main-content"
         tabIndex={-1}
         className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-16 focus:outline-none"
       >
-        <ErrorState
-          headingLevel={1}
-          className="w-full"
+        <RouteError
+          error={error}
+          fallbackCode="PAGE_LOAD_FAILED"
           title="This screen could not be loaded"
-          description="Try loading the page again. Do not assume that a request was or was not sent — check your request history first if you were in the middle of an action. If the problem continues, copy the error code below and pass it to the instance operator."
-          errorCode={error.digest ?? "UNKNOWN"}
-          onRetry={reset}
+          description="If you were sending a request, check its history before trying again. Otherwise, reload this page. If the problem continues, give the error code below to the instance operator."
           action={
             <Button asChild variant="outline">
-              <Link href="/">Go to the start page</Link>
+              <Link href="/requests" prefetch={false}>
+                Check request history
+              </Link>
             </Button>
           }
         />

@@ -1,0 +1,315 @@
+{
+  "base": "9f93ba7f1bb7e69964e7fbb7daa5d1aaf93f3a01",
+  "candidate": "579d1aa178062465d53597c52b9f0687410f6669",
+  "probeSha256": "1a16af84ec249242f18b2b315e4de8178818e9e8804f7822cc028114b1f42358",
+  "runtime": "Node 26.14.0, Prisma 7.10.1, PostgreSQL 16.15",
+  "timeUnit": "ms",
+  "warmups": 8,
+  "samplesPerProcess": 40,
+  "order": ["base", "candidate", "candidate", "base", "base", "candidate"],
+  "pages": {
+    "dense": {
+      "before": [25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 20],
+      "after": [25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 20],
+      "orderedItemsSha256": "f944d5974408665600d967f1b552f5316852762966b769c874894199f922897d"
+    },
+    "mixed": {
+      "before": [25, 25, 25, 25, 25, 25, 10],
+      "after": [25, 25, 25, 25, 25, 25, 10],
+      "orderedItemsSha256": "0a1ef3984f1058919d7f2627a07cf57751f74004704003a2b3220ca131059c60"
+    },
+    "third": {
+      "before": [25, 25, 25, 25, 7],
+      "after": [25, 25, 25, 25, 7],
+      "orderedItemsSha256": "93c694119b53ffbfda22309224d4174b4c6ee3ed122f9e553aff82ae46dc5fcf"
+    },
+    "quarter": {
+      "before": [25, 25, 25, 5],
+      "after": [25, 25, 25, 5],
+      "orderedItemsSha256": "843a194d5e9fa2561a4c615c9206bf82fdaf54e33891e73f258c29a23a39d782"
+    },
+    "sparse": {
+      "before": [18, 2],
+      "after": [20],
+      "orderedItemsSha256": "a282c919bfe4f513cfe0b4484e8a529d4983750d0efd99e7e0c4982886ed1fd3"
+    }
+  },
+  "operations": {
+    "dense": {
+      "before": {
+        "n": 120,
+        "median": 18.63,
+        "iqr": [16.17, 21.57],
+        "p95": 25.44,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "f8f44e79508f92f503e2655c852bd5f85459f205408fdb46f0f90b4715400ad0",
+        "rounds": [20.23, 18.8, 17.09]
+      },
+      "after": {
+        "n": 120,
+        "median": 19.04,
+        "iqr": [17.18, 21.18],
+        "p95": 25.51,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "f8f44e79508f92f503e2655c852bd5f85459f205408fdb46f0f90b4715400ad0",
+        "rounds": [17.1, 20.55, 19.2]
+      },
+      "same": true
+    },
+    "mixed": {
+      "before": {
+        "n": 120,
+        "median": 18.9,
+        "iqr": [17.04, 21.32],
+        "p95": 26.8,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "8f9d707955b55b39c694977cfb13a37c97b3555096a179243970f527ab66358d",
+        "rounds": [19.66, 18.72, 17.93]
+      },
+      "after": {
+        "n": 120,
+        "median": 19.21,
+        "iqr": [17.8, 21.5],
+        "p95": 25.09,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "8f9d707955b55b39c694977cfb13a37c97b3555096a179243970f527ab66358d",
+        "rounds": [17.93, 20.55, 19.24]
+      },
+      "same": true
+    },
+    "third": {
+      "before": {
+        "n": 120,
+        "median": 18.86,
+        "iqr": [17.44, 21.8],
+        "p95": 26.01,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "9b6bd514389c6343ac837dc6439619b759a5d570fe92dbd429b0a9d9a9fb412d",
+        "rounds": [20.05, 19.46, 17.75]
+      },
+      "after": {
+        "n": 120,
+        "median": 19.41,
+        "iqr": [17.1, 21.62],
+        "p95": 24.66,
+        "count": 5,
+        "bytes": 30942,
+        "digest": "9b6bd514389c6343ac837dc6439619b759a5d570fe92dbd429b0a9d9a9fb412d",
+        "rounds": [18.37, 21.01, 19.21]
+      },
+      "same": true
+    },
+    "quarter": {
+      "before": {
+        "n": 120,
+        "median": 37.14,
+        "iqr": [34.16, 41.32],
+        "p95": 48.56,
+        "count": 10,
+        "bytes": 31095,
+        "digest": "e35c1962bc8ca4da1560161ec65cbb230e91a8cfff8459c2a8543ab633991f0c",
+        "rounds": [38.39, 38.41, 36.2]
+      },
+      "after": {
+        "n": 120,
+        "median": 18.83,
+        "iqr": [16.62, 21.46],
+        "p95": 25.7,
+        "count": 5,
+        "bytes": 31095,
+        "digest": "e35c1962bc8ca4da1560161ec65cbb230e91a8cfff8459c2a8543ab633991f0c",
+        "rounds": [17.87, 21.59, 17.95]
+      },
+      "same": true
+    },
+    "sparse": {
+      "before": {
+        "n": 120,
+        "median": 53.12,
+        "iqr": [49.02, 58.57],
+        "p95": 66.89,
+        "count": 15,
+        "bytes": 22367,
+        "digest": "8eb7427bcdb99876dbb03f07fcb0b20498e7057e7fe6aa3062b97c40c77b19f8",
+        "rounds": [53.89, 56.75, 51.02]
+      },
+      "after": {
+        "n": 120,
+        "median": 15.27,
+        "iqr": [13.79, 17.44],
+        "p95": 20.16,
+        "count": 5,
+        "bytes": 24763,
+        "digest": "6bce04d0eba968b9d6f84ef55815952ad160b21f9036b7033fabd3ecac6e665e",
+        "rounds": [14.55, 16.82, 15.22]
+      },
+      "same": false
+    },
+    "sparseAll": {
+      "before": {
+        "n": 120,
+        "median": 64.77,
+        "iqr": [59.63, 71.25],
+        "p95": 85.45,
+        "count": 20,
+        "bytes": 24721,
+        "digest": "a282c919bfe4f513cfe0b4484e8a529d4983750d0efd99e7e0c4982886ed1fd3",
+        "rounds": [67.97, 65.88, 60.92]
+      },
+      "after": {
+        "n": 120,
+        "median": 15.33,
+        "iqr": [13.64, 17.33],
+        "p95": 20.54,
+        "count": 5,
+        "bytes": 24721,
+        "digest": "a282c919bfe4f513cfe0b4484e8a529d4983750d0efd99e7e0c4982886ed1fd3",
+        "rounds": [14.17, 16.68, 15.12]
+      },
+      "same": true
+    },
+    "context": {
+      "before": {
+        "n": 120,
+        "median": 5.86,
+        "iqr": [5.19, 6.48],
+        "p95": 9.26,
+        "count": 5,
+        "bytes": 12980,
+        "digest": "a77efaed1b1b429f6679b1af8b6e4700f2ea2cb53e2578c58f5e8594017fed10",
+        "rounds": [6.13, 5.86, 5.58]
+      },
+      "after": {
+        "n": 120,
+        "median": 4.08,
+        "iqr": [3.66, 4.85],
+        "p95": 7.26,
+        "count": 3,
+        "bytes": 12980,
+        "digest": "a77efaed1b1b429f6679b1af8b6e4700f2ea2cb53e2578c58f5e8594017fed10",
+        "rounds": [3.76, 4.41, 4.36]
+      },
+      "same": true
+    },
+    "current": {
+      "before": {
+        "n": 120,
+        "median": 9.44,
+        "iqr": [8.24, 10.76],
+        "p95": 14.13,
+        "count": 8,
+        "bytes": 12980,
+        "digest": "a77efaed1b1b429f6679b1af8b6e4700f2ea2cb53e2578c58f5e8594017fed10",
+        "rounds": [9.75, 9.33, 9.03]
+      },
+      "after": {
+        "n": 120,
+        "median": 8.1,
+        "iqr": [7.0, 9.46],
+        "p95": 11.94,
+        "count": 6,
+        "bytes": 12980,
+        "digest": "a77efaed1b1b429f6679b1af8b6e4700f2ea2cb53e2578c58f5e8594017fed10",
+        "rounds": [7.14, 9.0, 8.13]
+      },
+      "same": true
+    },
+    "local": {
+      "before": {
+        "n": 120,
+        "median": 2.94,
+        "iqr": [2.6, 3.37],
+        "p95": 4.29,
+        "count": 2,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [3.1, 2.9, 2.86]
+      },
+      "after": {
+        "n": 120,
+        "median": 3.29,
+        "iqr": [2.76, 3.93],
+        "p95": 5.15,
+        "count": 2,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [2.92, 3.86, 3.14]
+      },
+      "same": true
+    },
+    "postal": {
+      "before": {
+        "n": 120,
+        "median": 6.07,
+        "iqr": [5.2, 6.87],
+        "p95": 8.73,
+        "count": 4,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [6.37, 6.08, 5.69]
+      },
+      "after": {
+        "n": 120,
+        "median": 3.86,
+        "iqr": [3.29, 4.67],
+        "p95": 6.01,
+        "count": 2,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [3.46, 4.63, 3.81]
+      },
+      "same": true
+    },
+    "form": {
+      "before": {
+        "n": 120,
+        "median": 5.35,
+        "iqr": [4.67, 6.25],
+        "p95": 8.01,
+        "count": 4,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [6.08, 5.29, 4.99]
+      },
+      "after": {
+        "n": 120,
+        "median": 3.35,
+        "iqr": [2.73, 3.95],
+        "p95": 4.98,
+        "count": 2,
+        "bytes": 4836,
+        "digest": "b5ba5ac845750724b354ecdaf5e553ef79c2c4b52a0a740702840d62db1a11b6",
+        "rounds": [2.96, 3.98, 3.32]
+      },
+      "same": true
+    },
+    "fallback": {
+      "before": {
+        "n": 120,
+        "median": 11.35,
+        "iqr": [9.76, 13.29],
+        "p95": 16.41,
+        "count": 8,
+        "bytes": 4240,
+        "digest": "8b7afe08e6c390c4f65611c2979444d68547adff4bd8afd9d57e023ad94ba3e2",
+        "rounds": [12.37, 11.54, 10.33]
+      },
+      "after": {
+        "n": 120,
+        "median": 3.84,
+        "iqr": [3.18, 4.6],
+        "p95": 6.26,
+        "count": 2,
+        "bytes": 4240,
+        "digest": "8b7afe08e6c390c4f65611c2979444d68547adff4bd8afd9d57e023ad94ba3e2",
+        "rounds": [3.2, 4.69, 3.86]
+      },
+      "same": true
+    }
+  }
+}

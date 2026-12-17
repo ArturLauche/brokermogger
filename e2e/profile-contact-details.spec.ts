@@ -101,6 +101,8 @@ test("keeps contact details distinct and preserves matching details while correc
   await expect(emailsInVault.filter({ hasText: maskEmail(accountEmail) })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Edit profile", exact: true }).click();
+  const revealEditor = page.getByRole("button", { name: "Reveal to edit" });
+  await revealEditor.press("Enter");
   await expect(page.getByText(maskEmail(accountEmail), { exact: true })).toBeVisible();
   await expect(profileEmail).toHaveValue(contactEmail);
   await expect(profileEmail).toHaveAccessibleDescription(
@@ -145,6 +147,7 @@ test("keeps contact details distinct and preserves matching details while correc
     .filter({ hasText: maskPhone(addedPhone) })
     .getByRole("link", { name: "Edit", exact: true })
     .click();
+  await revealEditor.press("Enter");
   await expect(phone).toHaveValue(addedPhone);
   await identifierType.selectOption("EMAIL");
   const identifierEmail = page.getByLabel("Email address (required)", { exact: true });
@@ -168,6 +171,7 @@ test("keeps contact details distinct and preserves matching details while correc
     .filter({ hasText: maskEmail(correctedEmail) })
     .getByRole("link", { name: "Edit", exact: true })
     .click();
+  await revealEditor.press("Enter");
   await expect(identifierType).toHaveValue("EMAIL");
   await expect(identifierEmail).toHaveValue(correctedEmail);
 });

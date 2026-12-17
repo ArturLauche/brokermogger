@@ -372,6 +372,11 @@ describe("complete account exports with separate sensitive confirmation", () => 
     await expect(downloadAccountExport(f.actor, data.id)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+    const removed = await testPrisma.accountExport.findUniqueOrThrow({
+      where: { id: data.id },
+      select: { deletedAt: true },
+    });
+    expect(removed.deletedAt).not.toBeNull();
     const purge = await testPrisma.backgroundJob.findUniqueOrThrow({
       where: { idempotencyKey: `export-purge:${data.id}` },
     });
@@ -387,6 +392,12 @@ describe("complete account exports with separate sensitive confirmation", () => 
     expect(
       await testPrisma.backgroundJob.findUniqueOrThrow({ where: { id: purge.id } })
     ).toMatchObject({ status: "PENDING", attemptCount: 0, lastError: null });
+    expect(
+      await testPrisma.accountExport.findUniqueOrThrow({
+        where: { id: data.id },
+        select: { deletedAt: true },
+      })
+    ).toEqual(removed);
     await testPrisma.backgroundJob.update({
       where: { id: purge.id },
       data: {

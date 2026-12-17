@@ -11,6 +11,8 @@ import {
 } from "@/lib/profiles/validation";
 import { encryptedProfileFields, encryptedIdentifierFields } from "@/lib/profiles/fields";
 import { parseWithSchema } from "@/lib/validation/form";
+import { hasRequestIdentity, readRequestIdentity } from "@/lib/requests/identity";
+import { identifierValue } from "@/lib/requests/postalReply";
 import { profileIdentityDigest } from "@/lib/requests/envelope";
 import {
   invalidateProfileApprovalsInTx,
@@ -38,6 +40,16 @@ export async function listProfilesForActor(actor: ActorContext) {
       ownerUserId: actor.userId,
       deletedAt: null,
       owner: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+    },
+    select: {
+      id: true,
+      displayName: true,
+      kind: true,
+      isPrimary: true,
+      consentStatus: true,
+      countryCode: true,
+      region: true,
+      residencyConfirmed: true,
     },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
   });
@@ -236,7 +248,9 @@ export async function updateOwnedIdentifier(
         },
       });
       const identifierChanged =
-        updated.valueBi !== row.valueBi || updated.type !== row.type;
+        updated.valueBi !== row.valueBi ||
+        updated.type !== row.type ||
+        identifierValue(row) !== input.value;
       if (
         identifierChanged ||
         isCompanyNameIdentifier(updated) !== isCompanyNameIdentifier(row)
@@ -293,7 +307,15 @@ export async function updateOwnedProfile(
       data: { ...encryptedProfileFields(profileId, input), updatedById: actor.userId },
     });
     await syncPrimaryIdentifiersInTx(tx, actor, profileId, input);
-    if (profileIdentityDigest(row) !== profileIdentityDigest(profile)) {
+    const previous =
+      hasRequestIdentity(row) && row.legalNameEnc && row.contactEmailEnc
+        ? readRequestIdentity(row)
+        : null;
+    if (
+      profileIdentityDigest(row) !== profileIdentityDigest(profile) ||
+      previous?.legalName !== input.legalName ||
+      previous.contactEmail !== input.contactEmail
+    ) {
       if (row.kind === "HOUSEHOLD_ADULT")
         await revokeProfileConsentInTx(
           tx,
@@ -310,6 +332,93 @@ export async function updateOwnedProfile(
     }
     return profile;
   });
+}
+
+function editableProfile(actor: ActorContext) {
+  requirePermission(actor, "profile:update", { ownerUserId: actor.userId });
+  return {
+    ownerUserId: actor.userId,
+    deletedAt: null,
+    owner: { status: "ACTIVE" as const, deletionRequestedAt: null, deletedAt: null },
+  };
+}
+
+/** Safe for navigation, including framework prefetch. Never fetch the encrypted value here. */
+export async function getIdentifierEditorSummary(actor: ActorContext, rawId: string) {
+  requirePermission(actor, "identifier:write", { ownerUserId: actor.userId });
+  const row = await prisma.profileIdentifier.findFirst({
+    where: {
+      id: parseWithSchema(entityIdSchema, rawId),
+      deletedAt: null,
+      profile: editableProfile(actor),
+    },
+    select: {
+      id: true,
+      profileId: true,
+      type: true,
+      isPrimary: true,
+      maskedPreview: true,
+      profile: { select: { displayName: true } },
+    },
+  });
+  if (!row) throw new NotFoundError("This identifier does not exist.");
+  return row;
+}
+
+export async function getProfileEditorSummary(actor: ActorContext, rawId: string) {
+  const profile = await prisma.userProfile.findFirst({
+    where: { id: parseWithSchema(entityIdSchema, rawId), ...editableProfile(actor) },
+    select: {
+      id: true,
+      displayName: true,
+      kind: true,
+      contactEmailMasked: true,
+      consentStatus: true,
+    },
+  });
+  if (!profile) throw new NotFoundError("This profile does not exist.");
+  return profile;
+}
+
+/** Explicit disclosure for editing or resuming setup, with a fresh owner check at POST time. */
+export async function revealOwnedProfileForEditing(actor: ActorContext, rawId: string) {
+  requirePermission(actor, "identifier:reveal", { ownerUserId: actor.userId });
+  const profile = await prisma.userProfile.findFirst({
+    where: { id: parseWithSchema(entityIdSchema, rawId), ...editableProfile(actor) },
+    select: {
+      id: true,
+      displayName: true,
+      countryCode: true,
+      region: true,
+      residencyConfirmed: true,
+      legalNameEnc: true,
+      contactEmailEnc: true,
+    },
+  });
+  if (!profile) throw new NotFoundError("This profile does not exist.");
+  await recordAuditOrThrow({
+    actor,
+    action: "profile.revealed",
+    resourceType: "profile",
+    resourceId: profile.id,
+  });
+  const read = (column: "legalNameEnc" | "contactEmailEnc") =>
+    profile[column]
+      ? decryptField(profile[column], {
+          table: "UserProfile",
+          column,
+          recordId: profile.id,
+        })
+      : "";
+  return {
+    id: profile.id,
+    displayName: profile.displayName,
+    countryCode: profile.countryCode,
+    region: profile.region,
+    residencyConfirmed: profile.residencyConfirmed,
+    legalName: read("legalNameEnc"),
+    contactEmail: read("contactEmailEnc"),
+  };
 }
 
 export async function revealOwnedIdentifier(actor: ActorContext, identifierId: string) {

@@ -86,12 +86,30 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.getByRole("link", { name: "Open request 1", exact: true }).click();
   await expect(page).toHaveURL(requestUrl);
   await page.getByRole("link", { name: "Edit draft", exact: true }).click();
+  const editor = page.getByLabel("Request letter");
+  const revealEditor = page
+    .locator("summary")
+    .filter({ hasText: "Reveal and edit the letter" });
+  await expect(editor).toBeHidden();
+  await revealEditor.press("Enter");
+  await expect(editor).toBeVisible();
   const letter = await page.getByLabel("Request letter").inputValue();
   await page
     .getByLabel("Request letter")
     .fill(`${letter}\n\nPlease confirm receipt in writing.`);
+  await page.getByText("Hide the letter", { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await revealEditor.click();
+  await expect(editor).toHaveValue(`${letter}\n\nPlease confirm receipt in writing.`);
   await page.getByRole("button", { name: "Save and review" }).click();
   await expect(page).toHaveURL(/\/review/);
+  await expect(page.getByText("Template profile fields", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Selected matching details", { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText("Check the saved subject and body for edits", { exact: false })
+  ).toBeVisible();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/dashboard");
@@ -284,8 +302,27 @@ test("edits and approves a manual request, records submission, then confirms a r
     exact: true,
   });
   await expect(reviewReply).toHaveAttribute("href", replyPath);
+  await expect(page.getByText("Reply to review", { exact: true })).toBeVisible();
   await reviewReply.click();
-  await page.getByLabel("What does this reply say?").selectOption("PARTIALLY_COMPLETED");
+  await expect(page).toHaveURL(replyPath);
+  await page.goto(requestPath);
+  await expect(
+    page.getByRole("heading", { name: "Review a recorded reply" })
+  ).toBeVisible();
+  const decision = page.getByRole("link", { name: "Check recorded reply" });
+  await expect(decision).toHaveAttribute("href", replyPath);
+  await decision.press("Enter");
+  await expect(page).toHaveURL(replyPath);
+  const classification = page.getByLabel("What does this reply say?");
+  await classification.selectOption("AUTO_ACKNOWLEDGEMENT");
+  await expect(page.locator("#status-effect-hint")).toContainText(
+    "keeps follow-ups available"
+  );
+  const acceptance = page.getByLabel(/I reviewed the reply and confirm/);
+  await acceptance.check();
+  await classification.selectOption("PARTIALLY_COMPLETED");
+  await expect(acceptance).not.toBeChecked();
+  await expect(page.locator("#status-effect-hint")).toContainText("pauses follow-ups");
   await page.getByLabel(/Change the request status to Partially completed/).check();
   await page
     .getByLabel(
@@ -351,7 +388,11 @@ test("edits and approves a manual request, records submission, then confirms a r
   await page.goto(`${requestUrl}/edit`);
   await expect(page.getByRole("button", { name: "Save and review" })).toHaveCount(0);
 
-  await page.goto("/reports");
+  const picker = await page.goto("/reports");
+  // The client-side profile picker has no need for encrypted fields or lookup indexes.
+  expect(await picker!.text()).not.toMatch(
+    /legalNameEnc|contactEmailEnc|legalNameBi|contactEmailBi|residencyNote/
+  );
   const originalStart = await page.getByLabel("From", { exact: true }).inputValue();
   const originalEnd = await page.getByLabel("To, inclusive").inputValue();
   await page.getByLabel("To, inclusive").fill("2020-01-01");
@@ -360,10 +401,21 @@ test("edits and approves a manual request, records submission, then confirms a r
     page.getByText("The end date must be on or after the start date.")
   ).toBeVisible();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(originalStart);
+  await expect(page.getByLabel("To, inclusive")).toBeFocused();
   await page.getByLabel("To, inclusive").fill(originalEnd);
   await page.getByRole("button", { name: "Generate report", exact: true }).click();
   await expect(page).toHaveURL(/\/reports\?queued=/);
   const reportId = new URL(page.url()).searchParams.get("queued")!;
+  const queuedReport = page.locator(`#report-${reportId}`);
+  await queuedReport.getByRole("button", { name: "Cancel generation" }).press("Enter");
+  await expect(
+    queuedReport.getByRole("status").filter({ hasText: /: Cancelled$/ })
+  ).toHaveText(originalStart + " to " + originalEnd + ": Cancelled");
+  await expect(queuedReport.getByRole("link", { name: "Download JSON" })).toHaveCount(0);
+  await queuedReport.getByRole("button", { name: "Generate again" }).press("Enter");
+  await expect(
+    queuedReport.getByRole("button", { name: "Cancel generation" })
+  ).toBeVisible();
   await processReport(reportId);
   await page.getByRole("button", { name: "Refresh status" }).click();
   await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
@@ -385,9 +437,16 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(
     page.getByText("Confirm that you want a copy containing unmasked personal data.")
   ).toBeVisible();
-  await page
-    .getByLabel("I confirm that I want an export containing unmasked personal data.")
-    .check();
+  const exportConfirmation = page.getByLabel(
+    "I confirm that I want an export containing unmasked personal data."
+  );
+  await expect(exportConfirmation).toBeFocused();
+  await exportConfirmation.check();
+  await page.getByRole("radio", { name: /Masked account export/ }).check();
+  await expect(exportConfirmation).toHaveCount(0);
+  await page.getByRole("radio", { name: /Sensitive account export/ }).check();
+  await expect(exportConfirmation).not.toBeChecked();
+  await exportConfirmation.check();
   await page.getByRole("button", { name: "Create export", exact: true }).click();
   await expect(page).toHaveURL(/exports\?queued=/);
   const exportId = new URL(page.url()).searchParams.get("queued")!;
@@ -409,7 +468,15 @@ test("edits and approves a manual request, records submission, then confirms a r
   const maskedText = await masked.text();
   expect(maskedText).not.toContain("Alex Correspondence");
   expect(maskedText).not.toContain("We have deleted your data.");
-  await page.getByRole("button", { name: "Delete copy", exact: true }).click();
+  const remove = page.getByRole("button", { name: "Delete copy", exact: true });
+  await remove.click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete this copy?" });
+  await expect(dialog.getByRole("button", { name: "Keep copy" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await expect(page.getByRole("link", { name: "Download sensitive JSON" })).toBeVisible();
+  await remove.press("Enter");
+  await dialog.getByRole("button", { name: "Delete copy", exact: true }).click();
   await expect(
     page.getByText(
       "Download access is disabled. Any stored copy is scheduled for cleanup."

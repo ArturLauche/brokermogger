@@ -73,9 +73,7 @@ async function exercisePostalPilot(
     });
     const adminUrl = `/admin/brokers/${broker.id}`;
     await page.goto(adminUrl);
-    await page
-      .getByLabel("Active in the directory", { exact: true })
-      .selectOption("true");
+    await page.getByRole("radio", { name: "List in directory", exact: true }).check();
     activatedBrokerId = broker.id;
     await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
@@ -108,7 +106,12 @@ async function exercisePostalPilot(
     const address = "1 Fixture Street, 00000 Example Town, Germany";
     await page.getByLabel("Value (required)").fill(address);
     await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-    await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+    await expect(page).toHaveURL(/\/vault\?saved=address$/);
+    await expect(page.getByRole("tab", { name: "Addresses" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(page.getByRole("heading", { name: "Saved addresses" })).toBeVisible();
     // Even an address marked primary in legacy data needs an explicit choice here.
     await db.profileIdentifier.updateMany({
       where: { type: "POSTAL_ADDRESS", profile: { ownerUserId: user.id } },
@@ -199,9 +202,7 @@ async function exercisePostalPilot(
     expect(await db.outboundEmail.count({ where: { removalRequestId: id } })).toBe(0);
 
     await page.goto(adminUrl);
-    await page
-      .getByLabel("Active in the directory", { exact: true })
-      .selectOption("false");
+    await page.getByRole("radio", { name: "Keep inactive", exact: true }).check();
     await page.locator("#details").getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Broker sending is disabled");
     await page.goto(`/requests/new?brokers=${broker.id}&type=SUPPRESSION`);

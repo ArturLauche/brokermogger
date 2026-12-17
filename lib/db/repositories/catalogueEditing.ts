@@ -1,10 +1,5 @@
 import { AppError } from "@/lib/core/errors";
 
-/** Every successful edit invalidates its predecessor, including edits in one millisecond. */
-export function nextCatalogueRevision(previous: Date) {
-  return new Date(Math.max(Date.now(), previous.getTime() + 1));
-}
-
 export function assertCatalogueRevision(current: Date, expected: string) {
   if (current.toISOString() !== expected)
     throw new AppError({

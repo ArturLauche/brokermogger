@@ -10,8 +10,8 @@ const cursorSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
-export function createdBeforeCursor(value: string | undefined) {
-  if (!value) return {};
+export function readTimeCursor(value: string | undefined) {
+  if (!value) return null;
   let cursor: z.infer<typeof cursorSchema>;
   try {
     cursor = cursorSchema.parse(
@@ -22,7 +22,19 @@ export function createdBeforeCursor(value: string | undefined) {
       "This page link is invalid. Open the first page and try again."
     );
   }
-  const createdAt = new Date(cursor.createdAt);
+  return { id: cursor.id, date: new Date(cursor.createdAt) };
+}
+
+export function timeCursor(id: string, date: Date) {
+  return Buffer.from(JSON.stringify({ id, createdAt: date.toISOString() })).toString(
+    "base64url"
+  );
+}
+
+export function createdBeforeCursor(value: string | undefined) {
+  const cursor = readTimeCursor(value);
+  if (!cursor) return {};
+  const createdAt = cursor.date;
   // The redundant upper bound lets PostgreSQL seek into an ordered index rather
   // than scanning every newer row before evaluating the equal-timestamp tie.
   return {
@@ -39,11 +51,6 @@ export function cursorPage<T extends { id: string; createdAt: Date }>(
   const last = items.at(-1);
   return {
     items,
-    nextCursor:
-      rows.length > limit && last
-        ? Buffer.from(
-            JSON.stringify({ id: last.id, createdAt: last.createdAt.toISOString() })
-          ).toString("base64url")
-        : null,
+    nextCursor: rows.length > limit && last ? timeCursor(last.id, last.createdAt) : null,
   };
 }

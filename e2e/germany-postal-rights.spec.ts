@@ -6,7 +6,12 @@ import { maskIdentifier } from "../lib/security/masking";
 import { importGermanyPostalRightsCatalogue } from "../prisma/catalogue/germany";
 import { PrismaClient } from "./db";
 import { expect, test } from "./fixtures";
-import { fillProfile, resetBrowserAuthenticationLimit, signIn } from "./helpers";
+import {
+  fillProfile,
+  resetBrowserAuthenticationLimit,
+  runRequestJob,
+  signIn,
+} from "./helpers";
 
 test.beforeAll(resetBrowserAuthenticationLimit);
 
@@ -63,7 +68,18 @@ async function saveIdentifier(
     .fill(value);
   await page.getByLabel("Label (optional)").fill(label);
   await page.getByRole("button", { name: "Add identifier", exact: true }).click();
-  await expect(page).toHaveURL(/\/vault\?saved=identifier/);
+  if (type === "POSTAL_ADDRESS") {
+    await expect(page).toHaveURL(/\/vault\?saved=address$/);
+    await expect(page.getByRole("tab", { name: "Addresses" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  } else {
+    await expect(page).toHaveURL(/\/vault\?saved=identifier$/);
+    await expect(
+      page.getByRole("tab", { name: "Identifiers", exact: true })
+    ).toHaveAttribute("aria-selected", "true");
+  }
 }
 
 for (const scenario of cases) {
@@ -159,9 +175,7 @@ for (const scenario of cases) {
       await expect(page.locator("#preview")).toContainText(scenario.matchingLabel);
 
       await page.goto(`/admin/brokers/${broker.id}`);
-      await page
-        .getByLabel("Active in the directory", { exact: true })
-        .selectOption("true");
+      await page.getByRole("radio", { name: "List in directory", exact: true }).check();
       activatedId = broker.id;
       await page
         .locator("#details")
@@ -233,7 +247,36 @@ for (const scenario of cases) {
       await page.getByRole("button", { name: "Regenerate from profile" }).click();
       await expect(page).toHaveURL(/\/review\?saved=1/);
 
+      if (scenario.type === "ACCESS") {
+        const version = await db.requestTemplateVersion.findFirstOrThrow({
+          where: {
+            template: { key: "de.postal-address-publisher-access" },
+            status: "PUBLISHED",
+          },
+        });
+        const toggle = (isActive: boolean) =>
+          db.requestTemplate.update({
+            where: { id: version.templateId },
+            data: { isActive },
+          });
+        await toggle(false);
+        try {
+          await page.goto(`/requests/${id}/review`);
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("button", { name: "Approve for manual submission" })
+          ).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Back to draft" })).toBeVisible();
+        } finally {
+          await toggle(true);
+        }
+        await page.reload();
+      }
       const summary = page.getByRole("region", { name: "Message summary" });
+      await expect(summary).toContainText("Full name");
+      await expect(summary).toContainText(scenario.matchingLabel);
+      await expect(summary).toContainText(scenario.destination);
+      await expect(summary).toContainText("Post — you send it yourself");
       const replyToggle = summary.getByRole("button", {
         name: "Show letter reply contact",
         exact: true,
@@ -258,6 +301,7 @@ for (const scenario of cases) {
         .getByText("Reveal the exact message (contains personal data)")
         .click();
       const message = preview.getByText(scenario.article);
+      await expect(message).toHaveAttribute("lang", "en");
       await expect(message).toContainText(
         `${scenario.matchingLabel}: ${scenario.matching}`
       );
@@ -271,21 +315,97 @@ for (const scenario of cases) {
       await page.getByRole("button", { name: "Approve for manual submission" }).click();
       await expect(page.getByText(/Nothing has been submitted yet/i)).toBeVisible();
       await page.getByRole("link", { name: "Submit manually", exact: true }).click();
+      await expect(page).toHaveURL(`/requests/${id}/submit`);
+      await expect(
+        page.getByRole("heading", { name: "Submit your approved request" })
+      ).toBeVisible();
       await expect(page.getByText(scenario.destination)).toBeVisible();
+      if (scenario.type === "ACCESS") {
+        const method = await db.brokerContactMethod.findFirstOrThrow({
+          where: { brokerId: broker.id, type: "POSTAL", isActive: true },
+        });
+        const toggle = (isActive: boolean) =>
+          db.brokerContactMethod.update({
+            where: { id: method.id },
+            data: { isActive },
+          });
+        await toggle(false);
+        try {
+          await page.reload();
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Download approved text" })
+          ).toHaveCount(0);
+          await expect(page.getByText(scenario.destination)).toHaveCount(0);
+          await expect(page.getByLabel("Submission date", { exact: true })).toHaveValue(
+            ""
+          );
+        } finally {
+          await toggle(true);
+        }
+        await page.reload();
+      }
+      const evidence = page.getByRole("button", {
+        name: "Choose evidence Submission evidence (optional)",
+      });
+      await evidence.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("dialog", { name: "Choose request evidence" })
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(evidence).toBeFocused();
       const download = page.waitForEvent("download");
       await page.getByRole("link", { name: "Download approved text" }).click();
       expect(await readFile(await (await download).path(), "utf8")).toBe(
         `${subject}\n\n${body}\n`
       );
       const date = await page.getByLabel("Submission date", { exact: true }).inputValue();
-      await page.getByLabel("Confirmed receipt date (optional)").fill(date);
-      await page
-        .getByLabel(
-          "I submitted this exact approved message myself, and these dates are accurate."
-        )
-        .check();
-      await page.getByRole("button", { name: "Record submission", exact: true }).click();
-      await expect(page).toHaveURL(/saved=submission/);
+      const access = scenario.type === "ACCESS";
+      try {
+        if (access) {
+          // Simulate retiring the reviewed route after posting, before recording.
+          await db.broker.update({
+            where: { id: broker.id },
+            data: { verificationStatus: "CONTACT_VERIFIED" },
+          });
+          await page.reload();
+          await expect(page.getByText("This message needs a fresh review")).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Download approved text" })
+          ).toHaveCount(0);
+          await expect(
+            page.getByRole("heading", { name: "Record a past submission" })
+          ).toBeVisible();
+          const denied = await page.request.get(`/api/requests/${id}/download`);
+          expect(denied.status()).toBe(409);
+          expect(await denied.json()).toEqual({
+            error: "CONFLICT",
+            message:
+              "The recipient or its verification changed. Regenerate and review the new draft.",
+          });
+          const submissionDate = page.getByLabel("Submission date", { exact: true });
+          await expect(submissionDate).toHaveValue("");
+          await submissionDate.fill(date);
+        }
+        await page.getByLabel("Confirmed receipt date (optional)").fill(date);
+        await page
+          .getByLabel(
+            "I submitted this exact approved message myself, and these dates are accurate."
+          )
+          .check();
+        await page
+          .getByRole("button", { name: "Record submission", exact: true })
+          .click();
+        await expect(page).toHaveURL(/saved=submission/);
+      } finally {
+        if (access) {
+          await db.broker.update({
+            where: { id: broker.id },
+            data: { verificationStatus: broker.verificationStatus },
+          });
+        }
+      }
       expect(
         await db.removalRequest.findUniqueOrThrow({
           where: { id },
@@ -305,6 +425,56 @@ for (const scenario of cases) {
         })
       ).toBe(0);
       expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(1);
+      if (scenario.type === "ACCESS") {
+        await expect(
+          page.getByRole("heading", { name: "Waiting for a reply" })
+        ).toBeVisible();
+        const original = await db.removalRequest.findUniqueOrThrow({ where: { id } });
+        await page
+          .getByRole("button", { name: "Prepare follow-up", exact: true })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Follow-up being prepared" })
+        ).toBeVisible();
+        await runRequestJob(db, id, "PREPARE_FOLLOW_UP");
+        await page.reload();
+        await page.getByRole("link", { name: "Review", exact: true }).click();
+        await expect(summary).toContainText(scenario.destination);
+        await expect(summary).toContainText("Post — you send it yourself");
+        await replyToggle.click();
+        await expect(revealed).toHaveText(replyValue);
+        await preview
+          .getByText("Reveal the exact message (contains personal data)")
+          .click();
+        await expect(preview).toContainText(scenario.matching);
+        await expect(preview).toContainText(replyValue);
+        await expect(preview).not.toContainText(scenario.wrongReply);
+        const approve = page.getByRole("button", {
+          name: "Approve for manual submission",
+        });
+        await expect(approve).toBeDisabled();
+        await page.getByRole("checkbox").check();
+        await approve.click();
+        await expect(
+          page.getByRole("link", { name: "Submit manually", exact: true })
+        ).toBeVisible();
+        expect(
+          await db.removalRequest.findUniqueOrThrow({ where: { id } })
+        ).toMatchObject({
+          deadlineAt: original.deadlineAt,
+          deadlineSnapshotId: original.deadlineSnapshotId,
+          deadlineBasis: "RECORDED_RECEIPT",
+          followUpCount: 1,
+        });
+        expect(await db.manualSubmission.count({ where: { removalRequestId: id } })).toBe(
+          1
+        );
+        expect(
+          await db.backgroundJob.count({
+            where: { relatedRequestId: id, type: "SEND_REQUEST" },
+          })
+        ).toBe(0);
+      }
     } finally {
       try {
         await db.broker.updateMany({

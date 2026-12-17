@@ -1,53 +1,36 @@
 import { AppError, NotFoundError } from "@/lib/core/errors";
-import { prisma, type PrismaTransaction } from "@/lib/db/client";
+import { prisma } from "@/lib/db/client";
 import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import type { RequestReceiptCommand } from "@/lib/requests/receipt";
+import { dismissNotificationsInTx } from "./notifications";
+import { supersededRequestWorkWhere } from "./requestCancellation";
 import { loadRequestForDecision } from "./requestDecision";
-import { calculateResponseTargetInTx } from "./responseTargets";
+import {
+  calculateResponseTargetInTx,
+  originalSubmission,
+  type SubmissionReader,
+  type SubmissionReference,
+} from "./responseTargets";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
 
-async function originalSubmission(
-  tx: PrismaTransaction,
-  request: {
-    id: string;
-    userId: string;
-    deadlineSnapshotId: string | null;
+async function receiptContext(
+  tx: SubmissionReader,
+  request: SubmissionReference & {
     deadlineTimezone: string | null;
-  },
-  timeZone: string
+    user: { timezone: string };
+  }
 ) {
-  const snapshotId = request.deadlineSnapshotId;
-  const manual = await tx.manualSubmission.findFirst({
-    where: { removalRequestId: request.id, ...(snapshotId ? { snapshotId } : {}) },
-    orderBy: [{ submittedOn: "asc" }, { id: "asc" }],
-    select: { snapshotId: true, submittedOn: true },
-  });
-  const email = await tx.outboundEmail.findFirst({
-    where: {
-      removalRequestId: request.id,
-      userId: request.userId,
-      provider: "RESEND",
-      dispatchState: "ACCEPTED",
-      sentAt: { not: null },
-      snapshotId: snapshotId ? snapshotId : { not: null },
-    },
-    orderBy: [{ sentAt: "asc" }, { id: "asc" }],
-    select: { snapshotId: true, sentAt: true },
-  });
-  if (manual && (!email?.sentAt || manual.submittedOn <= email.sentAt))
-    return {
-      snapshotId: manual.snapshotId,
-      submittedOn: formatIsoDate(manual.submittedOn),
-    };
-  if (email?.snapshotId && email.sentAt)
-    return {
-      snapshotId: email.snapshotId,
-      submittedOn: dateInTimeZone(email.sentAt, request.deadlineTimezone ?? timeZone),
-    };
-  return null;
+  const source = await originalSubmission(tx, request, "receipt");
+  if (!source) return null;
+  return {
+    snapshotId: source.snapshotId,
+    submittedOn: source.manualDay
+      ? formatIsoDate(source.manualDay)
+      : dateInTimeZone(source.sentAt, request.deadlineTimezone ?? request.user.timezone),
+  };
 }
 
 /** A receipt correction is available only for an actual initial submission owned by this account. */
@@ -59,18 +42,21 @@ export async function getRequestReceiptContext(actor: ActorContext, requestId: s
         id: requestId,
         userId: actor.userId,
         deletedAt: null,
-        user: { status: "ACTIVE", deletionRequestedAt: null },
+        user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
+        profile: { ownerUserId: actor.userId, deletedAt: null },
       },
       select: {
         id: true,
         userId: true,
+        sentAt: true,
+        deadlineBasis: true,
         deadlineSnapshotId: true,
         deadlineTimezone: true,
         user: { select: { timezone: true } },
       },
     });
     if (!request) throw new NotFoundError();
-    return originalSubmission(tx, request, request.user.timezone);
+    return receiptContext(tx, request);
   });
 }
 
@@ -95,7 +81,7 @@ export async function persistRequestReceipt(
         message:
           "The response clock changed. Refresh the request before recording its receipt date.",
       });
-    const source = await originalSubmission(tx, request, request.user.timezone);
+    const source = await receiptContext(tx, request);
     if (!source)
       throw new AppError({
         code: "CONFLICT",
@@ -120,30 +106,41 @@ export async function persistRequestReceipt(
       timeZone: request.user.timezone,
     });
     const targetChanged = clock.deadlineAt?.getTime() !== request.deadlineAt?.getTime();
-    const pending = targetChanged
+    // A failed or operator-cancelled attempt can still own the next slot.
+    // The pinned origin, not the lease status, identifies automatic preparation.
+    const preparation = targetChanged
       ? await tx.backgroundJob.findFirst({
           where: {
             idempotencyKey: `follow-up:${request.id}:${request.followUpCount + 1}`,
             type: "PREPARE_FOLLOW_UP",
             relatedUserId: request.userId,
             relatedRequestId: request.id,
-            status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
           },
           select: { id: true, payloadJson: true },
         })
       : null;
-    const work = pending
-      ? readFollowUpWork(pending.payloadJson, request.id, request.followUpCount + 1)
+    const work = preparation
+      ? readFollowUpWork(preparation.payloadJson, request.id, request.followUpCount + 1)
       : null;
-    const cancelledAutomatic = !!pending && work?.origin === "DEADLINE";
+    const obsoleteId = work?.origin === "DEADLINE" ? preparation?.id : null;
     if (targetChanged) {
+      // Only the old response target was superseded. The owner's separate
+      // reminder and any explicitly requested preparation still apply.
+      await dismissNotificationsInTx(tx, {
+        userId: request.userId,
+        removalRequestId: request.id,
+        OR: [
+          { type: "DEADLINE_APPROACHING" },
+          { type: "RECHECK_RECOMMENDED", dedupeKey: { startsWith: "deadline-handled:" } },
+        ],
+      });
       await tx.backgroundJob.updateMany({
         where: {
           relatedUserId: request.userId,
           relatedRequestId: request.id,
-          status: { in: ["PENDING", "RETRYABLE", "RUNNING"] },
+          AND: supersededRequestWorkWhere,
           OR: [
-            ...(cancelledAutomatic ? [{ id: pending!.id }] : []),
+            ...(obsoleteId ? [{ id: obsoleteId }] : []),
             {
               type: "RECHECK_REMINDER",
               idempotencyKey: {
@@ -172,7 +169,7 @@ export async function persistRequestReceipt(
     }
     let currentStatus = request.status;
     if (
-      (cancelledAutomatic && request.status === "FOLLOW_UP_SCHEDULED") ||
+      (obsoleteId && request.status === "FOLLOW_UP_SCHEDULED") ||
       (request.status === "NO_RESPONSE" &&
         (!clock.deadlineAt || clock.deadlineAt > new Date()))
     ) {
@@ -192,10 +189,11 @@ export async function persistRequestReceipt(
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
+          deadlineRevision: { increment: 1 },
           deadlineWarningForAt: null,
           deadlineHandledForAt: null,
           deadlineHandledFollowUpCount: null,
-          ...(cancelledAutomatic ? { nextFollowUpAt: null } : {}),
+          ...(obsoleteId ? { nextFollowUpAt: null } : {}),
         },
       });
     await appendRequestEventInTx(tx, {

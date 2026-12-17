@@ -51,6 +51,35 @@ export interface BrokerSendableDecision {
 export const DEMO_BROKER_SENDABILITY_REASON =
   "This is demo data. Replace it with a verified record before sending.";
 
+/** A later catalogue edit cannot turn a practice submission into real correspondence. */
+export function hasDemoOrigin(metadata: unknown): boolean {
+  return (
+    !!metadata &&
+    typeof metadata === "object" &&
+    "sendableReasons" in metadata &&
+    Array.isArray(metadata.sendableReasons) &&
+    metadata.sendableReasons.includes(DEMO_BROKER_SENDABILITY_REASON)
+  );
+}
+
+/** Shared by manually posted letters and the email sendability check. */
+export function brokerSourceIssues(
+  broker: Pick<BrokerSendableInput, "sourceUrl" | "lastVerifiedAt">,
+  now: Date
+) {
+  const reasons: string[] = [];
+  if (!broker.lastVerifiedAt) reasons.push("The broker has no last verified date.");
+  else if (!Number.isFinite(broker.lastVerifiedAt.getTime()))
+    reasons.push("The broker has an invalid last verified date.");
+  else if (broker.lastVerifiedAt.getTime() > now.getTime())
+    reasons.push("The broker’s last verified date is in the future.");
+
+  if (!broker.sourceUrl) reasons.push("The broker has no source URL.");
+  else if (!publicUrlSchema.safeParse(broker.sourceUrl).success)
+    reasons.push("The broker has no valid source URL.");
+  return reasons;
+}
+
 export function evaluateBrokerSendable(
   broker: BrokerSendableInput,
   now = new Date()
@@ -68,15 +97,7 @@ export function evaluateBrokerSendable(
   if (!broker.productionSendingEnabled) {
     reasons.push("Production sending is not enabled for this broker.");
   }
-  if (!broker.lastVerifiedAt) reasons.push("The broker has no last verified date.");
-  else if (!Number.isFinite(broker.lastVerifiedAt.getTime()))
-    reasons.push("The broker has an invalid last verified date.");
-  else if (broker.lastVerifiedAt.getTime() > now.getTime())
-    reasons.push("The broker’s last verified date is in the future.");
-
-  if (!broker.sourceUrl) reasons.push("The broker has no source URL.");
-  else if (!publicUrlSchema.safeParse(broker.sourceUrl).success)
-    reasons.push("The broker has no valid source URL.");
+  reasons.push(...brokerSourceIssues(broker, now));
   if (!SENDABLE_VERIFICATION.includes(broker.verificationStatus)) {
     reasons.push(
       `Verification status is ${broker.verificationStatus}, which is below CONTACT_VERIFIED.`
