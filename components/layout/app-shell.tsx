@@ -36,7 +36,7 @@ import {
 import { ProfileSwitcher, type ProfileSummary } from "./profile-switcher";
 import { UserMenu } from "./user-menu";
 import { BrandMark } from "@/components/common/brand-mark";
-import { LinkPending } from "@/components/common/link-pending";
+import { LinkPending, LinkPendingProvider } from "@/components/common/link-pending";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 
 export interface AppShellUser {
@@ -54,7 +54,15 @@ export interface AppShellProps {
   onProfileChange?: (id: string) => void | Promise<void>;
 }
 
-export function AppShell({
+export function AppShell(props: AppShellProps) {
+  return (
+    <LinkPendingProvider>
+      <WorkspaceShell {...props} />
+    </LinkPendingProvider>
+  );
+}
+
+function WorkspaceShell({
   user,
   profiles,
   activeProfileId,

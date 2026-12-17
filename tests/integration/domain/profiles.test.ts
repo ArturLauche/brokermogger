@@ -5,6 +5,7 @@ import { identifierInputSchema, profileInputSchema } from "@/lib/profiles/valida
 import { saveOnboardingProfile } from "@/lib/profiles/onboarding";
 import { listConsentRecordsForProfile } from "@/lib/db/repositories/household";
 import {
+  getOwnedComposerProfile,
   getOwnedProfile,
   updateOwnedIdentifier,
   updateOwnedProfile,
@@ -39,6 +40,43 @@ async function account() {
 }
 
 describe("resumable profile setup and editing", () => {
+  it("only exposes masked composer identifiers to the active profile owner", async () => {
+    const owner = await account();
+    const saved = await saveOnboardingProfile(owner, { ...input, complete: true });
+    const composer = await getOwnedComposerProfile(owner, saved.profileId);
+    expect(composer.displayName).toBe(profileInput.displayName);
+    expect(composer).not.toHaveProperty("legalNameEnc");
+    expect(composer).not.toHaveProperty("contactEmailEnc");
+    expect(composer.identifiers.length).toBeGreaterThan(0);
+    for (const identifier of composer.identifiers) {
+      expect(Object.keys(identifier).sort()).toEqual(
+        ["id", "type", "isPrimary", "label", "maskedPreview"].sort()
+      );
+    }
+    const operator = await testPrisma.user.create({
+      data: { email: "composer-operator@example.org", role: "INSTANCE_ADMIN" },
+    });
+    const foreign = testActor(operator.id, "INSTANCE_ADMIN", {
+      adminGrant: {
+        adminActionId: "synthetic-composer-grant",
+        scope: "user:" + owner.userId,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await expect(getOwnedComposerProfile(foreign, saved.profileId)).rejects.toMatchObject(
+      {
+        code: "NOT_FOUND",
+      }
+    );
+    await testPrisma.user.update({
+      where: { id: owner.userId },
+      data: { status: "PENDING_DELETION" },
+    });
+    await expect(getOwnedComposerProfile(owner, saved.profileId)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
   it("bounds direct repository batches and preserves deduplicated matching details", async () => {
     const actor = await account();
     const profile = profileInputSchema.parse(profileInput);

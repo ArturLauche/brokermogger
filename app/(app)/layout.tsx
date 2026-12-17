@@ -4,17 +4,14 @@
  * Real authorization happens in each page and server action. The redirect here
  * is only so that a signed-out visitor does not see an empty shell.
  */
-import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { operatorNavigation } from "@/app/_lib/operator-navigation";
 import { APP_NAV_ITEMS } from "@/components/layout/navigation";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
-import { listProfilesForActor } from "@/lib/db/repositories/profiles";
+import { getWorkspaceProfileForRender } from "@/app/_lib/active-profile";
 import { listHousehold } from "@/lib/household/service";
-import { pickActiveProfile } from "@/lib/profiles/resolveActive";
-import { ACTIVE_PROFILE_COOKIE } from "@/lib/profiles/active";
 import { maskEmail } from "@/lib/security/masking";
 
 import { setActiveProfile } from "./actions";
@@ -27,17 +24,14 @@ export const metadata = {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const actor = await requireActorOrRedirect();
-  const [user, profiles, jar] = await Promise.all([
+  const [user, { profiles, active }] = await Promise.all([
     getSessionUser(),
-    listProfilesForActor(actor),
-    cookies(),
+    getWorkspaceProfileForRender(actor),
   ]);
   if (!user) {
     return null;
   }
 
-  const cookieId = jar.get(ACTIVE_PROFILE_COOKIE)?.value;
-  const active = pickActiveProfile(profiles, cookieId)?.id ?? null;
   const members = profiles.some((profile) => profile.kind === "HOUSEHOLD_ADULT")
     ? await listHousehold(actor)
     : [];
@@ -62,7 +56,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           ? { invitation: invitations.get(profile.id) ?? "NEW_INVITATION_REQUIRED" }
           : {}),
       }))}
-      activeProfileId={active}
+      activeProfileId={active?.id ?? null}
       navItems={[...APP_NAV_ITEMS, ...operatorNavigation(actor)]}
       onProfileChange={setActiveProfile}
     >

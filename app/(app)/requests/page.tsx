@@ -2,6 +2,7 @@ import { ArrowUpRightIcon, SendIcon } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/common/empty-state";
+import { LinkPending } from "@/components/common/link-pending";
 import { PageHeader } from "@/components/common/page-header";
 import { getDateFormatter } from "@/app/_lib/datetime";
 import { formatIsoDate } from "@/lib/format/datetime";
@@ -16,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
+import { getWorkspaceProfileForRender } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { listOwnedRequests } from "@/lib/db/repositories/requests";
 import { ListNavigation } from "@/components/common/list-navigation";
@@ -43,7 +44,7 @@ export default async function RequestsPage({
   }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const { active } = await resolveActiveProfileForRequest(actor);
+  const { active } = await getWorkspaceProfileForRender(actor);
   const params = await searchParams;
   const result = await readListResult(
     listOwnedRequests(actor, active?.id ?? null, params)
@@ -74,7 +75,9 @@ export default async function RequestsPage({
         }
         actions={
           <Button asChild>
-            <Link href="/requests/new">Start a new request</Link>
+            <Link href="/requests/new">
+              <LinkPending>Start a new request</LinkPending>
+            </Link>
           </Button>
         }
       />
@@ -136,11 +139,15 @@ export default async function RequestsPage({
           action={
             filtered ? (
               <Button asChild variant="outline">
-                <Link href="/requests">Show all requests</Link>
+                <Link href="/requests">
+                  <LinkPending>Show all requests</LinkPending>
+                </Link>
               </Button>
             ) : (
               <Button asChild>
-                <Link href="/requests/new">Start a new request</Link>
+                <Link href="/requests/new">
+                  <LinkPending>Start a new request</LinkPending>
+                </Link>
               </Button>
             )
           }

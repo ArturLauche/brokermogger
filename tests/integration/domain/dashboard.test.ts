@@ -573,8 +573,15 @@ describe("dashboard scope and counts", () => {
       code: "NOT_FOUND",
     });
     const empty = await getOwnedDashboard(actor, null);
-    expect(empty.total).toBe(0);
-    expect(empty.brokerCount).toBe(0);
+    expect(empty.byStatus.size).toBe(0);
+    expect(empty).toMatchObject({
+      total: 0,
+      brokerCount: 0,
+      sentCount: 0,
+      awaitingCount: 0,
+      attentionCount: 0,
+      upcomingCount: 0,
+    });
     expect(empty.attention).toEqual([]);
     expect(empty.upcoming).toEqual([]);
     expect(empty.recent).toEqual([]);

@@ -3,10 +3,10 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { ExternalLink } from "@/components/common/external-link";
-import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
+import { getWorkspaceProfileForRender } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { requireAccessSuggestion } from "@/lib/db/repositories/accessSuggestions";
-import { getOwnedProfile } from "@/lib/db/repositories/profiles";
+import { getOwnedComposerProfile } from "@/lib/db/repositories/profiles";
 import {
   getInitialBrokerContext,
   listBrokersForChoice,
@@ -46,7 +46,7 @@ export default async function NewRequestPage({
   }>;
 }) {
   const actor = await requireActorOrRedirect();
-  const { active } = await resolveActiveProfileForRequest(actor);
+  const { active } = await getWorkspaceProfileForRender(actor);
   const params = await searchParams;
   const discovering = params.access !== undefined || params.route !== undefined;
   const header = (
@@ -81,7 +81,7 @@ export default async function NewRequestPage({
         </Alert>
       </div>
     );
-  const profile = await getOwnedProfile(actor, active.id);
+  const profile = await getOwnedComposerProfile(actor, active.id);
   try {
     assertCurrentProfileConsent(profile);
   } catch (error) {
@@ -134,8 +134,8 @@ export default async function NewRequestPage({
     return (
       <ListInputErrorPage title="Prepare an access request" path="/brokers/access" />
     );
-  let access;
-  let initialContext;
+  let access: Awaited<ReturnType<typeof requireAccessSuggestion>> | null;
+  let initialContext: Awaited<ReturnType<typeof getInitialBrokerContext>>;
   try {
     access = discovering
       ? await requireAccessSuggestion(actor, profile.id, {
@@ -211,29 +211,35 @@ export default async function NewRequestPage({
   const explicit = types.find((type) => type === params.type);
   const unavailableType = parsedType.success && !explicit;
   const fresh = !access && params.type === undefined && requested.length === 0;
-  const [suggested, budget] = await Promise.all([
-    fresh ? suggestedRequestType(initialContext, mode) : undefined,
+  async function readDirectory() {
+    const suggested = fresh
+      ? await suggestedRequestType(initialContext, mode)
+      : undefined;
+    const intended = explicit ?? suggested;
+    const context =
+      access?.context ??
+      inferredContext ??
+      (intended ? await selectBrokerChoiceContext(initialContext, intended) : null);
+    const preselected = context && !typeOptions.length ? validIds : [];
+    const result = access
+      ? {
+          ok: true as const,
+          value: { items: [], selected: [access.item], nextCursor: null },
+        }
+      : await readListResult(
+          listBrokersForChoice(
+            { search: params.search, cursor: params.cursor },
+            context,
+            mode,
+            preselected
+          )
+        );
+    return { suggested, context, result };
+  }
+  const [{ suggested, context, result }, budget] = await Promise.all([
+    readDirectory(),
     getGenerationBudget(actor),
   ]);
-  const intended = explicit ?? suggested;
-  const context =
-    access?.context ??
-    inferredContext ??
-    (intended ? await selectBrokerChoiceContext(initialContext, intended) : null);
-  const preselected = context && !typeOptions.length ? validIds : [];
-  const result = access
-    ? {
-        ok: true as const,
-        value: { items: [], selected: [access.item], nextCursor: null },
-      }
-    : await readListResult(
-        listBrokersForChoice(
-          { search: params.search, cursor: params.cursor },
-          context,
-          mode,
-          preselected
-        )
-      );
   if (!result.ok)
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const directory = result.value;
