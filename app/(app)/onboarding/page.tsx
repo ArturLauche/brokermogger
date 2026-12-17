@@ -1,14 +1,31 @@
 import Link from "next/link";
+import type { RequestChannel, RequestType } from "@prisma/client";
 import { PageHeader } from "@/components/common/page-header";
+import {
+  CHANNEL_EXPECTATION,
+  RouteNegativeState,
+} from "@/components/common/route-negative-state";
 import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
+import { isAppError } from "@/lib/core/errors";
+import {
+  availableBrokerChoices,
+  getInitialBrokerContext,
+} from "@/lib/db/repositories/catalog";
 import { getResumableOnboarding } from "@/lib/db/repositories/onboarding";
 import { maskEmail } from "@/lib/security/masking";
 import { readGoal, REQUEST_GOALS, goalPath } from "@/lib/requests/goals";
+import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
 import { ProfileSetup } from "./profile-form";
 
 export const metadata = { title: "Set up your profile" };
 export const dynamic = "force-dynamic";
+
+type UsableWay = {
+  type: RequestType;
+  count: number;
+  channels: RequestChannel[];
+};
 
 export default async function OnboardingPage({
   searchParams,
@@ -22,6 +39,36 @@ export default async function OnboardingPage({
   const profile = await getResumableOnboarding(actor);
   const user = profile?.onboardingCompletedAt ? null : await getSessionUser();
   const maskedSignInEmail = user ? maskEmail(user.email) : undefined;
+  // Read-only catalogue lookup for the confirmed residence. It never creates
+  // or changes anything and never confirms residency by itself.
+  let ways: UsableWay[] = [];
+  let waysUnsupported = false;
+  if (profile?.residencyConfirmed) {
+    try {
+      const initial = await getInitialBrokerContext(
+        {
+          countryCode: profile.countryCode,
+          region: profile.region,
+          residencyConfirmed: true,
+        },
+        "current"
+      );
+      const { choices } = await availableBrokerChoices(initial);
+      ways = choices
+        .filter((choice) => choice.count > 0)
+        .map((choice) => ({
+          type: choice.type,
+          count: choice.count,
+          channels: [...new Set(choice.examples.map((example) => example.channel))],
+        }));
+    } catch (error) {
+      if (isAppError(error) && error.code === "VALIDATION_FAILED") {
+        waysUnsupported = true;
+      } else {
+        throw error;
+      }
+    }
+  }
   return (
     <div className="@container mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader
@@ -55,6 +102,66 @@ export default async function OnboardingPage({
           Check routes without a profile
         </Link>
       </p>
+      {profile?.residencyConfirmed ? (
+        <section
+          aria-labelledby="ways-heading"
+          className="min-w-0 space-y-3 border-y py-5"
+        >
+          <h2
+            id="ways-heading"
+            className="font-heading text-base font-semibold tracking-[-0.01em]"
+          >
+            Ways you can use
+          </h2>
+          {waysUnsupported ? (
+            <RouteNegativeState kind="unsupported-region" headingLevel={3} />
+          ) : ways.length === 0 ? (
+            <RouteNegativeState
+              kind="no-approved-route"
+              headingLevel={3}
+              practiceGoal={goal}
+            />
+          ) : (
+            <>
+              <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+                These reviewed ways match your confirmed residence. Preparing a request
+                sends nothing: you approve each message separately, and you submit manual
+                routes yourself.
+              </p>
+              <ul className="min-w-0 divide-y border-y text-sm">
+                {ways.map((way) => {
+                  const wayGoal = readGoal(way.type);
+                  return (
+                    <li key={way.type} className="min-w-0 py-2.5">
+                      {wayGoal ? (
+                        <Link
+                          prefetch={false}
+                          className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 pointer-fine:md:min-h-9"
+                          href={goalPath("/requests/new", wayGoal, params.mode)}
+                        >
+                          {REQUEST_GOALS[wayGoal]}
+                        </Link>
+                      ) : (
+                        <span className="font-medium capitalize">
+                          {REQUEST_TYPE_LABELS[way.type]}
+                        </span>
+                      )}
+                      <p className="text-muted-foreground">
+                        {way.count} reviewed {way.count === 1 ? "route" : "routes"}
+                        {way.channels.length
+                          ? ` · ${way.channels
+                              .map((channel) => CHANNEL_EXPECTATION[channel])
+                              .join(" ")}`
+                          : ""}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      ) : null}
       {profile?.onboardingCompletedAt ? (
         <section
           className="grid gap-5 border-y py-5 @2xl:grid-cols-2"

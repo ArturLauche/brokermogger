@@ -99,6 +99,8 @@ For integration tests, run `docker compose up -d --wait postgres-test` and set `
 
 ## Deploy
 
+New instance? Start with the [Quickstart](docs/production-deployment.md#quickstart) in the production deployment guide: `bash scripts/bootstrap-env.sh` generates the `.env` with random secrets, then you finish setup at `/admin/setup` (first admin sign-in, **Install reviewed catalogue**, request readiness matrix). A [Dokploy variant](docs/production-deployment.md#dokploy) is documented there too.
+
 **Before inviting people:** use a separate deployment, not the demo. Check migrations, health, worker and operator access. The admin overview distinguishes missing locations, real entries, German postal routes and the instance email gate. Test each intended goal in `/availability`; an active broker, rule or template on its own is not a usable route. The standard seed includes a real California manual opt-out, not automatic sending. German routes require a separate installation and human review of current sources, contacts, rights and wording. The bundled letters are English. Have any German translation reviewed and publish a new version deliberately; the application does not translate an approved letter on download.
 
 Users approve the exact message and recipient. For postal submissions, download the approved A4 letter or its UTF-8 text fallback, check the address, post it personally and only then record the actual mailing date. A missing font glyph, changed approval or stale recipient must never produce a silently altered PDF. Mail gates stay independent of these manual steps.

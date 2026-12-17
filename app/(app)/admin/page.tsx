@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   Building2Icon,
   FileCode2Icon,
+  ListChecksIcon,
   ScaleIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
@@ -25,6 +26,7 @@ export default async function AdminHomePage() {
   const jobs = can(actor, "admin:job:read").allowed;
   const audit = can(actor, "admin:audit:read").allowed;
   const settings = can(actor, "admin:settings:read").allowed;
+  const setup = can(actor, "admin:settings:manage").allowed;
   const inventory =
     can(actor, "admin:broker:read").allowed &&
     can(actor, "admin:template:read").allowed &&
@@ -166,7 +168,7 @@ export default async function AdminHomePage() {
               Germany postal routes
             </Link>
           </section>
-          {jobs || audit || settings ? (
+          {jobs || audit || settings || setup ? (
             <section aria-labelledby="operations-title">
               <h2
                 id="operations-title"
@@ -175,6 +177,14 @@ export default async function AdminHomePage() {
                 Instance operations
               </h2>
               <div className="divide-y border-y">
+                {setup && (
+                  <AdminLink
+                    icon={ListChecksIcon}
+                    href="/admin/setup"
+                    title="Instance setup"
+                    body="First-run checklist, reviewed catalogue install and request readiness by region."
+                  />
+                )}
                 {jobs && (
                   <AdminLink
                     icon={ActivityIcon}

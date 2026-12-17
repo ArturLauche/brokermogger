@@ -84,6 +84,7 @@ export const AUDIT_ACTIONS = [
   "admin.broker_verification_changed",
   "admin.broker_production_sending_changed",
   "admin.broker_catalogue_upgraded",
+  "admin.catalogue_installed",
   "admin.legal_rule_created",
   "admin.legal_rule_updated",
   "admin.legal_rule_draft_saved",
