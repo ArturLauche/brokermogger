@@ -170,17 +170,12 @@ describe("evidence upload fair-use quota", () => {
       data: { email: "system-artifacts@example.org" },
     });
     await testPrisma.userQuota.create({
-      data: { userId: user.id, evidenceUploadsPerDay: 1 },
+      data: { userId: user.id, evidenceUploadsPerDay: 2 },
     });
     const actor = testActor(user.id);
 
-    await uploadEvidence(actor, uploadInput("only-upload.pdf"));
-    await expect(
-      uploadEvidence(actor, uploadInput("over-limit.pdf"))
-    ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
-
-    // Reports and exports are stored by the system actor for the same account
-    // and must never be blocked by (or consume) the user upload quota.
+    // A generated report stored FIRST must not consume the user's quota:
+    // both user uploads still succeed and only the third is rejected.
     const generated = await storePrivateFile(systemActor("job-quota-test"), {
       userId: user.id,
       kind: "REPORT",
@@ -189,10 +184,26 @@ describe("evidence upload fair-use quota", () => {
       body,
     });
     expect(generated.id).toBeTruthy();
+
+    await uploadEvidence(actor, uploadInput("first.pdf"));
+    await uploadEvidence(actor, uploadInput("second.pdf"));
+    await expect(uploadEvidence(actor, uploadInput("third.pdf"))).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
+
+    // System artifacts also remain storable while the user sits at the limit.
+    const exported = await storePrivateFile(systemActor("job-quota-test-2"), {
+      userId: user.id,
+      kind: "ACCOUNT_EXPORT",
+      filename: "generated-export.pdf",
+      contentType: "application/pdf",
+      body,
+    });
+    expect(exported.id).toBeTruthy();
     expect(
       await testPrisma.evidenceFile.count({
         where: { userId: user.id, createdById: user.id },
       })
-    ).toBe(1);
+    ).toBe(2);
   });
 });

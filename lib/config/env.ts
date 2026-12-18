@@ -41,7 +41,7 @@ const rawSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   TEST_DATABASE_URL: z.string().optional(),
 
-  AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
+  AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be at least 16 characters"),
   AUTH_URL: z.url().optional(),
   AUTH_TRUST_HOST: booleanFromString.default(false),
   TRUSTED_PROXY_IP_HEADER: z
@@ -219,6 +219,24 @@ function crossFieldChecks(parsed: RawEnv): string[] {
     }
   }
 
+  // AUTH_SECRET signs CSRF tokens and verification-token hashes; outside
+  // development a short or example secret is offline-brute-forceable from a
+  // known message/MAC pair. Development stays permissive at the schema floor
+  // so existing local setups keep booting; every other environment must
+  // rotate to a strong secret (the error says so explicitly).
+  if (parsed.APP_ENV !== "development") {
+    if (parsed.AUTH_SECRET.length < 32) {
+      problems.push(
+        `AUTH_SECRET must be at least 32 characters when APP_ENV is "${parsed.APP_ENV}". Rotate it before deploying; development is exempt.`
+      );
+    }
+    if (/dev-only|replace-me|placeholder|test-|build-time/i.test(parsed.AUTH_SECRET)) {
+      problems.push(
+        "AUTH_SECRET must not use an example, test or build placeholder value outside development."
+      );
+    }
+  }
+
   if (parsed.APP_ENV === "production") {
     if (!parsed.RATE_LIMIT_ENABLED) {
       problems.push("RATE_LIMIT_ENABLED must be true in production.");
@@ -233,12 +251,6 @@ function crossFieldChecks(parsed: RawEnv): string[] {
     }
     if (!parsed.APP_BASE_URL.startsWith("https://")) {
       problems.push("APP_BASE_URL must use https in production.");
-    }
-    if (parsed.AUTH_SECRET.length < 32) {
-      problems.push("AUTH_SECRET must be at least 32 characters in production.");
-    }
-    if (/dev-only|replace-me/i.test(parsed.AUTH_SECRET)) {
-      problems.push("AUTH_SECRET still contains the example value.");
     }
     for (const [secretName, secretValue] of [
       ["CRON_SECRET", parsed.CRON_SECRET],
@@ -280,14 +292,6 @@ function crossFieldChecks(parsed: RawEnv): string[] {
     }
     if (!parsed.APP_BASE_URL.startsWith("https://")) {
       problems.push("APP_BASE_URL must use https when live email sending is enabled.");
-    }
-    if (
-      parsed.AUTH_SECRET.length < 32 ||
-      /dev-only|replace-me|placeholder|test-|build-time/i.test(parsed.AUTH_SECRET)
-    ) {
-      problems.push(
-        "AUTH_SECRET must be a strong non-placeholder secret (>= 32 chars) when live email sending is enabled."
-      );
     }
   }
 
@@ -367,11 +371,6 @@ function buildEnv(): AppEnv {
     if (keyring.some((entry) => isExampleKey(entry.key)) || isExampleKey(blindIndexKey)) {
       throw new Error(
         "Encryption and blind-index keys must not use example, test or build placeholder material in production."
-      );
-    }
-    if (/placeholder|test-|build-time/i.test(parsed.AUTH_SECRET)) {
-      throw new Error(
-        "AUTH_SECRET must not use a test or build placeholder in production."
       );
     }
   }

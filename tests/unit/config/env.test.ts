@@ -169,3 +169,26 @@ it("accepts an unconfigured receiving domain from the example environment", () =
   resetEnvCacheForTests();
   expect(getEnv().RESEND_RECEIVING_DOMAIN).toBeFalsy();
 });
+
+it("refuses a short AUTH_SECRET in staging even without live email sending", () => {
+  vi.stubEnv("APP_ENV", "staging");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("AUTH_SECRET", "a".repeat(20));
+  resetEnvCacheForTests();
+  expect(() => getEnv()).toThrow(/AUTH_SECRET must be at least 32/);
+});
+
+it("refuses placeholder AUTH_SECRET patterns outside development", () => {
+  vi.stubEnv("APP_ENV", "staging");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("AUTH_SECRET", `test-${"x".repeat(40)}`);
+  resetEnvCacheForTests();
+  expect(() => getEnv()).toThrow(/placeholder/);
+});
+
+it("keeps the permissive schema floor in development so local setups keep booting", () => {
+  vi.stubEnv("APP_ENV", "development");
+  vi.stubEnv("AUTH_SECRET", "a".repeat(16));
+  resetEnvCacheForTests();
+  expect(getEnv().AUTH_SECRET).toBe("a".repeat(16));
+});

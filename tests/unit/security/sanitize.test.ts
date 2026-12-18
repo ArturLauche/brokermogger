@@ -43,6 +43,11 @@ describe("header sanitization", () => {
       "<input onfocus=alert(1) autofocus>",
       "<img src=x ONERROR=alert(1)>",
       "<details open ontoggle=alert(1)>",
+      // ">" inside a quoted attribute value must not hide a later handler.
+      '<img title=">" onerror=alert(1)>',
+      "<img title='>' onerror=alert(1)>",
+      '<img title="a>b" onerror=alert(1)>',
+      '<div data-x=">" onclick=steal()>x</div>',
     ]) {
       expect(detectSuspiciousContent(attack)).toContain("inline_event_handler");
     }
@@ -52,6 +57,7 @@ describe("header sanitization", () => {
       "once = twice: einmal = zweimal",
       "onboarding = the first step",
       "A plain letter about your data.",
+      'He said "a > b" and left.',
     ]) {
       expect(detectSuspiciousContent(prose)).not.toContain("inline_event_handler");
     }
