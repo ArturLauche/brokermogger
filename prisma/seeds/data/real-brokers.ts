@@ -56,7 +56,7 @@ export type ReviewedPostalBrokerSeed = Omit<
   verifiedManualRoute: VerifiedManualRouteSeed;
 };
 
-export const BROKER_SOURCE_REVIEWED_AT = "2026-04-12T00:00:00.000Z";
+export const BROKER_SOURCE_REVIEWED_AT = "2026-09-30T00:00:00.000Z";
 
 const GDPR_CODES = GDPR_COUNTRIES.map((country) => country.code);
 
