@@ -121,6 +121,14 @@ export const SETTINGS = {
     schema: z.number().int().min(0).max(720),
     defaultValue: 24,
   }),
+  fairUseEvidenceUploadsPerDay: define({
+    key: "fair_use.evidence_uploads_per_day",
+    category: "fair_use",
+    description:
+      "Default number of evidence files a user may upload per day. Generated reports and exports do not count.",
+    schema: z.number().int().min(1).max(1000),
+    defaultValue: 50,
+  }),
 
   sendingEnabledByAdmin: define({
     key: "sending.enabled_by_admin",

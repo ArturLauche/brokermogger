@@ -21,6 +21,9 @@ function withExternalSending(enabled: boolean): void {
     vi.stubEnv("EMAIL_PROVIDER", "sandbox");
     vi.stubEnv("EMAIL_SANDBOX_REDIRECT_TO", "sandbox@example.invalid");
     vi.stubEnv("APP_ENV", "staging");
+    // Non-development environments refuse placeholder secrets; use a
+    // compliant synthetic value instead of the ambient test secret.
+    vi.stubEnv("AUTH_SECRET", "staging-secret-value-0123456789abcdef0123456789");
   }
   resetEnvCacheForTests();
 }
@@ -30,6 +33,7 @@ function withSandboxSendingDisabled(): void {
   vi.stubEnv("EMAIL_PROVIDER", "sandbox");
   vi.stubEnv("EMAIL_SANDBOX_REDIRECT_TO", "sandbox@example.invalid");
   vi.stubEnv("APP_ENV", "staging");
+  vi.stubEnv("AUTH_SECRET", "staging-secret-value-0123456789abcdef0123456789");
   resetEnvCacheForTests();
 }
 

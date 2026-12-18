@@ -44,9 +44,12 @@ export function createJobHandlers(): JobHandlerRegistry {
   return {
     async VERIFY_AUDIT_CHAIN(job): Promise<JobResult> {
       const { verifyAuditForJob } = await import("@/lib/audit/verification");
-      const result = await verifyAuditForJob(job);
+      const { verifyConsentChainsForJob } = await import("@/lib/consent/verification");
+      const audit = await verifyAuditForJob(job);
+      const consent = await verifyConsentChainsForJob(job);
       return {
-        ...result,
+        message: `${audit.message} ${consent.message}`,
+        metadata: { ...audit.metadata, consentChains: consent.metadata },
         ...recurringRepeat(job, RECURRING_INTERVAL_SECONDS.VERIFY_AUDIT_CHAIN),
       };
     },

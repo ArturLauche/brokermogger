@@ -44,6 +44,7 @@ describe("email provider factory", () => {
     withEmailProvider("sandbox", {
       EMAIL_SANDBOX_REDIRECT_TO: "sandbox@example.invalid",
       APP_ENV: "staging",
+      AUTH_SECRET: "staging-secret-value-0123456789abcdef0123456789",
     });
     expect(getEmailProvider()).toBeInstanceOf(SandboxEmailProvider);
     expect(getEmailProvider().kind).toBe("SANDBOX");
@@ -53,6 +54,7 @@ describe("email provider factory", () => {
     withEmailProvider("resend", {
       RESEND_API_KEY: "re_test_key",
       APP_ENV: "staging",
+      AUTH_SECRET: "staging-secret-value-0123456789abcdef0123456789",
     });
     expect(getEmailProvider()).toBeInstanceOf(ResendEmailProvider);
     expect(getEmailProvider().kind).toBe("RESEND");

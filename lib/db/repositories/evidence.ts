@@ -236,6 +236,11 @@ export interface PrivateFileIntent {
   filenameMasked: string;
   expiresAt: Date | null;
   identityConsentRecordId: string | null;
+  /**
+   * Daily fair-use upload limit for user-initiated uploads. Only passed by the
+   * user upload path; system-generated reports and exports never carry it.
+   */
+  dailyUploadLimit?: number;
 }
 
 export async function createPrivateFileIntent(
@@ -243,6 +248,9 @@ export async function createPrivateFileIntent(
   input: PrivateFileIntent
 ) {
   requirePermission(actor, "evidence:upload", { ownerUserId: input.userId });
+  // dailyUploadLimit is an enforcement input, never a column: keep it out of
+  // the create data spread below.
+  const { dailyUploadLimit, ...fileIntent } = input;
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${input.userId} FOR UPDATE`;
     const owner = await tx.user.findFirst({
@@ -256,6 +264,29 @@ export async function createPrivateFileIntent(
     });
     if (!owner)
       throw new AppError({ code: "FORBIDDEN", message: "This account is not active." });
+    if (dailyUploadLimit !== undefined && !actor.isSystem) {
+      // The account row is locked FOR UPDATE above, so concurrent uploads
+      // serialize here and cannot race past the limit. Fixed UTC day window,
+      // matching the rate-limit window convention.
+      const dayStart = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000);
+      const uploadsToday = await tx.evidenceFile.count({
+        where: {
+          userId: input.userId,
+          // Only user-initiated uploads count: system-generated reports and
+          // exports are stored with createdById null.
+          createdById: input.userId,
+          createdAt: { gte: dayStart },
+          deletedAt: null,
+        },
+      });
+      if (uploadsToday >= dailyUploadLimit) {
+        throw new AppError({
+          code: "QUOTA_EXCEEDED",
+          message: `The daily limit of ${dailyUploadLimit} evidence uploads was reached. Try again tomorrow, or remove a file you no longer need.`,
+          details: { limit: dailyUploadLimit },
+        });
+      }
+    }
     if (
       input.profileId &&
       !(await tx.userProfile.findFirst({
@@ -315,7 +346,7 @@ export async function createPrivateFileIntent(
     }
     return tx.evidenceFile.create({
       data: {
-        ...input,
+        ...fileIntent,
         encryption: "APPLICATION_AES_GCM",
         storageState: "UPLOADING",
         isTemporary: input.expiresAt !== null,

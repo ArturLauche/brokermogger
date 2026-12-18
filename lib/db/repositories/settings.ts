@@ -16,6 +16,7 @@ export async function getUserQuotaRow(userId: string) {
       requestsPerDay: true,
       requestsPerMonth: true,
       requestsPerBrokerPer30Days: true,
+      evidenceUploadsPerDay: true,
     },
   });
 }

@@ -23,6 +23,7 @@ export interface EffectiveFairUse {
   requestsPerDay: number;
   requestsPerMonth: number;
   requestsPerBrokerPer30Days: number;
+  evidenceUploadsPerDay: number;
 }
 
 async function loadSettingMap(): Promise<Map<string, unknown>> {
@@ -56,19 +57,26 @@ export async function getSetting<K extends RuntimeSettingName>(
 }
 
 export async function getEffectiveFairUse(userId: string): Promise<EffectiveFairUse> {
-  const [requestsPerDay, requestsPerMonth, requestsPerBrokerPer30Days, quota] =
-    await Promise.all([
-      getSetting("fairUseRequestsPerDay"),
-      getSetting("fairUseRequestsPerMonth"),
-      getSetting("fairUseRequestsPerBrokerPer30Days"),
-      getUserQuotaRow(userId),
-    ]);
+  const [
+    requestsPerDay,
+    requestsPerMonth,
+    requestsPerBrokerPer30Days,
+    evidenceUploadsPerDay,
+    quota,
+  ] = await Promise.all([
+    getSetting("fairUseRequestsPerDay"),
+    getSetting("fairUseRequestsPerMonth"),
+    getSetting("fairUseRequestsPerBrokerPer30Days"),
+    getSetting("fairUseEvidenceUploadsPerDay"),
+    getUserQuotaRow(userId),
+  ]);
 
   return {
     requestsPerDay: quota?.requestsPerDay ?? requestsPerDay,
     requestsPerMonth: quota?.requestsPerMonth ?? requestsPerMonth,
     requestsPerBrokerPer30Days:
       quota?.requestsPerBrokerPer30Days ?? requestsPerBrokerPer30Days,
+    evidenceUploadsPerDay: quota?.evidenceUploadsPerDay ?? evidenceUploadsPerDay,
   };
 }
 

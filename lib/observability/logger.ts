@@ -23,6 +23,7 @@ const SENSITIVE_KEYS = [
   "password",
   "token",
   "tokenHash",
+  "sessionToken",
   "secret",
   "apiKey",
   "authorization",
@@ -38,6 +39,23 @@ const SENSITIVE_KEYS = [
   "body",
   "subject",
   "identifiers",
+  // Auth.js debug messages can embed URLs or identifiers.
+  "authMessage",
+  // Environment secret names, so a logged config object is censored at any depth.
+  "AUTH_SECRET",
+  "ENCRYPTION_KEYS",
+  "ENCRYPTION_ACTIVE_KEY_ID",
+  "BLIND_INDEX_KEY",
+  "DATABASE_URL",
+  "TEST_DATABASE_URL",
+  "RESEND_API_KEY",
+  "RESEND_WEBHOOK_SECRET",
+  "CRON_SECRET",
+  "METRICS_TOKEN",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+  "connectionString",
+  "dsn",
 ] as const;
 
 const SENSITIVE_KEY_SET = new Set(SENSITIVE_KEYS.map((key) => key.toLowerCase()));

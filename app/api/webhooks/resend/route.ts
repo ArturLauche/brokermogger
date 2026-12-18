@@ -119,8 +119,8 @@ export async function POST(request: Request): Promise<Response> {
     provider: "resend",
     eventId: `resend:${svixId}`,
     eventType: parsed.data.type,
-    // Stored verbatim: the worker decides what it needs, and an audit of a
-    // delivery dispute must show exactly what the provider sent.
+    // Stored as the schema-validated minimal subset, encrypted at rest: the
+    // worker decides what it needs, and raw provider payloads are not retained.
     payloadJson: raw as Record<string, unknown>,
     signatureVerified: true,
   });

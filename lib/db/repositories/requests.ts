@@ -514,22 +514,6 @@ export async function insertSnapshot(
   };
 }
 
-export async function patchRequest(
-  actor: ActorContext,
-  requestId: string,
-  data: { deliveredAt?: Date }
-) {
-  const ref = await prisma.removalRequest.findUniqueOrThrow({
-    where: { id: requestId },
-    select: { userId: true },
-  });
-  requirePermission(actor, "request:update", { ownerUserId: ref.userId });
-  return prisma.removalRequest.update({
-    where: { id: requestId, deletedAt: null },
-    data: { ...data, lastEventAt: new Date() },
-  });
-}
-
 /**
  * The only function allowed to write `RemovalRequest.status`. The current
  * status must still be `from` (optimistic concurrency) and the pair must pass

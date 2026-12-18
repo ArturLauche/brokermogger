@@ -6,6 +6,7 @@ import {
   chainHash,
   decryptField,
   encryptField,
+  hashSessionToken,
   needsKeyRotation,
   normaliseForIndex,
 } from "@/lib/security/crypto";
@@ -92,5 +93,25 @@ describe("hash chain", () => {
 
   it("canonicalises key order", () => {
     expect(canonicalJson({ b: 1, a: 2 })).toBe(canonicalJson({ a: 2, b: 1 }));
+  });
+});
+
+describe("session token digest", () => {
+  it("is deterministic and never returns the raw token", () => {
+    const token = "Case-Sensitive-Raw-Token-123";
+    const digest = hashSessionToken(token);
+    expect(digest).toBe(hashSessionToken(token));
+    expect(digest).not.toBe(token);
+    expect(digest).not.toContain(token);
+  });
+
+  it("does not normalise case the way blindIndex does", () => {
+    expect(hashSessionToken("Token-A")).not.toBe(hashSessionToken("token-a"));
+  });
+
+  it("separates the session scope from other keyed hashes", () => {
+    expect(hashSessionToken("ada@example.org")).not.toBe(
+      blindIndex("ada@example.org", "user:email", "email")
+    );
   });
 });

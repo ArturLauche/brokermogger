@@ -21,6 +21,7 @@ import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import { listOwnedRequests, getOwnedRequestChoice } from "@/lib/db/repositories/requests";
 import { listEvidence } from "@/lib/evidence/service";
+import { getEffectiveFairUse } from "@/lib/config/runtimeSettings";
 import { formatIsoDate } from "@/lib/format/datetime";
 import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
@@ -57,6 +58,7 @@ export default async function EvidencePage({
 }) {
   const actor = await requireActorOrRedirect();
   const params = await searchParams;
+  const fairUse = await getEffectiveFairUse(actor.userId);
   const selection = await readListResult(
     params.requestId
       ? getOwnedRequestChoice(actor, params.requestId).catch((error) => {
@@ -356,6 +358,7 @@ export default async function EvidencePage({
         </div>
         <EvidenceUploadForm
           profileName={profile?.displayName ?? ""}
+          dailyUploadLimit={fairUse.evidenceUploadsPerDay}
           key={`${params.requestCursor ?? ""}:${params.requestSearch ?? ""}:${params.requestId ?? ""}:${page.total}:${page.items[0]?.id ?? ""}`}
           requestId={selected?.id ?? ""}
           requests={requests.map((request) => ({

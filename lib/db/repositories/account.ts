@@ -37,7 +37,7 @@ export const accountSettingsSchema = z.object({
   timezone: timezoneSchema,
 });
 export async function updateOwnedAccount(actor: ActorContext, raw: unknown) {
-  requirePermission(actor, "account:read", { ownerUserId: actor.userId });
+  requirePermission(actor, "account:update", { ownerUserId: actor.userId });
   const input = parseWithSchema(accountSettingsSchema, raw);
   return prisma.$transaction(async (tx) => {
     await lockActiveAccount(tx, actor.userId);
@@ -50,7 +50,7 @@ export async function updateOwnedAccount(actor: ActorContext, raw: unknown) {
 }
 
 export async function revokeSession(actor: ActorContext, sessionId: string) {
-  requirePermission(actor, "account:read", { ownerUserId: actor.userId });
+  requirePermission(actor, "account:session:revoke", { ownerUserId: actor.userId });
   return prisma.session.deleteMany({
     where: { id: sessionId, userId: actor.userId },
   });

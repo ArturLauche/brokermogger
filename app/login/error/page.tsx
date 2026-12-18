@@ -11,28 +11,9 @@ import Link from "next/link";
 import { SignInFrame } from "@/components/layout/sign-in";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { anonymousAuditActor, recordAudit } from "@/lib/audit/service";
-import { readRequestContext } from "@/lib/auth/requestContext";
+import { isLoginErrorThrottled } from "@/lib/auth/loginErrorRateLimit";
 import { env } from "@/lib/config/env";
 import { isPlaceholderSecurityContact } from "@/lib/config/site";
-import { createLogger } from "@/lib/observability/logger";
-import { consumePolicy, loginErrorPerIp } from "@/lib/rateLimit";
-
-const log = createLogger("auth.login_error");
-const LOGIN_ERROR_AUDIT_WINDOW_MS = 60_000;
-const MAX_LOGIN_ERROR_AUDIT_KEYS = 1_000;
-const recentLoginErrorAudits = new Map<string, number>();
-
-function shouldAuditLoginErrorLimit(key: string, now = Date.now()): boolean {
-  const last = recentLoginErrorAudits.get(key);
-  if (last !== undefined && now - last < LOGIN_ERROR_AUDIT_WINDOW_MS) return false;
-  if (recentLoginErrorAudits.size >= MAX_LOGIN_ERROR_AUDIT_KEYS) {
-    const oldest = recentLoginErrorAudits.keys().next().value;
-    if (oldest !== undefined) recentLoginErrorAudits.delete(oldest);
-  }
-  recentLoginErrorAudits.set(key, now);
-  return true;
-}
 
 export const metadata: Metadata = {
   title: "Sign in did not work",
@@ -88,55 +69,6 @@ function explain(code: string | undefined): ErrorExplanation {
   }
 }
 
-/**
- * Counts a failed sign in attempt per network. Repeated invalid tokens all land
- * on this page, so this is the cheapest place to slow down guessing. Returns
- * true when the network is over the limit.
- */
-const KNOWN_AUTH_ERROR_CODES = new Set(["Verification", "AccessDenied", "Configuration"]);
-
-function normalizeAuthErrorCode(code: unknown): string {
-  return typeof code === "string" && KNOWN_AUTH_ERROR_CODES.has(code) ? code : "unknown";
-}
-
-async function countFailedAttempt(code: string | undefined): Promise<boolean> {
-  const safeCode = normalizeAuthErrorCode(code);
-  const context = await readRequestContext();
-  const decision = await consumePolicy(
-    loginErrorPerIp,
-    context.ipHash ?? "unknown-network"
-  );
-
-  if (decision.allowed) {
-    return false;
-  }
-
-  const subject = context.ipHash ?? "unknown-network";
-  log.warn(
-    { policy: loginErrorPerIp.name, authErrorCode: safeCode },
-    "Login error page rate limit exceeded"
-  );
-  if (shouldAuditLoginErrorLimit(subject)) {
-    await recordAudit({
-      actor: anonymousAuditActor(context.requestId, {
-        ipHash: context.ipHash,
-        userAgentHash: context.userAgentHash,
-      }),
-      action: "system.rate_limit_hit",
-      resourceType: "instance",
-      outcome: "DENIED",
-      reason: "Too many failed sign in attempts from one network.",
-      metadata: {
-        policy: loginErrorPerIp.name,
-        authErrorCode: safeCode,
-        retryAfterSeconds: decision.retryAfterSeconds,
-      },
-    });
-  }
-
-  return true;
-}
-
 export default async function LoginErrorPage({
   searchParams,
 }: {
@@ -145,7 +77,9 @@ export default async function LoginErrorPage({
   const { error: rawError } = await searchParams;
   const error = typeof rawError === "string" ? rawError : undefined;
   const explanation = explain(error);
-  const throttled = await countFailedAttempt(error);
+  // Read-only: failed verifications are counted on the Auth.js callback
+  // redirect, never on page views, so this page cannot burn a network budget.
+  const throttled = await isLoginErrorThrottled();
 
   return (
     <SignInFrame title={explanation.title} description={explanation.detail}>

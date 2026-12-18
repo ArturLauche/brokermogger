@@ -58,6 +58,7 @@ describe("cookie policy", () => {
   it("uses prefixed, secure names as soon as the instance runs over https", () => {
     vi.stubEnv("APP_ENV", "staging");
     vi.stubEnv("APP_BASE_URL", "https://desk.example.org");
+    vi.stubEnv("AUTH_SECRET", "staging-secret-value-0123456789abcdef0123456789");
     resetEnvCacheForTests();
 
     expect(secureCookiesEnabled()).toBe(true);

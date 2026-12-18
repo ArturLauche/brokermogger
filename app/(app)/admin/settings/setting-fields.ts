@@ -2,7 +2,7 @@ import type { RuntimeSettingName } from "@/lib/config/runtimeSettings";
 
 export type SettingField = {
   label: string;
-  unit?: "days" | "months" | "hours" | "requests" | "emails" | "follow-ups";
+  unit?: "days" | "months" | "hours" | "requests" | "emails" | "follow-ups" | "files";
   description?: string;
 };
 
@@ -42,6 +42,12 @@ export const fields = {
   fairUseAccountAgeHoursForBulk: {
     label: "Minimum account age for bulk creation",
     unit: "hours",
+  },
+  fairUseEvidenceUploadsPerDay: {
+    label: "Evidence uploads per account per day",
+    unit: "files",
+    description:
+      "Caps user-initiated evidence uploads each UTC day. Generated reports and exports do not count.",
   },
   followUpDeadlineWarningDays: { label: "Deadline warning lead time", unit: "days" },
   followUpFirstReminderDays: {
