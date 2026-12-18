@@ -59,18 +59,22 @@ header; you name that header in step 2.
    docker compose -f docker-compose.prod.yml logs --tail=100 migrate app worker
    ```
 
-   The `migrate` container applies pending migrations and must exit
-   successfully before `app` and `worker` start.
+   The `migrate` container applies pending migrations, and the `catalogue`
+   container automatically syncs the reviewed production catalogue
+   (jurisdictions, legal rules, localized request templates, system settings and
+   verified real-broker manual routes) before `app` and `worker` start. It is
+   idempotent, preserves operator edits, and never installs demo users or
+   fictional brokers.
 
 4. Open `https://<host>/admin/setup` and sign in with a magic link. Use an
    address listed in `INSTANCE_ADMIN_EMAILS`; that account is promoted to
    instance admin when it is created at first sign-in.
 
-5. On the setup page, click **Install reviewed catalogue**. The installation
-   adds the reviewed production catalogue (jurisdictions, legal rules, request
-   templates, system settings and the verified real-broker routes) and is
-   idempotent: repeating it changes nothing. Demo users and fictional brokers
-   are never installed by this path.
+5. On the setup page, confirm the reviewed catalogue status (or click
+   **Install reviewed catalogue** after an upgrade to apply any new entries on
+   demand). You can also run `npm run db:install-catalogue -- --apply` directly
+   against a migrated database. Demo users and fictional brokers are never
+   installed by this path.
 
 6. Read the **Request readiness by region** matrix on the same page. It lists
    one row per active jurisdiction and supported request type with its status,

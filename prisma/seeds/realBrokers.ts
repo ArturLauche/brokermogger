@@ -108,7 +108,7 @@ export function sourcedBrokerSeedData(
     },
     contactMethods: {
       create: {
-        type: postal ? "POSTAL" : "PRIVACY_PORTAL_URL",
+        type: postal ? "POSTAL" : (entry.contactType ?? ("PRIVACY_PORTAL_URL" as const)),
         value: postal ? entry.postalAddress : entry.portalUrl,
         label: postal
           ? "Published postal address for privacy requests"

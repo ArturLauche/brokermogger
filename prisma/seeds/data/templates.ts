@@ -26,6 +26,7 @@ import {
   GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY,
 } from "@/lib/brokers/requirements";
 import { POSTAL_REPLY_PURPOSE } from "@/lib/requests/postalReply";
+import { createLocalizedGenericTemplates } from "./localized-templates";
 
 export interface RequestTemplateVersionSeed {
   version: number;
@@ -1367,4 +1368,5 @@ Please reply in writing to {{reply.address}} and confirm from which date the wit
 ${footer()}`
     ),
   },
+  ...createLocalizedGenericTemplates(),
 ];

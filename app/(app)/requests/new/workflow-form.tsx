@@ -28,6 +28,12 @@ import {
   REQUEST_CHANNEL_LABELS,
 } from "@/lib/requests/labels";
 import { readGoal, REQUEST_GOALS } from "@/lib/requests/goals";
+import {
+  normalizeTemplateLocale,
+  SUPPORTED_TEMPLATE_LOCALES,
+  TEMPLATE_LOCALE_META,
+  type TemplateLocale,
+} from "@/lib/templates/locales";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import type { BrokerChoice, BrokerChoiceMode } from "@/lib/brokers/choices";
 import { PRIVATE_POSTAL_REPLY } from "@/lib/requests/replyContactChoice";
@@ -94,6 +100,9 @@ export function WorkflowForm({
     initialActionState(initial)
   );
   const [requestType, setOptimisticType] = useOptimistic(initial.requestType);
+  const [documentLocale, setDocumentLocale] = useState<TemplateLocale>(() =>
+    normalizeTemplateLocale(initial.documentLocale)
+  );
   const goal = readGoal(requestType);
   const [initialIdentifierIds] = useState(
     initial.identifierIds.split(",").filter(Boolean)
@@ -768,6 +777,34 @@ export function WorkflowForm({
               />
             </fieldset>
           )}
+
+          <div className="space-y-2">
+            <Label htmlFor="document-locale">Request letter language</Label>
+            <select
+              id="document-locale"
+              name="documentLocale"
+              value={documentLocale}
+              onChange={(event) =>
+                setDocumentLocale(normalizeTemplateLocale(event.target.value))
+              }
+              disabled={pending}
+              aria-describedby="document-locale-hint"
+              className="min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9"
+            >
+              {SUPPORTED_TEMPLATE_LOCALES.map((code) => (
+                <option key={code} value={code}>
+                  {TEMPLATE_LOCALE_META[code].label}
+                </option>
+              ))}
+            </select>
+            <p
+              id="document-locale-hint"
+              className="text-[13px] leading-5 text-muted-foreground"
+            >
+              Choose the language for the drafted request independently of the app
+              interface language. {TEMPLATE_LOCALE_META[documentLocale].reviewNote}
+            </p>
+          </div>
 
           <div className="space-y-3 border-t pt-4">
             <div id="workflow-summary" className="space-y-1 text-[13px] leading-5">

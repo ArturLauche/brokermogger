@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
-import { normalizeUsState, US_STATES } from "@/lib/jurisdiction/locations";
+import {
+  CA_PROVINCES,
+  normalizeCanadaProvince,
+  normalizeUsState,
+  US_STATES,
+} from "@/lib/jurisdiction/locations";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError } from "./form-feedback";
@@ -19,8 +24,10 @@ export function LocationFields({
   resetKey?: string | number | undefined;
 }) {
   const [country, setCountry] = useState(countryCode);
-  const [selectedState, setSelectedState] = useState(
-    () => normalizeUsState(region) ?? ""
+  const [selectedState, setSelectedState] = useState(() =>
+    countryCode === "CA"
+      ? (normalizeCanadaProvince(region) ?? "")
+      : (normalizeUsState(region) ?? "")
   );
   const [prevProps, setPrevProps] = useState({ countryCode, region, resetKey });
 
@@ -31,7 +38,11 @@ export function LocationFields({
   ) {
     setPrevProps({ countryCode, region, resetKey });
     setCountry(countryCode);
-    setSelectedState(normalizeUsState(region) ?? "");
+    setSelectedState(
+      countryCode === "CA"
+        ? (normalizeCanadaProvince(region) ?? "")
+        : (normalizeUsState(region) ?? "")
+    );
   }
 
   return (
@@ -48,6 +59,10 @@ export function LocationFields({
             if (nextCountry === "US") {
               setSelectedState(
                 nextCountry === countryCode ? (normalizeUsState(region) ?? "") : ""
+              );
+            } else if (nextCountry === "CA") {
+              setSelectedState(
+                nextCountry === countryCode ? (normalizeCanadaProvince(region) ?? "") : ""
               );
             }
           }}
@@ -69,7 +84,9 @@ export function LocationFields({
         <Label htmlFor="region">
           {country === "US"
             ? "State or District of Columbia"
-            : "State or region (optional)"}
+            : country === "CA"
+              ? "Province or territory (optional)"
+              : "State or region (optional)"}
         </Label>
         {country === "US" ? (
           <select
@@ -84,6 +101,23 @@ export function LocationFields({
           >
             <option value="">Select a state</option>
             {Object.entries(US_STATES).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : country === "CA" ? (
+          <select
+            id="region"
+            name="region"
+            value={selectedState}
+            onChange={(event) => setSelectedState(event.target.value)}
+            aria-invalid={Boolean(error)}
+            aria-describedby="region-error"
+            className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
+          >
+            <option value="">All Canada (federal PIPEDA)</option>
+            {Object.entries(CA_PROVINCES).map(([code, name]) => (
               <option key={code} value={code}>
                 {name}
               </option>

@@ -23,7 +23,7 @@ import type {
   ProfileLocation,
 } from "@/lib/jurisdiction/types";
 import { primaryRuleForType, resolveJurisdiction } from "@/lib/jurisdiction/resolve";
-import { brokerCategorySchema } from "@/lib/validation/enums";
+import { brokerCategorySchema, requestChannelSchema } from "@/lib/validation/enums";
 import { z } from "zod";
 import {
   pageInputSchema,
@@ -160,12 +160,14 @@ export async function findPublishedTemplate(
     requestType: RequestType;
     jurisdictionId: string | null;
     channel?: RequestChannel;
+    locale?: string | undefined;
     germanyPostalSuppressionPilot?: boolean;
     germanyPostalRight?: GermanyPostalRight | undefined;
   },
   db: TemplateReader = prisma
 ) {
   const channel = input.channel ?? "EMAIL";
+  const locale = input.locale?.trim().toLowerCase() || "en";
   const allowPilotTemplate =
     input.germanyPostalSuppressionPilot &&
     input.jurisdictionId &&
@@ -187,11 +189,18 @@ export async function findPublishedTemplate(
     if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
     if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
   }
-  const selected = await readPublishedTemplate(db, {
+  const baseScope: Prisma.RequestTemplateWhereInput = {
     requestType: input.requestType,
     OR: templateScopes(input.jurisdictionId, channel),
     ...(excluded.length ? { NOT: excluded } : {}),
-  });
+  };
+  let selected = await readPublishedTemplate(db, baseScope, locale);
+  if (!selected && locale !== "en") {
+    selected = await readPublishedTemplate(db, baseScope, "en");
+  }
+  if (!selected) {
+    selected = await readPublishedTemplate(db, baseScope);
+  }
   if (!allowPilotTemplate) return selected;
   // The pilot letter takes precedence only over the shipped generic fallback.
   if (
@@ -214,14 +223,18 @@ export async function findPublishedTemplate(
 
 async function readPublishedTemplate(
   db: TemplateReader,
-  scope: Prisma.RequestTemplateWhereInput
+  scope: Prisma.RequestTemplateWhereInput,
+  locale?: string
 ) {
+  const versionFilter: Prisma.RequestTemplateVersionWhereInput = locale
+    ? { status: "PUBLISHED", locale }
+    : { status: "PUBLISHED" };
   const template = await db.requestTemplate.findFirst({
     where: {
       ...scope,
       isActive: true,
       deletedAt: null,
-      versions: { some: { status: "PUBLISHED" } },
+      versions: { some: versionFilter },
     },
     // Match templateScopes in a single bounded read. There is at most one
     // specific jurisdiction and one non-email channel. PostgreSQL declares
@@ -235,7 +248,7 @@ async function readPublishedTemplate(
     ],
     include: {
       versions: {
-        where: { status: "PUBLISHED" },
+        where: versionFilter,
         orderBy: { version: "desc" },
         take: 1,
       },
@@ -382,6 +395,7 @@ export async function selectBrokerChoiceContext(
 const directoryListSchema = pageInputSchema.extend({
   jurisdictionId: entityIdSchema.optional(),
   category: z.union([z.literal("all"), brokerCategorySchema]).default("all"),
+  channel: z.union([z.literal("all"), requestChannelSchema]).default("all"),
   search: z.string().trim().max(100).default(""),
 });
 
@@ -391,6 +405,7 @@ const DIRECTORY_SELECT = {
   createdAt: true,
   legalName: true,
   tradingNames: true,
+  websiteUrl: true,
   category: true,
   isActive: true,
   isDemoData: true,
@@ -422,14 +437,40 @@ export async function listEligibleContextsForBroker(
 function directoryFilters(
   input: z.infer<typeof directoryListSchema>
 ): Prisma.BrokerWhereInput {
+  const channelContactTypes =
+    input.channel === "WEB_FORM"
+      ? (["WEB_FORM", "PRIVACY_PORTAL_URL"] as const)
+      : input.channel === "EMAIL"
+        ? (["EMAIL"] as const)
+        : input.channel === "POSTAL"
+          ? (["POSTAL"] as const)
+          : input.channel === "API"
+            ? (["API"] as const)
+            : input.channel === "DROP"
+              ? (["DROP_PLATFORM"] as const)
+              : null;
+
   return {
     deletedAt: null,
     ...(input.category !== "all" ? { category: input.category } : {}),
+    ...(channelContactTypes
+      ? {
+          contactMethods: {
+            some: {
+              deletedAt: null,
+              isActive: true,
+              type: { in: [...channelContactTypes] },
+            },
+          },
+        }
+      : {}),
     ...(input.search
       ? {
           OR: [
             { legalName: { contains: input.search, mode: "insensitive" } },
             { slug: { contains: input.search, mode: "insensitive" } },
+            { websiteUrl: { contains: input.search, mode: "insensitive" } },
+            { tradingNames: { has: input.search } },
           ],
         }
       : {}),
@@ -477,6 +518,7 @@ export async function availableBrokerChoices(
   const choices = contexts.map((context) => {
     let count = 0;
     let reviewDue = 0;
+    const channelCounts: Partial<Record<RequestChannel, number>> = {};
     const examples: {
       name: string;
       channel: RequestChannel;
@@ -488,10 +530,12 @@ export async function availableBrokerChoices(
       if (match) {
         count++;
         if (match.sourceReviewDue) reviewDue++;
+        const channel = selectRequestDelivery(row).channel;
+        channelCounts[channel] = (channelCounts[channel] ?? 0) + 1;
         if (examples.length < 3)
           examples.push({
             name: row.legalName,
-            channel: selectRequestDelivery(row).channel,
+            channel,
             reviewDue: match.sourceReviewDue,
             requirement:
               match.postalRightMatchingDetail === "companyName"
@@ -504,7 +548,7 @@ export async function availableBrokerChoices(
           });
       }
     }
-    return { type: context.requestType, count, reviewDue, examples };
+    return { type: context.requestType, count, reviewDue, channelCounts, examples };
   });
   return { choices, truncated };
 }

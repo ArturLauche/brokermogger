@@ -88,7 +88,9 @@ export async function seedRequestTemplates(
           jurisdictionId,
           isActive: true,
           deletedAt: null,
-          versions: { some: { status: "PUBLISHED" } },
+          versions: {
+            some: { status: "PUBLISHED", locale: template.version.locale },
+          },
         },
         select: { id: true },
       }));

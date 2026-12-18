@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { RequestType } from "@prisma/client";
 import { entityIdSchema } from "@/lib/validation/ids";
+import { SUPPORTED_TEMPLATE_LOCALES } from "@/lib/templates/locales";
 import { MAX_BROKERS_PER_WORKFLOW } from "./fairUse";
 
 /** Later correspondence must use the existing request's history and consent. */
@@ -37,6 +38,7 @@ export const workflowSchema = z.object({
     .max(100)
     .transform((ids) => [...new Set(ids)]),
   replyContactId: entityIdSchema.optional(),
+  documentLocale: z.enum(SUPPORTED_TEMPLATE_LOCALES).optional(),
 });
 
 export function applicableInitialTypes(

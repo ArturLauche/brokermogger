@@ -23,6 +23,7 @@ import {
   REQUEST_TEMPLATES as DEFAULT_REQUEST_TEMPLATES,
 } from "@/prisma/seeds/data/templates";
 import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
+import { SUPPORTED_TEMPLATE_LOCALES } from "@/lib/templates/locales";
 
 const REQUEST_TEMPLATES = [
   ...DEFAULT_REQUEST_TEMPLATES,
@@ -57,13 +58,35 @@ describe("request template seed data", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("provides a generic template for every request type", () => {
+  it("provides a generic English template for every request type and localized variants for initial types", () => {
     for (const requestType of ALL_REQUEST_TYPES) {
-      const generic = REQUEST_TEMPLATES.filter(
+      const genericEn = REQUEST_TEMPLATES.filter(
         (template) =>
-          template.requestType === requestType && template.jurisdictionCode === undefined
+          template.requestType === requestType &&
+          template.jurisdictionCode === undefined &&
+          template.version.locale === "en"
       );
-      expect(generic.length, `missing generic template for ${requestType}`).toBe(1);
+      expect(
+        genericEn.length,
+        `missing generic English template for ${requestType}`
+      ).toBe(1);
+    }
+
+    const localizedLocales = SUPPORTED_TEMPLATE_LOCALES.filter((l) => l !== "en");
+    const initialTypes = ALL_REQUEST_TYPES.slice(0, 7);
+    for (const locale of localizedLocales) {
+      for (const requestType of initialTypes) {
+        const genericLocale = REQUEST_TEMPLATES.filter(
+          (template) =>
+            template.requestType === requestType &&
+            template.jurisdictionCode === undefined &&
+            template.version.locale === locale
+        );
+        expect(
+          genericLocale.length,
+          `missing generic ${locale} template for ${requestType}`
+        ).toBe(1);
+      }
     }
   });
 
@@ -140,7 +163,9 @@ describe("request template seed data", () => {
       expect(body, `${template.key} misses the request type`).toContain(
         "{{request.type}}"
       );
-      expect(body, `${template.key} misses a confirmation request`).toMatch(/confirm/i);
+      expect(body, `${template.key} misses a confirmation request`).toMatch(
+        /confirm|bestätig|conferm|bevestig|potwierdz/i
+      );
     }
   });
 
@@ -191,7 +216,7 @@ describe("request template seed data", () => {
     }
   });
 
-  it("uses English version 1 and keeps new future state letters as drafts", () => {
+  it("uses supported locales at version 1 and keeps new future state letters as drafts", () => {
     const futureCodes = FUTURE_US_PRIVACY_PACKS.map((pack) => `US-${pack.region}`);
     for (const template of REQUEST_TEMPLATES) {
       expect(template.version.version).toBe(1);
@@ -200,7 +225,12 @@ describe("request template seed data", () => {
           ? "DRAFT"
           : "PUBLISHED"
       );
-      expect(template.version.locale).toBe("en");
+      expect(SUPPORTED_TEMPLATE_LOCALES as readonly string[]).toContain(
+        template.version.locale
+      );
+      if (template.version.locale !== "en") {
+        expect(template.version.changeNotes.toLowerCase()).toContain("unreviewed");
+      }
       expect(["EMAIL", "DROP", "POSTAL"]).toContain(template.channel);
       expect(template.isActive).toBe(true);
     }

@@ -78,6 +78,29 @@ services:
         condition: service_healthy
     restart: "no"
 
+  catalogue:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL using postgres as the host, URL-encoded credentials and an explicit sslmode (sslmode=disable for this private network)}
+    command:
+      [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/install-catalogue.ts",
+        "--apply",
+        "--allow-conflicts",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   app:
     build:
       context: .
@@ -104,6 +127,8 @@ services:
       postgres:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      catalogue:
         condition: service_completed_successfully
 
   worker:

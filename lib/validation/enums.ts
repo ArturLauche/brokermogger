@@ -69,4 +69,12 @@ export const brokerCategorySchema = z.enum([
   "RISK_IDENTITY_FRAUD",
 ]);
 
+export const requestChannelSchema = z.enum([
+  "EMAIL",
+  "WEB_FORM",
+  "POSTAL",
+  "API",
+  "DROP",
+]);
+
 export const householdConsentDecisionSchema = z.enum(["agree", "decline"]);

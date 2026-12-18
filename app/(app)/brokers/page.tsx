@@ -3,17 +3,7 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { StatusBadge } from "@/components/common/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { resolveActiveProfileForRequest } from "@/app/_lib/active-profile";
 import { requireActorOrRedirect } from "@/lib/auth";
 import {
@@ -28,14 +18,16 @@ import {
   BROKER_CHOICE_LABELS,
   MORE_BROKER_CHOICES,
   NO_RECOMMENDED_BROKERS,
+  REQUEST_CHANNEL_LABELS,
   REQUEST_TYPE_LABELS,
 } from "@/lib/requests/labels";
 import { ListNavigation } from "@/components/common/list-navigation";
 import { ListFilters } from "@/components/common/list-filters";
 import { ListResultSummary } from "@/components/common/list-result-summary";
-import { brokerCategorySchema } from "@/lib/validation/enums";
+import { brokerCategorySchema, requestChannelSchema } from "@/lib/validation/enums";
 import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
+import { BrokerBatchTable } from "./broker-batch-table";
 
 export const metadata = { title: "Brokers" };
 export const dynamic = "force-dynamic";
@@ -46,6 +38,7 @@ export default async function BrokersPage({
   searchParams: Promise<{
     search?: string;
     category?: string;
+    channel?: string;
     cursor?: string;
     type?: string;
     view?: string;
@@ -93,6 +86,7 @@ export default async function BrokersPage({
   const filters = {
     search: params.search,
     category: params.category,
+    channel: params.channel,
     type: context?.requestType ?? params.type,
     view: reviewing ? "review" : undefined,
   };
@@ -138,7 +132,7 @@ export default async function BrokersPage({
           <p className="text-muted-foreground">
             {reviewing
               ? "Inspect recorded sources and instructions. Fictional entries are labelled Demo."
-              : "These methods match the selected request and location. Review each message before approval. An available method does not guarantee delivery."}
+              : "These methods match the selected request and location. Select one or more brokers to prepare drafts together. Review each message before approval."}
           </p>
         </div>
         <Link
@@ -152,7 +146,7 @@ export default async function BrokersPage({
       <ListFilters
         path="/brokers"
         prefix="broker-directory"
-        searchLabel="Broker name"
+        searchLabel="Broker, brand, or domain"
         values={filters}
         hidden={{ view: filters.view, type: reviewing ? filters.type : undefined }}
         resetHref={reviewing ? "/brokers?view=review" : "/brokers"}
@@ -169,6 +163,17 @@ export default async function BrokersPage({
                 },
               ]
             : []),
+          {
+            name: "channel",
+            label: "Submission method",
+            options: [
+              { value: "all", label: "All methods" },
+              ...requestChannelSchema.options.map((value) => ({
+                value,
+                label: REQUEST_CHANNEL_LABELS[value],
+              })),
+            ],
+          },
           {
             name: "category",
             label: "Category",
@@ -197,7 +202,7 @@ export default async function BrokersPage({
           }
           description={
             reviewing
-              ? "Try changing the search or category."
+              ? "Try changing the search, submission method, or category."
               : !initialContext
                 ? emptyReason
                 : !context
@@ -210,82 +215,27 @@ export default async function BrokersPage({
           }
         />
       ) : (
-        <Table scrollLabel="Broker directory" reflow>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Broker and category</TableHead>
-              <TableHead>Verification</TableHead>
-              <TableHead>Submission method</TableHead>
-              {!reviewing ? <TableHead>Next step</TableHead> : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {page.items.map((broker) => (
-              <TableRow key={broker.id}>
-                <TableCell>
-                  <div className="flex flex-col items-start gap-0.5">
-                    <Link
-                      className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-current"
-                      href={`/brokers/${broker.id}`}
-                    >
-                      {broker.legalName}
-                    </Link>
-                    <p className="text-[13px] text-muted-foreground">
-                      {broker.category.replaceAll("_", " ").toLowerCase()}
-                    </p>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge
-                    kind="brokerVerification"
-                    status={broker.verificationStatus}
-                  />
-                </TableCell>
-                <TableCell>
-                  <div className="flex flex-col items-start gap-1.5">
-                    <p className="text-[13px] font-medium text-foreground">
-                      {broker.choice
-                        ? BROKER_CHOICE_LABELS[broker.choice.route]
-                        : broker.readiness.label}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {broker.isDemoData ? <Badge variant="outline">Demo</Badge> : null}
-                      {broker.productionSendingEnabled ? (
-                        <Badge>Email sending on for this broker</Badge>
-                      ) : (
-                        <Badge variant="secondary">
-                          Email sending off for this broker
-                        </Badge>
-                      )}
-                    </div>
-                    {(broker.choice?.sourceReviewDue ??
-                    broker.readiness.warnings.length > 0) ? (
-                      <p className="text-xs font-medium text-warning">
-                        Source needs a fresh check
-                      </p>
-                    ) : null}
-                  </div>
-                </TableCell>
-                {!reviewing ? (
-                  <TableCell>
-                    {" "}
-                    {broker.choice && context ? (
-                      <Button variant="outline" size="sm" asChild>
-                        <Link
-                          href={`${workflowPath}&brokers=${encodeURIComponent(broker.id)}`}
-                        >
-                          Prepare a request
-                          <span className="sr-only"> for {broker.legalName}</span>
-                          <ArrowRightIcon aria-hidden="true" className="size-3.5" />
-                        </Link>
-                      </Button>
-                    ) : null}
-                  </TableCell>
-                ) : null}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <BrokerBatchTable
+          reviewing={reviewing}
+          requestType={context?.requestType ?? null}
+          workflowPath={workflowPath}
+          items={page.items.map((broker) => ({
+            id: broker.id,
+            legalName: broker.legalName,
+            tradingNames: broker.tradingNames,
+            websiteUrl: broker.websiteUrl,
+            category: broker.category,
+            verificationStatus: broker.verificationStatus,
+            isDemoData: broker.isDemoData,
+            productionSendingEnabled: broker.productionSendingEnabled,
+            methodLabel: broker.choice
+              ? BROKER_CHOICE_LABELS[broker.choice.route]
+              : broker.readiness.label,
+            sourceReviewDue:
+              broker.choice?.sourceReviewDue ?? broker.readiness.warnings.length > 0,
+            selectable: Boolean(broker.choice && context),
+          }))}
+        />
       )}
       <ListNavigation
         path="/brokers"

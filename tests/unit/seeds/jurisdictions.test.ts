@@ -71,8 +71,18 @@ const EXPECTED_CODES = [
   "BR",
   "IN",
   "AU",
+  "NZ",
   "SG",
   "CA",
+  "CA-QC",
+  "CA-AB",
+  "CA-BC",
+  "CH",
+  "MX",
+  "AR",
+  "ZA",
+  "JP",
+  "KR",
 ];
 
 describe("jurisdiction seed data", () => {
@@ -97,9 +107,12 @@ describe("jurisdiction seed data", () => {
     }
   });
 
-  it("only sets a region for the sub national jurisdiction", () => {
+  it("only sets a region for sub-national jurisdictions", () => {
     for (const jurisdiction of JURISDICTIONS) {
-      if (jurisdiction.countryCode === "US" && jurisdiction.code !== "US-OTHER") {
+      if (
+        (jurisdiction.countryCode === "US" && jurisdiction.code !== "US-OTHER") ||
+        (jurisdiction.countryCode === "CA" && jurisdiction.code !== "CA")
+      ) {
         expect(jurisdiction.region).toBe(jurisdiction.code.slice(3));
       } else {
         expect(jurisdiction.region).toBeUndefined();

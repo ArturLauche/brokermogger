@@ -1,6 +1,6 @@
 import { IdentifierType } from "@prisma/client";
 import { z } from "zod";
-import { normalizeUsState } from "@/lib/jurisdiction/locations";
+import { normalizeCanadaProvince, normalizeUsState } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { sanitiseText } from "@/lib/security/sanitize";
 import { MAX_IDENTIFIER_VALUE_LENGTH } from "./limits";
@@ -45,9 +45,14 @@ export const profileInputSchema = z
       region:
         input.countryCode === "US"
           ? normalizeUsState(input.region ?? "")
-          : input.region
-            ? sanitiseText(input.region, { fieldName: "region", maxLength: 80 })
-            : null,
+          : input.countryCode === "CA"
+            ? (normalizeCanadaProvince(input.region ?? "") ??
+              (input.region
+                ? sanitiseText(input.region, { fieldName: "region", maxLength: 80 })
+                : null))
+            : input.region
+              ? sanitiseText(input.region, { fieldName: "region", maxLength: 80 })
+              : null,
     };
   });
 export type ProfileInput = z.infer<typeof profileInputSchema>;

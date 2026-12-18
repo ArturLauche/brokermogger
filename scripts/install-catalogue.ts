@@ -33,6 +33,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       apply: { type: "boolean" },
+      "allow-conflicts": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -67,7 +68,9 @@ async function main(): Promise<void> {
       "cli"
     );
     console.log(JSON.stringify(result, null, 2));
-    if (result.status === "conflict") process.exitCode = 2;
+    if (result.status === "conflict" && !values["allow-conflicts"]) {
+      process.exitCode = 2;
+    }
   } finally {
     await prisma.$disconnect();
   }

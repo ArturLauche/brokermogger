@@ -21,6 +21,7 @@ export type WorkflowFields = {
   brokerIds: string;
   identifierIds: string;
   replyContactId: string;
+  documentLocale: string;
 };
 export type WorkflowState = ActionState<WorkflowFields> & {
   existingRequestIds?: string[];
@@ -95,6 +96,7 @@ async function createDrafts(
     brokerIds: brokerIds.join(","),
     identifierIds: identifierIds.join(","),
     replyContactId: replyContacts[0] ?? "",
+    documentLocale: formString(formData, "documentLocale") || "en",
   };
   let result;
   try {
