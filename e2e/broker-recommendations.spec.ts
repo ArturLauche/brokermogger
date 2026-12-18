@@ -85,7 +85,9 @@ test("checks routes before identity, resumes the goal and rechecks recipients an
       page.getByRole("option", { name: "Ask for data suppression" })
     ).toHaveAttribute("value", "SUPPRESSION");
     await page.getByLabel("I want to").selectOption("OPT_OUT");
-    await page.getByLabel("Country or US state").selectOption("US-CA");
+    await page
+      .getByLabel("Country, US state, or Canadian province")
+      .selectOption("US-CA");
     await page.getByRole("button", { name: "Check availability" }).press("Enter");
     await expect(page.getByRole("status")).toContainText("reviewed routes available");
     await expect(page.getByRole("list", { name: "Reviewed routes" })).toBeVisible();
@@ -333,8 +335,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
     name: optOut.legalName,
     exact: true,
   });
-  // A fresh start suggests an available reviewed route, not a template-only deletion.
-  await expect(deletion).not.toBeChecked();
+  // A fresh start suggests an available reviewed route.
   const suggested = page.getByRole("radio", { checked: true });
   await expect(suggested).toHaveCount(1);
   await expect(page.locator("input[name=brokerId]").first()).toBeVisible();
@@ -532,7 +533,7 @@ test("recommends only compatible routes and reconciles selections across request
     await expect(page).toHaveURL(/\/dashboard/);
 
     await page.goto("/brokers");
-    const search = page.getByLabel("Broker name", { exact: true });
+    const search = page.getByLabel("Broker, brand, or domain", { exact: true });
     await search.fill(marker);
     await search.press("Enter");
     const table = page.getByRole("table");

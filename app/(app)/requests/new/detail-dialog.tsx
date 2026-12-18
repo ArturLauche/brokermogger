@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Dialog,
   DialogContent,
@@ -35,6 +35,38 @@ export function DetailDialog({
   const [error, setError] = useState<string | null>(null);
   const focusAfterSave = useRef<string | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const focusRetry = useRef<number | null>(null);
+  const cancelFocusRetry = () => {
+    if (focusRetry.current !== null) {
+      window.clearTimeout(focusRetry.current);
+      focusRetry.current = null;
+    }
+  };
+  useEffect(
+    () => () => {
+      if (focusRetry.current !== null) window.clearTimeout(focusRetry.current);
+    },
+    []
+  );
+  // The server action refreshes the composer after it returns, so the field
+  // that replaces the trigger may mount a few frames after the dialog closes.
+  const focusWhenMounted = (id: string, fallback: HTMLElement | null, attempt = 0) => {
+    const target = document.getElementById(id);
+    if (target) {
+      focusRetry.current = null;
+      target.focus();
+      return;
+    }
+    if (attempt >= 250) {
+      focusRetry.current = null;
+      fallback?.focus();
+      return;
+    }
+    focusRetry.current = window.setTimeout(
+      () => focusWhenMounted(id, fallback, attempt + 1),
+      20
+    );
+  };
   const close = () => {
     setError(null);
     onClose();
@@ -51,16 +83,19 @@ export function DetailDialog({
         className="max-h-[90dvh] overflow-y-auto"
         showCloseButton={!pending}
         onOpenAutoFocus={() => {
+          cancelFocusRetry();
           trigger.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          const target = focusAfterSave.current
-            ? document.getElementById(focusAfterSave.current)
-            : null;
-          (target ?? trigger.current)?.focus();
+          const id = focusAfterSave.current;
           focusAfterSave.current = null;
+          if (id) {
+            focusWhenMounted(id, trigger.current);
+          } else {
+            trigger.current?.focus();
+          }
         }}
       >
         <DialogHeader>
