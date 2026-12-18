@@ -7,7 +7,10 @@
  * Directory searches are not cached: the key would be unbounded free text.
  */
 import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
-import { expandShippedFallbackKeys } from "@/lib/templates/locales";
+import {
+  expandShippedFallbackKeys,
+  isShippedLocalizedGenericKey,
+} from "@/lib/templates/locales";
 import {
   hasOperatorPublication,
   selectPublishedTemplateCandidate,
@@ -278,6 +281,8 @@ export async function getInitialBrokerContext(
         channel: true,
         jurisdictionId: true,
         createdById: true,
+        updatedById: true,
+        hasOperatorPublication: true,
       },
     }),
     availableGermanyPostalRights(prisma, jurisdictionId, postalRights),
@@ -303,7 +308,14 @@ export async function getInitialBrokerContext(
     )
   );
   const templates = published.filter(
-    (row) => row !== pilotPostalTemplate && !scopedRightsTemplates.includes(row)
+    (row) =>
+      row !== pilotPostalTemplate &&
+      !scopedRightsTemplates.includes(row) &&
+      !(
+        isShippedLocalizedGenericKey(row.key) &&
+        row.createdById === null &&
+        !hasOperatorPublication(row)
+      )
   );
   const pilotPostalTemplateAvailable = Boolean(pilotPostalTemplate);
   const templatedTypes = [

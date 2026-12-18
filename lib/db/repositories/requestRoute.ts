@@ -125,10 +125,17 @@ export async function assertCurrentTemplateInTx(
   );
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(scope, 0))
     FROM unnest(${scopes}::text[]) WITH ORDINALITY AS keys(scope, position) ORDER BY position`;
+  const selectedVersion = input.templateVersionId
+    ? await tx.requestTemplateVersion.findUnique({
+        where: { id: input.templateVersionId },
+        select: { locale: true },
+      })
+    : null;
   const selection = {
     requestType,
     jurisdictionId,
     channel,
+    locale: selectedVersion?.locale,
     germanyPostalSuppressionPilot:
       germanyPostalSuppressionRoute(broker, {
         jurisdictionCode: request.jurisdiction.code,
