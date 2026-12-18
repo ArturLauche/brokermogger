@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { IdentifierType, RequestType, RequestChannel } from "@prisma/client";
 import { FieldError, FormFeedback } from "@/components/common/form-feedback";
+import { RouteNegativeState } from "@/components/common/route-negative-state";
 import { MaskedValue } from "@/components/common/masked-value";
 import { revealIdentifierAction } from "../../vault/actions";
 import { Button } from "@/components/ui/button";
@@ -403,10 +404,11 @@ export function WorkflowForm({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-sm">
-                    No request type is available for this location yet. The instance
-                    maintainer needs to add one before you can start a request here.
-                  </p>
+                  <RouteNegativeState
+                    kind="no-approved-route"
+                    headingLevel={3}
+                    detail="The instance maintainer needs to add a rule and letter before you can start a request here."
+                  />
                 )}
                 <FieldError
                   id="requestType-error"

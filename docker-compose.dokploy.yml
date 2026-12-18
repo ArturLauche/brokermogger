@@ -1,5 +1,8 @@
 # Dokploy: enable Isolated Deployments and route HTTPS to app:3000.
 # Set secrets in Dokploy's Environment tab, not in this file.
+# See the "Dokploy" section in docs/production-deployment.md for the equivalent
+# quickstart steps; scripts/bootstrap-env.sh can generate the random secrets
+# locally for pasting into the Environment tab.
 
 name: brokermogger-prod
 

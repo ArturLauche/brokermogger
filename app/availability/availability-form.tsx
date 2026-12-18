@@ -4,6 +4,10 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import {
+  CHANNEL_EXPECTATION,
+  RouteNegativeState,
+} from "@/components/common/route-negative-state";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { US_STATES } from "@/lib/jurisdiction/locations";
 import { goalPath, REQUEST_GOALS, readGoal } from "@/lib/requests/goals";
@@ -12,6 +16,7 @@ import { checkAvailability } from "./actions";
 
 const selectStyle =
   "min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9";
+
 type Result = NonNullable<Awaited<ReturnType<typeof checkAvailability>>>;
 
 export function AvailabilityForm() {
@@ -28,24 +33,6 @@ export function AvailabilityForm() {
         aria-busy={pending}
       >
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="goal">I want to</Label>
-          <select
-            className={selectStyle}
-            id="goal"
-            name="type"
-            required
-            value={goal}
-            onChange={(event) => setGoal(event.target.value)}
-          >
-            <option value="">Choose a goal</option>
-            {Object.entries(REQUEST_GOALS).map(([type, label]) => (
-              <option value={type} key={type}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="min-w-0 space-y-2">
           <Label htmlFor="area">Country or US state</Label>
           <select
             className={selectStyle}
@@ -54,6 +41,7 @@ export function AvailabilityForm() {
             required
             value={area}
             onChange={(event) => setArea(event.target.value)}
+            aria-describedby="area-hint"
           >
             <option value="">Choose a location</option>
             {Object.entries(COUNTRY_NAMES)
@@ -72,6 +60,32 @@ export function AvailabilityForm() {
               ))}
             </optgroup>
           </select>
+          <p id="area-hint" className="text-sm text-muted-foreground">
+            Start with where you live. This only resolves the reviewed catalogue for that
+            region.
+          </p>
+        </div>
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor="goal">I want to</Label>
+          <select
+            className={selectStyle}
+            id="goal"
+            name="type"
+            required
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
+            aria-describedby="goal-hint"
+          >
+            <option value="">Choose a goal</option>
+            {Object.entries(REQUEST_GOALS).map(([type, label]) => (
+              <option value={type} key={type}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <p id="goal-hint" className="text-sm text-muted-foreground">
+            Then choose what you want to do, in everyday words.
+          </p>
         </div>
         <Button type="submit" className="w-fit max-w-full" disabled={pending}>
           {pending ? "Checking…" : "Check availability"}
@@ -91,17 +105,13 @@ function AvailabilityResult({ result }: { result: Result }) {
     return (
       <p>We couldn’t check the catalogue. Try again before entering personal details.</p>
     );
-  if (result.kind !== "ready")
-    return (
-      <p>
-        This location is not set up here. No other location’s rules have been substituted.
-      </p>
-    );
+  if (result.kind !== "ready") return <RouteNegativeState kind="unsupported-region" />;
   const selected = result.choices.find(({ type }) => type === result.type);
   const alternatives = result.choices.filter(
     ({ type, count }) => type !== result.type && count > 0
   );
   const count = selected?.count ?? 0;
+  const noRoute = !selected || count === 0;
   return (
     <section className="space-y-4" aria-labelledby="availability-heading">
       <div className="space-y-1">
@@ -132,6 +142,11 @@ function AvailabilityResult({ result }: { result: Result }) {
             : ""}
         </p>
       </div>
+      {noRoute ? (
+        // The existing practice button below already covers the case where
+        // fictional brokers exist, so no second practice link is rendered here.
+        <RouteNegativeState kind="no-approved-route" headingLevel={3} />
+      ) : null}
       {result.voluntary && (
         <p className="text-sm">
           Voluntary requests only. No state-specific right is assumed.
@@ -147,6 +162,9 @@ function AvailabilityResult({ result }: { result: Result }) {
                   {REQUEST_CHANNEL_LABELS[example.channel]}
                 </span>
               </div>
+              <p className="text-muted-foreground">
+                {CHANNEL_EXPECTATION[example.channel]}
+              </p>
               {example.requirement && <p>{example.requirement}</p>}
               {example.reviewDue && <p>Source review due</p>}
             </li>

@@ -1,6 +1,11 @@
 import Link from "next/link";
+import type { RequestChannel, RequestType } from "@prisma/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/common/page-header";
+import {
+  CHANNEL_EXPECTATION,
+  RouteNegativeState,
+} from "@/components/common/route-negative-state";
 import { StatusBadge } from "@/components/common/status-badge";
 import { ExternalLink } from "@/components/common/external-link";
 import { getWorkspaceProfileForRender } from "@/app/_lib/active-profile";
@@ -8,13 +13,15 @@ import { requireActorOrRedirect } from "@/lib/auth";
 import { requireAccessSuggestion } from "@/lib/db/repositories/accessSuggestions";
 import { getOwnedComposerProfile } from "@/lib/db/repositories/profiles";
 import {
+  availableBrokerChoices,
+  brokerEmailEnabled,
   getInitialBrokerContext,
   listBrokersForChoice,
   listEligibleContextsForBroker,
   suggestedRequestType,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
-import { goalPath } from "@/lib/requests/goals";
+import { goalPath, readGoal, REQUEST_GOALS } from "@/lib/requests/goals";
 import { getGenerationBudget } from "@/lib/db/repositories/requestGeneration";
 import { hasRequestIdentity } from "@/lib/requests/identity";
 import { assertCurrentProfileConsent } from "@/lib/consent/current";
@@ -236,12 +243,29 @@ export default async function NewRequestPage({
         );
     return { suggested, context, result };
   }
-  const [{ suggested, context, result }, budget] = await Promise.all([
-    readDirectory(),
-    getGenerationBudget(actor),
-  ]);
+  const [{ suggested, context, result }, budget, waysChoice, emailSending] =
+    await Promise.all([
+      readDirectory(),
+      getGenerationBudget(actor),
+      access ? null : availableBrokerChoices(initialContext, mode),
+      access || mode === "practice" ? null : brokerEmailEnabled(),
+    ]);
   if (!result.ok)
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
+  // Early summary of the usable ways, derived read-only from the same
+  // catalogue scan the composer uses. One extra bounded scan; the fresh-visit
+  // suggestion keeps its own scan inside suggestedRequestType.
+  const waysSummary: {
+    type: RequestType;
+    count: number;
+    channels: RequestChannel[];
+  }[] = (waysChoice?.choices ?? [])
+    .filter((choice) => choice.count > 0)
+    .map((choice) => ({
+      type: choice.type,
+      count: choice.count,
+      channels: [...new Set(choice.examples.map((example) => example.channel))],
+    }));
   const directory = result.value;
   const brokers = [
     ...new Map(
@@ -338,6 +362,73 @@ export default async function NewRequestPage({
             </ul>
           </AlertDescription>
         </Alert>
+      ) : null}
+      {!access && waysSummary.length > 0 ? (
+        <section
+          aria-labelledby="ways-heading"
+          className="min-w-0 space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+        >
+          <h2
+            id="ways-heading"
+            className="font-heading text-base font-semibold tracking-[-0.01em]"
+          >
+            Ways you can use
+          </h2>
+          <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+            These reviewed ways match your profile location
+            {mode === "practice" ? " in practice mode" : ""}. Preparing a draft sends
+            nothing: you approve each email separately, and you submit manual routes
+            yourself. A downloaded letter is never marked as sent.
+          </p>
+          <ul className="min-w-0 divide-y border-y text-sm">
+            {waysSummary.map((way) => {
+              const wayGoal = readGoal(way.type);
+              return (
+                <li key={way.type} className="min-w-0 py-2.5">
+                  <p className="font-medium">
+                    {wayGoal ? (
+                      REQUEST_GOALS[wayGoal]
+                    ) : (
+                      <span className="capitalize">{REQUEST_TYPE_LABELS[way.type]}</span>
+                    )}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {way.count} reviewed {way.count === 1 ? "route" : "routes"}
+                    {way.channels.length
+                      ? ` · ${way.channels
+                          .map((channel) => CHANNEL_EXPECTATION[channel])
+                          .join(" ")}`
+                      : ""}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+          {emailSending === false ? (
+            <RouteNegativeState
+              kind="sending-disabled"
+              headingLevel={3}
+              showDirectoryLink={false}
+            />
+          ) : null}
+        </section>
+      ) : null}
+      {!access && waysSummary.length === 0 && types.length > 0 ? (
+        // When no reviewed way exists, the composer explains the gap and, when
+        // automatic sending is off, says so next to it. The ways section above
+        // renders the same sending notice when ways exist. The form renders its
+        // own inline state only when no request type exists at all, so at most
+        // one no-approved-route state is visible per page.
+        <>
+          <RouteNegativeState kind="no-approved-route" />
+          {emailSending === false ? (
+            <RouteNegativeState
+              kind="sending-disabled"
+              headingLevel={3}
+              showDirectoryLink={false}
+            />
+          ) : null}
+        </>
       ) : null}
       <WorkflowForm
         key={`${profile.id}:${resolved.jurisdiction.id}:${access?.item.route ?? ""}`}

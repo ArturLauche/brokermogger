@@ -21,8 +21,10 @@ export default function AvailabilityPage() {
           What can I do here?
         </h1>
         <p className="mt-3 max-w-prose leading-6 text-pretty text-muted-foreground">
-          Check this instance’s catalogue before you sign in. No name or email is needed.
-          This does not search broker records or contact anyone.
+          Check this instance’s catalogue before you sign in. Start with where you live,
+          then choose what you want to do in everyday words — you will see which reviewed
+          ways this instance offers, including what each channel expects from you. No name
+          or email is needed. This does not search broker records or contact anyone.
         </p>
         <AvailabilityForm />
       </main>

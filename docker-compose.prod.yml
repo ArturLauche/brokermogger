@@ -1,5 +1,12 @@
 # Production-style compose. Fill secrets via environment or an uncommitted .env.
 #
+# New instance? Follow the Quickstart in docs/production-deployment.md:
+#   1. bash scripts/bootstrap-env.sh   # generates .env with random secrets
+#   2. Fill the TODO values in .env (first admin, proxy header, email provider)
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+#   4. Open https://<host>/admin/setup, sign in as first admin, click
+#      "Install reviewed catalogue" and read the request readiness matrix.
+#
 #   docker compose -f docker-compose.prod.yml up -d --build
 
 name: brokermogger-prod
