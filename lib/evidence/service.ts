@@ -2,7 +2,7 @@
  * Evidence upload, download and deletion.
  */
 import { recordAudit } from "@/lib/audit/service";
-import { getSetting } from "@/lib/config/runtimeSettings";
+import { getEffectiveFairUse, getSetting } from "@/lib/config/runtimeSettings";
 import { AppError, ValidationError } from "@/lib/core/errors";
 import {
   getOwnedEvidenceForDownload,
@@ -94,6 +94,7 @@ export async function uploadEvidence(
       ? new Date(Date.now() + temporaryIdDays * 24 * 60 * 60 * 1000)
       : null;
 
+  const fairUse = await getEffectiveFairUse(actor.userId);
   const file = await storePrivateFile(actor, {
     userId: actor.userId,
     profileId,
@@ -104,6 +105,7 @@ export async function uploadEvidence(
     body: input.body,
     expiresAt,
     identityConsentRecordId,
+    dailyUploadLimit: fairUse.evidenceUploadsPerDay,
   });
 
   await recordAudit({

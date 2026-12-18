@@ -27,21 +27,10 @@ export interface PutObjectInput {
   temporary?: boolean;
 }
 
-export interface SignedUrlOptions {
-  expiresInSeconds: number;
-  /** Filename offered to the browser. Already sanitised by the caller. */
-  downloadFilename?: string;
-}
-
 export interface StoragePort {
   readonly backend: "local" | "s3" | "memory";
   put(input: PutObjectInput): Promise<StoredObject>;
   get(key: string): Promise<Buffer>;
   exists(key: string): Promise<boolean>;
   delete(key: string): Promise<void>;
-  /**
-   * Time limited download URL. The local and memory adapters return an
-   * application route that performs its own authorization check.
-   */
-  signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string>;
 }

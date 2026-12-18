@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { formatMagicLinkExpiry } from "@/lib/auth/magicLinkExpiry";
+import { readRequestContext } from "@/lib/auth/requestContext";
 import { env } from "@/lib/config/env";
 import { magicLinkPerEmail, magicLinkPerIp } from "@/lib/rateLimit/policies";
 
@@ -31,9 +32,16 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function CheckEmailPage() {
+export default async function CheckEmailPage() {
   const linkDuration = formatMagicLinkExpiry(env.AUTH_MAGIC_LINK_TTL_SECONDS);
   const isDevelopment = env.APP_ENV === "development";
+  // When the trusted proxy header yields no single client IP — not configured,
+  // missing, or an appending forwarding chain — every caller shares one network
+  // bucket, and visitors should see that explained rather than wonder why sign
+  // in links stop arriving.
+  const context = await readRequestContext();
+  const sharedNetworkBucket =
+    env.TRUSTED_PROXY_IP_HEADER === "none" || context.ipHash === null;
 
   return (
     <main
@@ -103,7 +111,7 @@ export default function CheckEmailPage() {
             {magicLinkPerEmail.description} {magicLinkPerIp.description} Requests beyond
             these operational limits show this same page.
           </p>
-          {env.TRUSTED_PROXY_IP_HEADER === "none" ? (
+          {sharedNetworkBucket ? (
             <p>
               This instance counts sign in requests for the whole network together.
               Contact the instance operator if that prevents you from signing in.

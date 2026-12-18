@@ -9,7 +9,8 @@ import type {
 } from "@prisma/client";
 
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
-import { canonicalJson, chainHash, sha256Hex } from "@/lib/security/crypto";
+import { consentCanonicalPayloadV2 } from "@/lib/consent/hash";
+import { chainHash, sha256Hex } from "@/lib/security/crypto";
 
 export interface ConsentRecordInput {
   profileId: string;
@@ -45,12 +46,22 @@ export async function appendConsentRecordInTx(
   const createdAt = new Date(
     Math.max(Date.now(), (previous?.createdAt.getTime() ?? 0) + 1)
   );
+  const statementHash = sha256Hex(input.statementText);
+  const evidence = input.evidence ?? {};
+  // v2 binds the fields that gate outbound sending, not just the statement.
   const hash = chainHash(
     previous?.hash ?? null,
-    canonicalJson({
+    consentCanonicalPayloadV2({
       profileId: input.profileId,
+      actorUserId: input.actorUserId,
       purpose: input.purpose,
-      statement: input.statementText,
+      method: input.method,
+      status: input.status,
+      statementText: input.statementText,
+      statementHash,
+      householdConsentId: input.householdConsentId ?? null,
+      removalRequestId: input.removalRequestId ?? null,
+      evidence,
       createdAt,
     })
   );
@@ -62,12 +73,12 @@ export async function appendConsentRecordInTx(
       method: input.method,
       status: input.status,
       statementText: input.statementText,
-      statementHash: sha256Hex(input.statementText),
+      statementHash,
       ...(input.householdConsentId
         ? { householdConsentId: input.householdConsentId }
         : {}),
       ...(input.removalRequestId ? { removalRequestId: input.removalRequestId } : {}),
-      evidence: (input.evidence ?? {}) as Prisma.InputJsonValue,
+      evidence: evidence as Prisma.InputJsonValue,
       hash,
       prevHash: previous?.hash ?? null,
       grantedAt: createdAt,

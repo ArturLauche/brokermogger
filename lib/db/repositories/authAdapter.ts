@@ -10,6 +10,17 @@ import {
   readAccountEmail,
   verificationEmailIndex,
 } from "@/lib/security/accountEmail";
+import { hashSessionToken } from "@/lib/security/crypto";
+
+/** True when Prisma reports that no row matched a delete/update. */
+function isMissingRowError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2025"
+  );
+}
 
 export function createAuthAdapter(): Adapter {
   return {
@@ -74,47 +85,90 @@ export function createAuthAdapter(): Adapter {
             code: "FORBIDDEN",
             message: "This account is not active.",
           });
-        return tx.session.create({ data: input });
+        // Only the keyed digest is persisted; the raw token stays in the cookie.
+        // Auth.js sets the cookie from the returned sessionToken, so the raw
+        // value is handed back here while the row stores the hash.
+        const row = await tx.session.create({
+          data: { ...input, sessionToken: hashSessionToken(input.sessionToken) },
+        });
+        return { ...row, sessionToken: input.sessionToken };
       });
     },
     async getSessionAndUser(sessionToken) {
-      const row = await prisma.session.findFirst({
-        where: {
-          sessionToken,
-          expires: { gt: new Date() },
-          user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
-        },
-        include: { user: true },
-      });
-      if (!row) return null;
+      const activeUser = {
+        status: "ACTIVE",
+        deletionRequestedAt: null,
+        deletedAt: null,
+      } as const;
+      const find = (storedToken: string) =>
+        prisma.session.findFirst({
+          where: {
+            sessionToken: storedToken,
+            expires: { gt: new Date() },
+            user: activeUser,
+          },
+          include: { user: true },
+        });
+      const hashed = hashSessionToken(sessionToken);
+      let row = await find(hashed);
+      if (!row) {
+        // Legacy plaintext rows stay usable during the additive upgrade window
+        // and are re-hashed on first use, so no session is lost at upgrade.
+        const legacy = await find(sessionToken);
+        if (!legacy) return null;
+        await prisma.session.updateMany({
+          where: { id: legacy.id, sessionToken },
+          data: { sessionToken: hashed },
+        });
+        row = legacy;
+      }
       const { user, ...session } = row;
-      return { user: readAccountEmail(user), session };
+      return {
+        user: readAccountEmail(user),
+        session: { ...session, sessionToken },
+      };
     },
     async updateSession(input) {
-      const changed = await prisma.session.updateMany({
-        where: {
-          sessionToken: input.sessionToken,
-          user: { status: "ACTIVE", deletionRequestedAt: null, deletedAt: null },
-        },
-        data: { ...(input.expires ? { expires: input.expires } : {}) },
+      const activeUser = {
+        status: "ACTIVE",
+        deletionRequestedAt: null,
+        deletedAt: null,
+      } as const;
+      const hashed = hashSessionToken(input.sessionToken);
+      const data = { ...(input.expires ? { expires: input.expires } : {}) };
+      let changed = await prisma.session.updateMany({
+        where: { sessionToken: hashed, user: activeUser },
+        data,
       });
-      return changed.count
-        ? prisma.session.findUnique({ where: { sessionToken: input.sessionToken } })
-        : null;
+      if (changed.count === 0) {
+        // Legacy plaintext row: re-hash it while applying the expiry update.
+        changed = await prisma.session.updateMany({
+          where: { sessionToken: input.sessionToken, user: activeUser },
+          data: { ...data, sessionToken: hashed },
+        });
+      }
+      if (changed.count === 0) return null;
+      const row = await prisma.session.findUnique({
+        where: { sessionToken: hashed },
+      });
+      return row ? { ...row, sessionToken: input.sessionToken } : null;
     },
     async deleteSession(sessionToken) {
+      const hashed = hashSessionToken(sessionToken);
       try {
         // Auth.js passes this row to the sign-out audit event.
-        return await prisma.session.delete({ where: { sessionToken } });
+        const row = await prisma.session.delete({ where: { sessionToken: hashed } });
+        return { ...row, sessionToken };
       } catch (error) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "code" in error &&
-          error.code === "P2025"
-        )
-          return null;
-        throw error;
+        if (!isMissingRowError(error)) throw error;
+        try {
+          // Legacy plaintext row during the additive upgrade window.
+          const row = await prisma.session.delete({ where: { sessionToken } });
+          return { ...row, sessionToken };
+        } catch (legacyError) {
+          if (isMissingRowError(legacyError)) return null;
+          throw legacyError;
+        }
       }
     },
     async createVerificationToken(input) {

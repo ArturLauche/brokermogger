@@ -34,6 +34,29 @@ describe("header sanitization", () => {
     );
   });
 
+  it("detects event handlers in every tag form without flagging plain prose", () => {
+    for (const attack of [
+      "<img src=x onerror=alert(1)>",
+      "<svg/onload=alert(1)>",
+      '<div onclick = "steal()">x</div>',
+      '<a href="/x" onmouseover=alert(1)>link</a>',
+      "<input onfocus=alert(1) autofocus>",
+      "<img src=x ONERROR=alert(1)>",
+      "<details open ontoggle=alert(1)>",
+    ]) {
+      expect(detectSuspiciousContent(attack)).toContain("inline_event_handler");
+    }
+    for (const prose of [
+      "The online = form was confusing.",
+      'He said "only = wrong" in the reply.',
+      "once = twice: einmal = zweimal",
+      "onboarding = the first step",
+      "A plain letter about your data.",
+    ]) {
+      expect(detectSuspiciousContent(prose)).not.toContain("inline_event_handler");
+    }
+  });
+
   it("rejects HTTP URLs carrying embedded credentials", () => {
     expect(() =>
       assertSafeHttpUrl("https://user:secret@example.org/privacy", "sourceUrl")

@@ -521,6 +521,7 @@ model Account {
 
 model Session {
   id           String   @id @default(cuid())
+  /// Keyed digest (HMAC-SHA256) of the cookie token; the raw token is never stored.
   sessionToken String   @unique
   userId       String
   expires      DateTime

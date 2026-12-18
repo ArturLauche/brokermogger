@@ -8,8 +8,9 @@ import {
 } from "@/lib/evidence/service";
 import { attachmentDisposition } from "@/lib/evidence/files";
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from "@/lib/storage";
-import { purgePrivateFile } from "@/lib/storage/privateFiles";
+import { purgePrivateFile, storePrivateFile } from "@/lib/storage/privateFiles";
 import { listUnfinishedFilePurges } from "@/lib/db/repositories/evidence";
+import { systemActor } from "@/lib/permissions/actor";
 import { testPrisma } from "../../helpers/db";
 import { testActor } from "../../helpers/actor";
 import { workflowFixture } from "../../helpers/workflow";
@@ -135,5 +136,63 @@ describe("evidence privacy", () => {
       );
       await testPrisma.$executeRawUnsafe(`DROP FUNCTION test_reject_ready()`);
     }
+  });
+});
+
+describe("evidence upload fair-use quota", () => {
+  const uploadInput = (filename: string) => ({
+    kind: "OTHER" as const,
+    requestId: null,
+    filename,
+    contentType: "application/pdf",
+    body,
+  });
+
+  it("rejects user uploads beyond the account's daily limit", async () => {
+    const user = await testPrisma.user.create({
+      data: { email: "upload-quota@example.org" },
+    });
+    await testPrisma.userQuota.create({
+      data: { userId: user.id, evidenceUploadsPerDay: 2 },
+    });
+    const actor = testActor(user.id);
+
+    await uploadEvidence(actor, uploadInput("first.pdf"));
+    await uploadEvidence(actor, uploadInput("second.pdf"));
+    await expect(uploadEvidence(actor, uploadInput("third.pdf"))).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
+    expect(await testPrisma.evidenceFile.count({ where: { userId: user.id } })).toBe(2);
+  });
+
+  it("does not count system-generated artifacts against the daily upload limit", async () => {
+    const user = await testPrisma.user.create({
+      data: { email: "system-artifacts@example.org" },
+    });
+    await testPrisma.userQuota.create({
+      data: { userId: user.id, evidenceUploadsPerDay: 1 },
+    });
+    const actor = testActor(user.id);
+
+    await uploadEvidence(actor, uploadInput("only-upload.pdf"));
+    await expect(
+      uploadEvidence(actor, uploadInput("over-limit.pdf"))
+    ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+
+    // Reports and exports are stored by the system actor for the same account
+    // and must never be blocked by (or consume) the user upload quota.
+    const generated = await storePrivateFile(systemActor("job-quota-test"), {
+      userId: user.id,
+      kind: "REPORT",
+      filename: "generated-report.pdf",
+      contentType: "application/pdf",
+      body,
+    });
+    expect(generated.id).toBeTruthy();
+    expect(
+      await testPrisma.evidenceFile.count({
+        where: { userId: user.id, createdById: user.id },
+      })
+    ).toBe(1);
   });
 });

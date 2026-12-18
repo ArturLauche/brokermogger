@@ -109,6 +109,7 @@ export const AUDIT_ACTIONS = [
   "system.retention_sweep",
   "security.authorization_denied",
   "security.suspicious_input_detected",
+  "security.consent_chain_mismatch",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

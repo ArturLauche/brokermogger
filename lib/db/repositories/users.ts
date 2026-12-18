@@ -14,6 +14,7 @@ import {
   encryptedAccountEmail,
   readAccountEmail,
 } from "@/lib/security/accountEmail";
+import { hashSessionToken } from "@/lib/security/crypto";
 
 export interface AccountSummary {
   id: string;
@@ -121,14 +122,20 @@ export async function markSignedIn(
 /**
  * Resolves the `Session.id` for a session token. The token itself is never
  * logged or returned; only the row id is handed back so that audit entries can
- * reference the session.
+ * reference the session. Sessions are stored as keyed digests; legacy plaintext
+ * rows remain resolvable during the additive upgrade window.
  */
 export async function findSessionIdByToken(sessionToken: string): Promise<string | null> {
-  const session = await prisma.session.findUnique({
+  const hashed = await prisma.session.findUnique({
+    where: { sessionToken: hashSessionToken(sessionToken) },
+    select: { id: true },
+  });
+  if (hashed) return hashed.id;
+  const legacy = await prisma.session.findUnique({
     where: { sessionToken },
     select: { id: true },
   });
-  return session?.id ?? null;
+  return legacy?.id ?? null;
 }
 
 /** Number of sessions currently attached to an account, for the session UI. */

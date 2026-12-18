@@ -27,6 +27,8 @@ export async function storePrivateFile(
     identityConsentRecordId?: string | null;
     /** Generated artifacts remain inaccessible until their fenced transaction publishes them. */
     deferReady?: boolean;
+    /** Daily fair-use limit, passed only by the user evidence upload path. */
+    dailyUploadLimit?: number;
   }
 ) {
   const id = randomUUID();
@@ -53,6 +55,9 @@ export async function storePrivateFile(
     filenameMasked: input.filename.replace(/.(?=.{4})/gu, "•"),
     expiresAt: input.expiresAt ?? null,
     identityConsentRecordId: input.identityConsentRecordId ?? null,
+    ...(input.dailyUploadLimit !== undefined
+      ? { dailyUploadLimit: input.dailyUploadLimit }
+      : {}),
   });
   try {
     await storage.put({

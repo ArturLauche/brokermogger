@@ -8,12 +8,7 @@ import { createHash } from "node:crypto";
 
 import { AppError } from "@/lib/core/errors";
 
-import type {
-  PutObjectInput,
-  SignedUrlOptions,
-  StoragePort,
-  StoredObject,
-} from "./types";
+import type { PutObjectInput, StoragePort, StoredObject } from "./types";
 
 const store = new Map<
   string,
@@ -60,11 +55,6 @@ export class MemoryStorageAdapter implements StoragePort {
 
   async delete(key: string): Promise<void> {
     store.delete(key);
-  }
-
-  async signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string> {
-    const filename = options.downloadFilename ?? key;
-    return `/api/evidence/download?key=${encodeURIComponent(key)}&filename=${encodeURIComponent(filename)}`;
   }
 }
 

@@ -39,7 +39,13 @@ const SUSPICIOUS_PATTERNS: { pattern: RegExp; label: string }[] = [
   { pattern: /(?:java|vb)script\s*:/i, label: "javascript_url" },
   { pattern: /data\s*:\s*text\/html/i, label: "data_url" },
   { pattern: /<\s*iframe\b/i, label: "iframe_tag" },
-  { pattern: /\bon[a-z]{2,24}\s*=/i, label: "inline_event_handler" },
+  {
+    // Event handlers only execute inside an HTML tag, so the tag context is
+    // required: prose like "online = ..." in a plain-text body is not an
+    // attack. Both the ` on…=` form and the `<svg/on…=` slash form are covered.
+    pattern: /<\s*[a-zA-Z][^>]*?[\s/]on[a-z]{2,24}\s*=/i,
+    label: "inline_event_handler",
+  },
 ];
 
 export function stripInvisible(value: string): string {

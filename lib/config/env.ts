@@ -28,7 +28,12 @@ const storageBackendSchema = z.enum(["local", "s3", "memory"]);
 const rawSchema = z.object({
   APP_ENV: appEnvSchema.default("development"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  APP_BASE_URL: z.url().default("http://localhost:3000"),
+  APP_BASE_URL: z
+    .url()
+    .default("http://localhost:3000")
+    .refine((value) => /^https?:\/\//i.test(value), {
+      message: "APP_BASE_URL must use http or https.",
+    }),
   LOG_LEVEL: z
     .enum(["silent", "fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),
@@ -36,7 +41,7 @@ const rawSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   TEST_DATABASE_URL: z.string().optional(),
 
-  AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be at least 16 characters"),
+  AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
   AUTH_URL: z.url().optional(),
   AUTH_TRUST_HOST: booleanFromString.default(false),
   TRUSTED_PROXY_IP_HEADER: z
@@ -401,6 +406,18 @@ export function resetEnvCacheForTests(): void {
 
 export const env: AppEnv = new Proxy({} as AppEnv, {
   get(_target, property: string | symbol) {
+    // Serializing the whole config (JSON.stringify, template logging) must
+    // never dump secret material into a log stream: hand back a safe summary.
+    if (property === "toJSON") {
+      return () => ({
+        APP_ENV: getEnv().APP_ENV,
+        NODE_ENV: getEnv().NODE_ENV,
+        APP_BASE_URL: getEnv().APP_BASE_URL,
+        EMAIL_PROVIDER: getEnv().EMAIL_PROVIDER,
+        STORAGE_BACKEND: getEnv().STORAGE_BACKEND,
+        note: "Secret configuration values are omitted from serialization.",
+      });
+    }
     return getEnv()[property as keyof AppEnv];
   },
   has(_target, property) {

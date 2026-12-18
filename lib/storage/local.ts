@@ -12,12 +12,7 @@ import path from "node:path";
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
 
-import type {
-  PutObjectInput,
-  SignedUrlOptions,
-  StoragePort,
-  StoredObject,
-} from "./types";
+import type { PutObjectInput, StoragePort, StoredObject } from "./types";
 
 function resolveKey(root: string, key: string): string {
   const normalised = key.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -104,10 +99,5 @@ export class LocalStorageAdapter implements StoragePort {
         )
         .map((entry) => rm(path.join(dir, entry), { force: true }))
     );
-  }
-
-  async signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string> {
-    const filename = options.downloadFilename ?? key;
-    return `/api/evidence/download?key=${encodeURIComponent(key)}&filename=${encodeURIComponent(filename)}`;
   }
 }

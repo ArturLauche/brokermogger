@@ -3,11 +3,10 @@
  *
  * Always answers 200 while the process is up so that a load balancer can tell
  * "app is running" from "database is down": the payload carries the database
- * state instead. Nothing about the configuration is exposed, only the
- * environment name that is already visible in the UI.
+ * state instead. Nothing about the configuration is exposed: the environment
+ * name stays server side so anonymous callers cannot fingerprint the instance.
  */
 import { checkDatabaseReachable } from "@/lib/db/repositories/health";
-import { env } from "@/lib/config/env";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +16,6 @@ export async function GET(): Promise<Response> {
   return Response.json(
     {
       status: "ok",
-      appEnv: env.APP_ENV,
       time: new Date().toISOString(),
       database: databaseReachable ? "ok" : "unreachable",
     },

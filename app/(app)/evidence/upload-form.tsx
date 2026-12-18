@@ -12,10 +12,12 @@ export function EvidenceUploadForm({
   requestId,
   requests,
   profileName,
+  dailyUploadLimit,
 }: {
   profileName: string;
   requestId: string;
   requests: { id: string; label: string }[];
+  dailyUploadLimit: number;
 }) {
   const [state, action, pending] = useActionState(
     uploadEvidenceAction,
@@ -118,7 +120,9 @@ export function EvidenceUploadForm({
         />
         <p id="file-hint" className="text-sm leading-6 text-muted-foreground">
           A screenshot or reply can document what happened. PNG, JPEG, or PDF, up to 8 MB.
-          Remove unrelated personal details before uploading.
+          Remove unrelated personal details before uploading. Fair use allows up to{" "}
+          {dailyUploadLimit} uploads per day on this account; generated reports and
+          exports do not count.
         </p>
         <FieldError id="file-error" message={state.fieldErrors.file} />
       </div>

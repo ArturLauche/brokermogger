@@ -236,6 +236,18 @@ export function hashContextValue(value: string | null | undefined): string | nul
     .digest("base64url");
 }
 
+/**
+ * Hashes a session token for storage. The raw token only ever lives in the
+ * browser cookie; the database stores a keyed digest, so reading the Session
+ * table (backup, replica, dump) cannot hijack an active session. Deliberately
+ * not `blindIndex()`: tokens are case-sensitive and must never be normalised.
+ */
+export function hashSessionToken(token: string): string {
+  return createHmac("sha256", env.blindIndexKey)
+    .update(`session-token|${token}`, "utf8")
+    .digest("base64url");
+}
+
 export function constantTimeEquals(a: string, b: string): boolean {
   const bufferA = Buffer.from(a, "utf8");
   const bufferB = Buffer.from(b, "utf8");

@@ -12,19 +12,12 @@ import {
   S3Client,
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createHash } from "node:crypto";
 
 import { env } from "@/lib/config/env";
 import { AppError } from "@/lib/core/errors";
-import { attachmentDisposition } from "@/lib/evidence/files";
 
-import type {
-  PutObjectInput,
-  SignedUrlOptions,
-  StoragePort,
-  StoredObject,
-} from "./types";
+import type { PutObjectInput, StoragePort, StoredObject } from "./types";
 
 const S3_TIMEOUT_MS = 30_000;
 
@@ -143,18 +136,5 @@ export class S3StorageAdapter implements StoragePort {
         cause: error,
       });
     }
-  }
-
-  async signedDownloadUrl(key: string, options: SignedUrlOptions): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      ...(options.downloadFilename
-        ? {
-            ResponseContentDisposition: attachmentDisposition(options.downloadFilename),
-          }
-        : {}),
-    });
-    return getSignedUrl(this.client, command, { expiresIn: options.expiresInSeconds });
   }
 }
