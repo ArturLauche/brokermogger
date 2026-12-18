@@ -39,16 +39,75 @@ const SUSPICIOUS_PATTERNS: { pattern: RegExp; label: string }[] = [
   { pattern: /(?:java|vb)script\s*:/i, label: "javascript_url" },
   { pattern: /data\s*:\s*text\/html/i, label: "data_url" },
   { pattern: /<\s*iframe\b/i, label: "iframe_tag" },
-  {
-    // Event handlers only execute inside an HTML tag, so the tag context is
-    // required: prose like "online = ..." in a plain-text body is not an
-    // attack. Quoted attribute values may contain ">" (e.g. title=">"), so
-    // quoted sections are skipped instead of stopping at the first ">".
-    // Both the ` on…=` form and the `<svg/on…=` slash form are covered.
-    pattern: /<\s*[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*[\s/]on[a-z]{2,24}\s*=/i,
-    label: "inline_event_handler",
-  },
 ];
+
+/**
+ * Linear scan for inline event handler attributes inside HTML tags.
+ *
+ * A single regex cannot tokenize HTML attribute state reliably: a ">" may sit
+ * inside a quoted value (title=">") and a quote may sit inside an unquoted
+ * value (src=x"), where browsers treat it as a literal character rather than
+ * a state change. This walks the string once, mirroring browser tokenization:
+ * a tag opens only at "<" immediately followed by an ASCII letter, attribute
+ * values are quoted or unquoted, and a quote inside an unquoted value is
+ * literal. Any attribute named "on" + letters that carries a value is treated
+ * as a handler; unknown on* names are inert in browsers, but flagging them is
+ * the safe direction. Prose without a real tag opener is never flagged.
+ */
+export function containsInlineEventHandler(value: string): boolean {
+  const isSpace = (c: string | undefined): boolean =>
+    c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+  const isTagNameChar = (c: string | undefined): boolean =>
+    c !== undefined && /[A-Za-z0-9-]/.test(c);
+
+  const n = value.length;
+  let i = 0;
+  while (i < n) {
+    const lt = value.indexOf("<", i);
+    if (lt === -1) return false;
+    const first = value[lt + 1];
+    if (first === undefined || !/[A-Za-z]/.test(first)) {
+      // "<" not followed by a letter is text per HTML5 tag-open state.
+      i = lt + 1;
+      continue;
+    }
+    i = lt + 1;
+    while (i < n && isTagNameChar(value[i])) i++; // tag name
+    while (i < n) {
+      while (i < n && (isSpace(value[i]) || value[i] === "/")) i++;
+      if (i >= n || value[i] === ">") break;
+      const nameStart = i;
+      while (
+        i < n &&
+        !isSpace(value[i]) &&
+        value[i] !== "=" &&
+        value[i] !== "/" &&
+        value[i] !== ">"
+      ) {
+        i++;
+      }
+      const name = value.slice(nameStart, i);
+      while (i < n && isSpace(value[i])) i++;
+      const hasValue = value[i] === "=";
+      if (hasValue) {
+        i++;
+        while (i < n && isSpace(value[i])) i++;
+        const quote = value[i];
+        if (quote === '"' || quote === "'") {
+          i++;
+          while (i < n && value[i] !== quote) i++;
+          if (i < n) i++; // closing quote; unterminated value runs to EOF
+        } else {
+          // Unquoted value: a quote here is a literal character, not a delimiter.
+          while (i < n && !isSpace(value[i]) && value[i] !== ">") i++;
+        }
+      }
+      if (hasValue && /^on[a-z]+$/i.test(name)) return true;
+    }
+    if (i < n && value[i] === ">") i++;
+  }
+  return false;
+}
 
 export function stripInvisible(value: string): string {
   return value.replace(INVISIBLE_CHARACTERS, "");
@@ -113,9 +172,13 @@ export function detectSuspiciousContent(value: string): string[] {
   // Check both raw and stripped forms so zero-width or control characters
   // inserted inside forbidden tokens cannot evade detection.
   const stripped = stripInvisible(stripControlCharacters(value));
-  return SUSPICIOUS_PATTERNS.filter(
+  const labels = SUSPICIOUS_PATTERNS.filter(
     ({ pattern }) => pattern.test(value) || pattern.test(stripped)
   ).map(({ label }) => label);
+  if (containsInlineEventHandler(value) || containsInlineEventHandler(stripped)) {
+    labels.push("inline_event_handler");
+  }
+  return labels;
 }
 
 /**

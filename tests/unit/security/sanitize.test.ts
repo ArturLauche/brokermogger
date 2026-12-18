@@ -48,6 +48,13 @@ describe("header sanitization", () => {
       "<img title='>' onerror=alert(1)>",
       '<img title="a>b" onerror=alert(1)>',
       '<div data-x=">" onclick=steal()>x</div>',
+      // A quote inside an UNQUOTED value is a literal character per HTML5
+      // parse-error recovery, so it must not hide a later handler either.
+      '<img src=x" onerror=alert(1)>',
+      "<img src=x' onerror=alert(1)>",
+      '<img title=">" src=x" onerror=alert(1)>',
+      // Handler names are not length-capped: long on* names still count.
+      "<img oncontentvisibilityautostatechange=alert(1)>",
     ]) {
       expect(detectSuspiciousContent(attack)).toContain("inline_event_handler");
     }
@@ -58,6 +65,15 @@ describe("header sanitization", () => {
       "onboarding = the first step",
       "A plain letter about your data.",
       'He said "a > b" and left.',
+      // "<" followed by whitespace is text, not a tag opener (HTML5 tag-open state).
+      "a < b and online = x",
+      "2 < 3 and 5 > 4",
+      // An unterminated quoted value runs to EOF in browsers, so a handler
+      // inside it is inert and must not be flagged.
+      '<img title="unterminated onerror=alert(1)>',
+      // Handler-like text outside a tag is inert.
+      "Use <code>onerror=</code> carefully",
+      "<b>bold</b> and online = x",
     ]) {
       expect(detectSuspiciousContent(prose)).not.toContain("inline_event_handler");
     }
