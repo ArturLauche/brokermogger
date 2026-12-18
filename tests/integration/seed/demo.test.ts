@@ -170,6 +170,7 @@ describe("opt-in Docker practice catalogue", () => {
         type: "OPT_OUT",
         count: 1,
         reviewDue: 0,
+        channelCounts: { WEB_FORM: 1 },
         examples: [
           {
             name: "Synthetic broker",

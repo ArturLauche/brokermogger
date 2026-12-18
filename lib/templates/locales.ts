@@ -19,6 +19,31 @@ export const SUPPORTED_TEMPLATE_LOCALES = [
 
 export type TemplateLocale = (typeof SUPPORTED_TEMPLATE_LOCALES)[number];
 
+export const LOCALIZED_TEMPLATE_LOCALES: readonly TemplateLocale[] =
+  SUPPORTED_TEMPLATE_LOCALES.filter((locale) => locale !== "en");
+
+const LOCALIZED_LOCALE_SET = new Set<string>(LOCALIZED_TEMPLATE_LOCALES);
+
+/** True for shipped localized generic keys such as `generic.access.de` or `generic.deletion.pl`. */
+export function isShippedLocalizedGenericKey(key: string): boolean {
+  if (!key.startsWith("generic.")) return false;
+  const parts = key.split(".");
+  return parts.length === 3 && LOCALIZED_LOCALE_SET.has(parts[2] ?? "");
+}
+
+/** Expand shipped base fallback keys (e.g. `generic.access`) to include localized generic variants. */
+export function expandShippedFallbackKeys(baseKeys: readonly string[]): string[] {
+  const expanded = new Set<string>(baseKeys);
+  for (const key of baseKeys) {
+    if (key.startsWith("generic.")) {
+      for (const locale of LOCALIZED_TEMPLATE_LOCALES) {
+        expanded.add(`${key}.${locale}`);
+      }
+    }
+  }
+  return [...expanded];
+}
+
 export interface TemplateLocaleMeta {
   code: TemplateLocale;
   label: string;

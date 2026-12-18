@@ -120,31 +120,31 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
   // -------------------------------------------------------------------------
   {
     slug: "epsilon",
-    legalName: "Epsilon Data Management, LLC",
-    tradingNames: ["Epsilon", "Abacus"],
+    legalName: "Epsilon",
+    tradingNames: [],
     websiteUrl: "https://www.epsilon.com/",
     category: "MARKETING_LIST_PROVIDER",
     countriesServed: ["US"],
-    sourceUrl: "https://legal.epsilon.com/us/NA-products-privacy-policy",
-    sourceTitle: "Epsilon, North America Products & Services Privacy Policy",
-    portalUrl: "https://legal.epsilon.com/dsr/",
-    portalLabel: "US consumer privacy rights portal",
+    sourceUrl: "https://legal.epsilon.com/dsr",
+    sourceTitle: "Epsilon, Consumer Privacy Rights and request form",
+    portalUrl: "https://legal.epsilon.com/dsr",
+    portalLabel: "Official consumer request form",
     supportedRequestTypes: ["ACCESS", "CORRECTION", "DELETION", "OPT_OUT"],
     coverageCodes: US_ALL_CODES,
     accountRequired: false,
     instructions:
-      "Operator verification required. Review Epsilon's North America Products & Services Privacy Policy and confirm the portal's current form fields, verification steps and jurisdictional scope before activating this broker. The portal is manual; this instance does not submit it.",
+      "Operator verification required. The official consumer form selects country and request details. Complete it yourself; the instance does not automate forms or verification. Agent requests need additional written authority under the applicable law. The published employee address is a different purpose and is not a general broker contact. Confirm legal entity, territory, offered request types and minimum fields before enabling this entry; no response behavior has been observed.",
     additionalSources: [
       {
-        title: "Epsilon, North America consumer privacy rights portal",
-        url: "https://legal.epsilon.com/dsr/",
+        title: "Epsilon global privacy policies",
+        url: "https://legal.epsilon.com/global-privacy-policies",
       },
     ],
   },
   {
     slug: "peopleconnect",
     legalName: "The Control Group Media Company LLC, dba PeopleConnect",
-    tradingNames: ["PeopleConnect", "TruthFinder", "Instant Checkmate", "Intelius"],
+    tradingNames: ["PeopleConnect"],
     websiteUrl: "https://peopleconnect.us/",
     category: "PEOPLE_SEARCH",
     countriesServed: ["US"],
@@ -170,33 +170,32 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
   // -------------------------------------------------------------------------
   {
     slug: "liveramp",
-    legalName: "LiveRamp, Inc.",
-    tradingNames: ["LiveRamp"],
+    legalName: "LiveRamp",
+    tradingNames: [],
     websiteUrl: "https://liveramp.com/",
     category: "ADTECH_AUDIENCE_DATA",
     countriesServed: ["US"],
-    sourceUrl: "https://liveramp.com/privacy/your-privacy-choices/",
+    sourceUrl: "https://liveramp.com/privacy/my-privacy-choices",
     sourceTitle: "LiveRamp, Your Privacy Choices — USA",
-    portalUrl: "https://liveramp.com/privacy/your-privacy-choices/",
-    portalLabel: "Your Privacy Choices — USA (Opt Out Request)",
-    contactType: "PRIVACY_PORTAL_URL",
+    portalUrl: "https://liveramp.com/privacy/my-privacy-choices",
+    portalLabel: "Official privacy choices — Opt Out Request instructions",
     supportedRequestTypes: ["OPT_OUT"],
-    coverageCodes: US_ALL_CODES,
+    coverageCodes: ["US-CA"],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: "2026-12-04T00:00:00.000Z",
-      reviewedBy: REVIEWED_BY,
+      reviewedBy: "Brokermogger maintainers",
       verificationNote:
-        "Official LiveRamp page reviewed on 2026-12-04. Its Opt Out Request section says the route is available to everyone in the US, requires first and last name plus email, and links to a TrustArc-hosted self-service form. The user completes the form; this record only prepares the request.",
+        "Official LiveRamp page reviewed on 2026-12-04. Its Opt Out Request section says the route is available to everyone in the US, requires first and last name plus email, and links to a TrustArc-hosted self-service form. The page describes no identity verification and no free-text message field for opt-out; the linked form's remaining fields could not be rendered without its client-side script. The user completes the form; this record only prepares the request.",
       coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
-        "Official LiveRamp page reviewed on 2026-12-04. LiveRamp states its Opt Out Request is available to everyone in the US and is separate from access, correction and deletion.",
+        "Official LiveRamp page reviewed on 2026-12-04. The Opt Out Request is available to everyone in the US and is separate from access, correction and deletion. Only the California opt-out route is enabled here; statutory applicability and other jurisdictions remain unconfirmed.",
       responseBehaviorNotes:
         "No response behavior was observed. LiveRamp publishes a 15-day opt-out response claim; this record does not treat that claim as observed.",
     },
     instructions:
-      "Reviewed 2026-12-04. On the official LiveRamp 'Your Privacy Choices — USA' page, choose 'Opt Out Request'. LiveRamp says the route is available to everyone in the US and asks for first name, last name and email. Complete the form yourself and keep any confirmation; the instance never submits it. An opt-out stops future sale and sharing; it is not a deletion and does not guarantee removal.",
+      "Reviewed 2026-12-04. On the official LiveRamp 'Your Privacy Choices — USA' page, choose 'Opt Out Request'. LiveRamp says the route is available to everyone in the US and asks for first name, last name and email. The page describes no free-text message field, and the linked TrustArc form's remaining fields were not rendered. No identity document is described for opt-out. Complete the form yourself and keep any confirmation; the instance never submits it. A cookie or mobile-identifier opt-out has a narrower scope than the name-and-email route. An opt-out stops future sale and sharing; it is not a deletion and does not guarantee removal. Access, correction and deletion are separate routes with different verification and are not enabled by this record.",
   },
   {
     slug: "acxiom",
@@ -204,7 +203,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     tradingNames: ["Acxiom"],
     websiteUrl: "https://www.acxiom.com/",
     category: "MARKETING_LIST_PROVIDER",
-    countriesServed: GLOBAL_COUNTRIES_SERVED,
+    countriesServed: [...EUROPE_CODES, "US", "AU"],
     sourceUrl: "https://www.acxiom.com/privacy/international-privacy-notice/",
     sourceTitle: "Acxiom International Privacy Notice & GDPR Rights Portal",
     portalUrl: "https://www.acxiom.com/privacy/international-privacy-notice/",
@@ -219,14 +218,14 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "SUPPRESSION",
       "CONSENT_WITHDRAWAL",
     ],
-    coverageCodes: GLOBAL_JURISDICTION_CODES,
+    coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES, "AU"],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Acxiom International Privacy Notice and GDPR Privacy Notice reviewed on 2026-12-18. Acxiom publishes its Consumer International Rights Portal and country-specific links for access, deletion, correction, objection, restriction, opt-out and consent withdrawal.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Acxiom's international, GDPR, and regional privacy notices publish self-service rights request links across US, EU/EEA, UK, Australia, and other international markets. Applicability to a specific person depends on whether Acxiom holds a record in that market.",
@@ -315,7 +314,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official ZoomInfo Trust Center ('Your Privacy') and Privacy Center verification page reviewed on 2026-12-18. ZoomInfo provides self-service access, correction, deletion and opt-out requests verified via email code.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "ZoomInfo's Trust Center offers profile removal, access, correction and opt-out of sale/sharing for individuals in its B2B database worldwide.",
@@ -357,7 +356,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Apollo Privacy Center and Privacy Policy reviewed on 2026-12-18. Apollo offers self-service profile removal, data access, deletion and opt-out of sale/sharing through its Privacy Center.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Apollo's Privacy Center and Privacy Policy cover GDPR, UK, Switzerland, US state and global B2B database contacts. Apollo retains the submitted email on a suppression list to prevent profile re-creation.",
@@ -378,7 +377,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     tradingNames: ["Lusha"],
     websiteUrl: "https://www.lusha.com/",
     category: "DATA_ENRICHMENT",
-    countriesServed: GLOBAL_COUNTRIES_SERVED,
+    countriesServed: [...EUROPE_CODES, "US"],
     sourceUrl: "https://www.lusha.com/trust-center/tc-privacy/",
     sourceTitle: "Lusha Trust Center — Privacy & Data Subject Rights",
     portalUrl: "https://www.lusha.com/trust-center/tc-privacy/",
@@ -393,14 +392,14 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "SUPPRESSION",
       "CONSENT_WITHDRAWAL",
     ],
-    coverageCodes: GLOBAL_JURISDICTION_CODES,
+    coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Lusha Trust Center and Privacy Notice reviewed on 2026-12-18. Lusha provides a self-serve Privacy Center for DSAR access, deletion, correction, opt-out and suppression.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Lusha's Privacy Notice and Trust Center describe data subject rights across GDPR, CCPA and other applicable laws for contacts in its B2B database.",
@@ -421,7 +420,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     tradingNames: ["Cognism"],
     websiteUrl: "https://www.cognism.com/",
     category: "LEAD_GENERATION",
-    countriesServed: GLOBAL_COUNTRIES_SERVED,
+    countriesServed: [...EUROPE_CODES, "US"],
     sourceUrl: "https://www.cognism.com/data-subject-request",
     sourceTitle: "Cognism Data Subject Request Form",
     portalUrl: "https://www.cognism.com/data-subject-request",
@@ -436,14 +435,14 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "SUPPRESSION",
       "CONSENT_WITHDRAWAL",
     ],
-    coverageCodes: GLOBAL_JURISDICTION_CODES,
+    coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Cognism Data Subject Request Form and Privacy Policy reviewed on 2026-12-18. Cognism handles GDPR, UK, CCPA and global data subject rights through its web form with email verification.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Cognism is a UK-headquartered B2B data broker covering EU/EEA, UK, Switzerland, US and global professional contacts. Only verified requests are actioned by Cognism.",
@@ -507,21 +506,21 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     tradingNames: ["Hunter.io", "Hunter"],
     websiteUrl: "https://hunter.io/",
     category: "LEAD_GENERATION",
-    countriesServed: GLOBAL_COUNTRIES_SERVED,
+    countriesServed: [...EUROPE_CODES, "US"],
     sourceUrl: "https://hunter.io/transparency/our-data",
     sourceTitle: "Hunter — How Hunter Sources and Infers Data & Your Rights",
     portalUrl: "https://hunter.io/claim",
     portalLabel: "Hunter Claim & Removal webform",
     contactType: "WEB_FORM",
     supportedRequestTypes: ["ACCESS", "DELETION", "OBJECTION", "OPT_OUT", "SUPPRESSION"],
-    coverageCodes: GLOBAL_JURISDICTION_CODES,
+    coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Hunter transparency page and Claim page reviewed on 2026-12-18. Hunter lets individuals claim a professional email address to inspect stored data and sources and request immediate removal/suppression.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Hunter indexes public professional email addresses globally and publishes its Claim webform for access (Art. 15), erasure, objection (Art. 21) and opt-out requests.",
@@ -542,7 +541,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     tradingNames: ["RocketReach"],
     websiteUrl: "https://rocketreach.co/",
     category: "RECRUITMENT_PROFILE_AGGREGATION",
-    countriesServed: GLOBAL_COUNTRIES_SERVED,
+    countriesServed: [...EUROPE_CODES, "US", "CA"],
     sourceUrl: "https://rocketreach.co/privacy",
     sourceTitle: "RocketReach Privacy Policy",
     portalUrl: "https://rocketreach.co/remove-profile/",
@@ -557,14 +556,14 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "SUPPRESSION",
       "CONSENT_WITHDRAWAL",
     ],
-    coverageCodes: GLOBAL_JURISDICTION_CODES,
+    coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES, ...CA_ALL_CODES],
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official RocketReach Privacy Policy and Remove Your Profile webform reviewed on 2026-12-18. RocketReach states no account is required and uses email verification to process profile removal and privacy rights requests.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "RocketReach aggregates professional contact profiles globally and publishes its Remove Your Profile form for access, correction, deletion, objection, opt-out and consent withdrawal.",
@@ -606,7 +605,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Criteo Privacy Policy and Trust Center reviewed on 2026-12-18. Criteo S.A. (headquartered in France) publishes consumer rights controls for access, deletion, correction, objection, opt-out and consent withdrawal.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Criteo operates advertising and audience services across Europe, the Americas and APAC and publishes GDPR, CCPA and global opt-out/rights instructions.",
@@ -649,7 +648,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Lotame Privacy Rights and Choices page reviewed on 2026-12-18. Lotame publishes both browser opt-out tools and an email-verified Privacy Rights Request Form for global jurisdictions.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Lotame publishes global opt-out and email-based privacy rights request workflows across US, Europe, Canada and other jurisdictions. Note that Lotame retains opted-out IDs on a suppression list.",
@@ -690,7 +689,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official The Trade Desk Platform Privacy Policy reviewed on 2026-12-18. The page links to the adsrvr.org opt-out portal and the webform for access, correction and deletion rights.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "The Trade Desk operates globally (including Europe, North America, APAC and LATAM) and publishes browser opt-out and access/correction/deletion webforms.",
@@ -727,7 +726,7 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Dun & Bradstreet Trust Centre and Personal Data Use page reviewed on 2026-12-18. D&B publishes global Data Subject Rights links covering D&B, Eyeota and Netwise.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
         "Dun & Bradstreet operates globally across business-contact, enrichment and audience-data products (including Eyeota and Netwise) and publishes market-specific Data Subject Rights portals.",

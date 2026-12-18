@@ -13,6 +13,7 @@ import {
   normalizeTemplateLocale,
   SUPPORTED_TEMPLATE_LOCALES,
 } from "@/lib/templates/locales";
+import { reviewedConfiguration } from "@/prisma/catalogue/liveramp";
 
 describe("catalogue coverage regression checks", () => {
   const report = buildCoverageReport();
@@ -135,10 +136,19 @@ describe("catalogue coverage regression checks", () => {
     expect(normalizeTemplateLocale("xx")).toBe("en");
   });
 
-  it("renders a non-empty markdown coverage report", () => {
+  it("renders a non-empty markdown coverage report with scheduled and unsupported pair counts", () => {
     const md = renderCoverageMarkdown(report);
     expect(md).toContain("# Brokermogger Catalogue Coverage Report");
     expect(md).toContain("| FR | Yes | Yes |");
     expect(md).toContain("100%");
+    expect(md).toContain("Scheduled (future/draft) initial pairs");
+    expect(md).toContain("Unsupported initial pairs");
+    expect(report.summary.unsupportedInitialPairs).toBeGreaterThanOrEqual(0);
+    expect(report.summary.scheduledInitialPairs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("preserves the frozen LiveRamp catalogue upgrade transition baseline", () => {
+    const reviewed = reviewedConfiguration();
+    expect(reviewed.broker.legalName).toBe("LiveRamp");
   });
 });

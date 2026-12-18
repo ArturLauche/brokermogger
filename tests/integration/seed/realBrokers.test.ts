@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { REAL_BROKER_DRAFTS } from "@/prisma/seeds/data/real-brokers";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import { seedRealBrokerDrafts } from "@/prisma/seeds/realBrokers";
 import { testPrisma } from "../../helpers/db";
 
 const REVIEWED_AT = new Date("2026-12-04T00:00:00.000Z");
+const EXPECTED_TOTAL = REAL_BROKER_DRAFTS.length;
+const EXPECTED_REVIEWED = REAL_BROKER_DRAFTS.filter((b) => b.verifiedManualRoute).length;
+const EXPECTED_DRAFTS = REAL_BROKER_DRAFTS.filter((b) => !b.verifiedManualRoute).length;
 
 describe("sourced broker entries", () => {
-  it("activates the reviewed LiveRamp California opt-out route and leaves the other sourced entries as disabled drafts", async () => {
+  it("activates reviewed manual routes (including LiveRamp California opt-out) and leaves unverified sourced entries as disabled drafts", async () => {
     await seedJurisdictions(testPrisma);
-    expect((await seedRealBrokerDrafts(testPrisma)).created).toBe(3);
+    expect((await seedRealBrokerDrafts(testPrisma)).created).toBe(EXPECTED_TOTAL);
     const rows = await testPrisma.broker.findMany({
       include: {
         contactMethods: true,
@@ -20,6 +24,7 @@ describe("sourced broker entries", () => {
 
     const liveRamp = rows.find((row) => row.slug === "liveramp")!;
     expect(liveRamp).toMatchObject({
+      legalName: "LiveRamp",
       isActive: true,
       isDemoData: false,
       productionSendingEnabled: false,
@@ -57,8 +62,26 @@ describe("sourced broker entries", () => {
       retrievedAt: REVIEWED_AT,
     });
 
-    const drafts = rows.filter((row) => row.slug !== "liveramp");
-    expect(drafts).toHaveLength(2);
+    const reviewedSlugs = new Set(
+      REAL_BROKER_DRAFTS.filter((b) => b.verifiedManualRoute).map((b) => b.slug)
+    );
+    const reviewedRows = rows.filter((row) => reviewedSlugs.has(row.slug));
+    expect(reviewedRows).toHaveLength(EXPECTED_REVIEWED);
+    expect(
+      reviewedRows.every(
+        (row) =>
+          row.isActive &&
+          !row.isDemoData &&
+          !row.productionSendingEnabled &&
+          row.lastVerifiedAt !== null &&
+          row.verificationStatus === "REQUEST_METHOD_VERIFIED" &&
+          row.contactMethods.length === 1 &&
+          row.contactMethods[0]!.isVerified
+      )
+    ).toBe(true);
+
+    const drafts = rows.filter((row) => !reviewedSlugs.has(row.slug));
+    expect(drafts).toHaveLength(EXPECTED_DRAFTS);
     expect(
       drafts.every(
         (row) =>
@@ -114,8 +137,8 @@ describe("sourced broker entries", () => {
       include: { contactMethods: true, jurisdictionCoverage: true, seedSources: true },
     });
     const second = await seedRealBrokerDrafts(testPrisma);
-    expect(second).toMatchObject({ created: 0, skipped: 3, updated: 0 });
-    expect(await testPrisma.broker.count()).toBe(3);
+    expect(second).toMatchObject({ created: 0, skipped: EXPECTED_TOTAL, updated: 0 });
+    expect(await testPrisma.broker.count()).toBe(EXPECTED_TOTAL);
     expect(
       await testPrisma.broker.findUniqueOrThrow({
         where: { id: people.id },
@@ -130,8 +153,8 @@ describe("sourced broker entries", () => {
       seedRealBrokerDrafts(testPrisma),
       seedRealBrokerDrafts(testPrisma),
     ]);
-    expect(results.reduce((sum, result) => sum + result.created, 0)).toBe(3);
-    expect(await testPrisma.broker.count()).toBe(3);
-    expect(await testPrisma.brokerContactMethod.count()).toBe(3);
+    expect(results.reduce((sum, result) => sum + result.created, 0)).toBe(EXPECTED_TOTAL);
+    expect(await testPrisma.broker.count()).toBe(EXPECTED_TOTAL);
+    expect(await testPrisma.brokerContactMethod.count()).toBe(EXPECTED_TOTAL);
   });
 });

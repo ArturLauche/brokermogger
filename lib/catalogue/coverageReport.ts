@@ -5,10 +5,12 @@
  * the shipped jurisdiction, legal rule, request template, and real-broker
  * catalogues without requiring a database connection.
  */
-import type { ContactMethodType, RequestType } from "@prisma/client";
+import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
+import { requestChannelForContact } from "@/lib/brokers/sendable";
 import { INITIAL_REQUEST_TYPES } from "@/lib/requests/initial";
 import { US_STATES } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
+import { templateChannels } from "@/lib/templates/scopes";
 import { JURISDICTIONS, type JurisdictionSeed } from "@/prisma/seeds/data/jurisdictions";
 import { LEGAL_RULES, type LegalRuleSeed } from "@/prisma/seeds/data/legal-rules";
 import {
@@ -27,9 +29,11 @@ export interface RegionCoverageCell {
   templateAvailable: boolean;
   templateLocales: string[];
   activeRealBrokerCount: number;
+  unverifiedBrokerCount: number;
   manualBrokerCount: number;
   emailBrokerCount: number;
   channels: ContactMethodType[];
+  requestChannels: RequestChannel[];
   actionableWithoutSmtp: boolean;
 }
 
@@ -65,6 +69,8 @@ export interface CoverageSummary {
   inactiveDraftRealBrokers: number;
   jurisdictionsWithActiveRealBrokers: number;
   supportedInitialPairs: number;
+  scheduledInitialPairs: number;
+  unsupportedInitialPairs: number;
   actionableInitialPairsWithoutSmtp: number;
   actionablePairCoveragePct: number;
   priorityJurisdictions: {
@@ -158,8 +164,17 @@ function brokerChannel(broker: RealBrokerDraftSeed): ContactMethodType {
   return "PRIVACY_PORTAL_URL";
 }
 
-function isManualContactType(type: ContactMethodType): boolean {
-  return type !== "EMAIL";
+function isManualRequestChannel(channel: RequestChannel): boolean {
+  return channel === "WEB_FORM" || channel === "POSTAL" || channel === "DROP";
+}
+
+function ruleAllowsChannel(
+  version: LegalRuleSeed["versions"][number],
+  channel: RequestChannel
+): boolean {
+  const allowed = version.verificationRequirements?.allowedChannels;
+  if (!allowed || allowed.length === 0) return true;
+  return allowed.includes(channel);
 }
 
 export function buildCoverageReport(
@@ -183,6 +198,8 @@ export function buildCoverageReport(
   ].sort();
 
   let supportedInitialPairs = 0;
+  let scheduledInitialPairs = 0;
+  let unsupportedInitialPairs = 0;
   let actionableInitialPairsWithoutSmtp = 0;
 
   const rows: JurisdictionCoverageRow[] = jurisdictions.map((j) => {
@@ -229,29 +246,68 @@ export function buildCoverageReport(
       }
 
       const ruleSupported = supporting.length > 0;
+      const unverifiedBrokerCount = matchingBrokers.filter(
+        (b) =>
+          b.verifiedManualRoute === undefined &&
+          b.supportedRequestTypes.includes(requestType)
+      ).length;
+
+      // Evaluate each active reviewed broker against runtime channel, legal-rule
+      // allowedChannels, and template channel compatibility (templateChannels).
+      const eligibleBrokers = activeMatchingBrokers.filter((b) => {
+        if (!b.supportedRequestTypes.includes(requestType)) return false;
+        const channel = requestChannelForContact(brokerChannel(b));
+        const ruleAllows =
+          supporting.length > 0 &&
+          supporting.some(({ version }) => ruleAllowsChannel(version, channel));
+        if (!ruleAllows) return false;
+        const compatibleChannels = templateChannels(channel);
+        return publishedTemplates.some(
+          (t) =>
+            t.requestType === requestType &&
+            compatibleChannels.includes(t.channel) &&
+            (t.jurisdictionCode === j.code || t.jurisdictionCode === undefined)
+        );
+      });
+
+      const channels = [...new Set(eligibleBrokers.map((b) => brokerChannel(b)))].sort();
+      const requestChannels = [
+        ...new Set(
+          eligibleBrokers.map((b) => requestChannelForContact(brokerChannel(b)))
+        ),
+      ].sort();
+      const compatibleTemplateChannelSet = new Set(
+        requestChannels.flatMap((ch) => templateChannels(ch))
+      );
       const matchingTemplates = publishedTemplates.filter(
         (t) =>
           t.requestType === requestType &&
-          (t.jurisdictionCode === j.code || t.jurisdictionCode === undefined)
+          (t.jurisdictionCode === j.code || t.jurisdictionCode === undefined) &&
+          (compatibleTemplateChannelSet.size === 0 ||
+            compatibleTemplateChannelSet.has(t.channel))
       );
       const locales = [...new Set(matchingTemplates.map((t) => t.version.locale))].sort();
       const templateAvailable = matchingTemplates.length > 0;
 
-      const eligibleBrokers = activeMatchingBrokers.filter((b) =>
-        b.supportedRequestTypes.includes(requestType)
-      );
-      const channels = [...new Set(eligibleBrokers.map((b) => brokerChannel(b)))].sort();
       const manualBrokerCount = eligibleBrokers.filter((b) =>
-        isManualContactType(brokerChannel(b))
+        isManualRequestChannel(requestChannelForContact(brokerChannel(b)))
       ).length;
-      const emailBrokerCount = eligibleBrokers.length - manualBrokerCount;
+      const emailBrokerCount = eligibleBrokers.filter(
+        (b) => requestChannelForContact(brokerChannel(b)) === "EMAIL"
+      ).length;
       const actionableWithoutSmtp =
         j.isActive && ruleSupported && templateAvailable && manualBrokerCount > 0;
 
-      if (j.isActive && ruleSupported) {
-        supportedInitialPairs++;
-        if (actionableWithoutSmtp) {
-          actionableInitialPairsWithoutSmtp++;
+      if (j.isActive) {
+        if (ruleSupported) {
+          supportedInitialPairs++;
+          if (actionableWithoutSmtp) {
+            actionableInitialPairsWithoutSmtp++;
+          }
+        } else if (ruleMode === "scheduled") {
+          scheduledInitialPairs++;
+        } else {
+          unsupportedInitialPairs++;
         }
       }
 
@@ -262,9 +318,11 @@ export function buildCoverageReport(
         templateAvailable,
         templateLocales: locales,
         activeRealBrokerCount: eligibleBrokers.length,
+        unverifiedBrokerCount,
         manualBrokerCount,
         emailBrokerCount,
         channels,
+        requestChannels,
         actionableWithoutSmtp,
       };
     });
@@ -320,6 +378,8 @@ export function buildCoverageReport(
     jurisdictionsWithActiveRealBrokers: rows.filter((r) => r.activeRealBrokerCount > 0)
       .length,
     supportedInitialPairs,
+    scheduledInitialPairs,
+    unsupportedInitialPairs,
     actionableInitialPairsWithoutSmtp,
     actionablePairCoveragePct:
       supportedInitialPairs > 0
@@ -359,9 +419,11 @@ export function renderCoverageMarkdown(report: CoverageReport): string {
     `| Legal rules (published / draft versions) | ${summary.totalLegalRules} (${summary.publishedLegalRuleVersions} published, ${summary.draftLegalRuleVersions} draft) |`,
     `| Request templates (published / total) | ${summary.publishedTemplates} / ${summary.totalTemplates} |`,
     `| Template locales | ${summary.templateLocales.join(", ")} |`,
-    `| Real-world brokers (active reviewed / total) | ${summary.activeReviewedRealBrokers} / ${summary.totalRealBrokers} |`,
+    `| Real-world brokers (active reviewed / unverified drafts / total) | ${summary.activeReviewedRealBrokers} / ${summary.inactiveDraftRealBrokers} / ${summary.totalRealBrokers} |`,
     `| Jurisdictions with >=1 active real broker | ${summary.jurisdictionsWithActiveRealBrokers} / ${summary.activeJurisdictions} |`,
     `| Actionable (jurisdiction, request type) pairs without SMTP | ${summary.actionableInitialPairsWithoutSmtp} / ${summary.supportedInitialPairs} (${summary.actionablePairCoveragePct}%) |`,
+    `| Scheduled (future/draft) initial pairs | ${summary.scheduledInitialPairs} |`,
+    `| Unsupported initial pairs | ${summary.unsupportedInitialPairs} |`,
     "",
     "## Priority Jurisdictions Status",
     "",

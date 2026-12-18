@@ -64,7 +64,12 @@ header; you name that header in step 2.
    (jurisdictions, legal rules, localized request templates, system settings and
    verified real-broker manual routes) before `app` and `worker` start. It is
    idempotent, preserves operator edits, and never installs demo users or
-   fictional brokers.
+   fictional brokers. If the catalogue install encounters a conflict (for
+   example, an archived broker slug that collides with a reviewed entry), the
+   `catalogue` container exits with code `2` so the conflict is never silently
+   ignored; inspect `docker compose -f docker-compose.prod.yml logs catalogue`,
+   resolve the conflict (or review `/admin/setup` after running a dry run), and
+   re-run the deployment.
 
 4. Open `https://<host>/admin/setup` and sign in with a magic link. Use an
    address listed in `INSTANCE_ADMIN_EMAILS`; that account is promoted to

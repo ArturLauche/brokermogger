@@ -7,10 +7,13 @@
  * Directory searches are not cached: the key would be unbounded free text.
  */
 import type { RequestChannel, RequestType, Prisma } from "@prisma/client";
+import { expandShippedFallbackKeys } from "@/lib/templates/locales";
 import {
   hasOperatorPublication,
+  selectPublishedTemplateCandidate,
   templateChannels,
   templateScopes,
+  type TemplateScope,
 } from "@/lib/templates/scopes";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
@@ -155,6 +158,10 @@ const PILOT_TEMPLATE_SCOPE = {
 } satisfies Prisma.RequestTemplateWhereInput;
 type TemplateReader = Pick<Prisma.TransactionClient, "requestTemplate">;
 
+const SHIPPED_SUPPRESSION_FALLBACK_KEYS = expandShippedFallbackKeys([
+  "generic.suppression",
+]);
+
 export async function findPublishedTemplate(
   input: {
     requestType: RequestType;
@@ -167,7 +174,7 @@ export async function findPublishedTemplate(
   db: TemplateReader = prisma
 ) {
   const channel = input.channel ?? "EMAIL";
-  const locale = input.locale?.trim().toLowerCase() || "en";
+  const requestedLocale = input.locale?.trim().toLowerCase() || "en";
   const allowPilotTemplate =
     input.germanyPostalSuppressionPilot &&
     input.jurisdictionId &&
@@ -189,72 +196,59 @@ export async function findPublishedTemplate(
     if (input.requestType === "SUPPRESSION") excluded.push(PILOT_TEMPLATE_SCOPE);
     if (scopedRight) excluded.push(germanyPostalRightTemplateScope(scopedRight));
   }
+  const scopes = templateScopes(input.jurisdictionId, channel);
   const baseScope: Prisma.RequestTemplateWhereInput = {
     requestType: input.requestType,
-    OR: templateScopes(input.jurisdictionId, channel),
+    OR: scopes,
     ...(excluded.length ? { NOT: excluded } : {}),
   };
-  let selected = await readPublishedTemplate(db, baseScope, locale);
-  if (!selected && locale !== "en") {
-    selected = await readPublishedTemplate(db, baseScope, "en");
-  }
-  if (!selected) {
-    selected = await readPublishedTemplate(db, baseScope);
-  }
+  const selected = await readPublishedTemplate(db, baseScope, scopes, requestedLocale);
   if (!allowPilotTemplate) return selected;
-  // The pilot letter takes precedence only over the shipped generic fallback.
+  // The pilot letter takes precedence only over unmodified shipped generic fallbacks.
   if (
     selected &&
     (selected.template.jurisdictionId !== null ||
       selected.template.channel !== "EMAIL" ||
-      selected.template.key !== "generic.suppression" ||
+      !SHIPPED_SUPPRESSION_FALLBACK_KEYS.includes(selected.template.key) ||
       selected.template.createdById ||
       hasOperatorPublication(selected.template) ||
       selected.version.createdById)
   )
     return selected;
   return (
-    (await readPublishedTemplate(db, {
-      ...PILOT_TEMPLATE_SCOPE,
-      jurisdictionId: input.jurisdictionId,
-    })) ?? selected
+    (await readPublishedTemplate(
+      db,
+      {
+        ...PILOT_TEMPLATE_SCOPE,
+        jurisdictionId: input.jurisdictionId,
+      },
+      [{ jurisdictionId: input.jurisdictionId, channel: "POSTAL" }],
+      requestedLocale
+    )) ?? selected
   );
 }
 
 async function readPublishedTemplate(
   db: TemplateReader,
   scope: Prisma.RequestTemplateWhereInput,
-  locale?: string
+  scopes: readonly TemplateScope[],
+  requestedLocale: string
 ) {
-  const versionFilter: Prisma.RequestTemplateVersionWhereInput = locale
-    ? { status: "PUBLISHED", locale }
-    : { status: "PUBLISHED" };
-  const template = await db.requestTemplate.findFirst({
+  const templates = await db.requestTemplate.findMany({
     where: {
       ...scope,
       isActive: true,
       deletedAt: null,
-      versions: { some: versionFilter },
+      versions: { some: { status: "PUBLISHED" } },
     },
-    // Match templateScopes in a single bounded read. There is at most one
-    // specific jurisdiction and one non-email channel. PostgreSQL declares
-    // EMAIL first in RequestChannel, so descending puts every exact route first.
-    // operatorTemplates.test.ts checks this ordering against each channel.
-    orderBy: [
-      { jurisdictionId: { sort: "asc", nulls: "last" } },
-      { channel: "desc" },
-      { updatedAt: "desc" },
-      { id: "desc" },
-    ],
     include: {
       versions: {
-        where: versionFilter,
+        where: { status: "PUBLISHED" },
         orderBy: { version: "desc" },
-        take: 1,
       },
     },
   });
-  return template?.versions[0] ? { template, version: template.versions[0] } : null;
+  return selectPublishedTemplateCandidate(templates, scopes, requestedLocale);
 }
 
 /** Resolve the same location, initial types and rule/template channels for both pages. */

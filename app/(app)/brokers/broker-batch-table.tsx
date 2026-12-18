@@ -55,18 +55,19 @@ export function BrokerBatchTable({
 
   const selectableItems =
     !reviewing && requestType ? items.filter((b) => b.selectable) : [];
-  const selectedOnPage = selectedIds.filter((id) =>
-    selectableItems.some((item) => item.id === id)
-  );
+  const selectableIdSet = new Set(selectableItems.map((item) => item.id));
+  const selectedOnPage = selectedIds.filter((id) => selectableIdSet.has(id));
   const allSelected =
     selectableItems.length > 0 &&
     selectedOnPage.length === Math.min(selectableItems.length, MAX_BROKERS_PER_WORKFLOW);
 
   const toggleOne = (id: string) => {
+    if (!selectableIdSet.has(id)) return;
     setSelectedIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= MAX_BROKERS_PER_WORKFLOW) return prev;
-      return [...prev, id];
+      const active = prev.filter((item) => selectableIdSet.has(item));
+      if (active.includes(id)) return active.filter((item) => item !== id);
+      if (active.length >= MAX_BROKERS_PER_WORKFLOW) return active;
+      return [...active, id];
     });
   };
 
