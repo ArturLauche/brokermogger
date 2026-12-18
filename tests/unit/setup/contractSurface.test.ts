@@ -10,7 +10,10 @@
 import { describe, expect, it } from "vitest";
 
 import * as catalogueInstall from "@/lib/catalogue/install";
-import { applyReviewedCatalogueInstall } from "@/lib/db/repositories/catalogueInstall";
+import {
+  applyReviewedCatalogueInstall,
+  ensureCatalogueInstallAudit,
+} from "@/lib/db/repositories/catalogueInstall";
 import * as instanceReadiness from "@/lib/db/repositories/instanceReadiness";
 import type {
   InstanceReadinessRow,
@@ -59,6 +62,7 @@ describe("shared first-run contract surface", () => {
     expect(typeof instanceReadiness.deriveInstanceReadinessRows).toBe("function");
     expect(typeof instanceReadiness.deriveSetupChecklist).toBe("function");
     expect(typeof applyReviewedCatalogueInstall).toBe("function");
+    expect(typeof ensureCatalogueInstallAudit).toBe("function");
   });
 
   it("keeps the agreed status vocabularies and row shape", () => {

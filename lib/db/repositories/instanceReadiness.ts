@@ -361,12 +361,16 @@ function deriveRow(
   }
 
   if (templateBlockedChannel) {
+    // Deep-link only at a draft that could actually serve the blocked route:
+    // the same fallback-expanded channel set the letter selection uses, so the
+    // fix link never points at a draft for an unrelated channel.
     const draft = snapshot.templates.find(
       (template) =>
         template.jurisdictionId === jurisdiction.id &&
         template.requestType === requestType &&
         template.isActive &&
-        !template.deletedAt
+        !template.deletedAt &&
+        templateChannels(templateBlockedChannel).includes(template.channel)
     );
     return {
       ...base,
@@ -453,9 +457,16 @@ export function deriveInstanceReadinessRows(
 // ---------------------------------------------------------------------------
 
 export interface SetupChecklistSnapshot {
-  migrations: { applied: number; failed: number; readable: boolean };
+  migrations: {
+    applied: number;
+    failed: number;
+    readable: boolean;
+    /** Newest successfully applied migration name, for comparison with release notes. */
+    lastApplied: string | null;
+  };
   catalogueState: CatalogueInstallState | "unreadable";
-  activeAdminAccounts: number;
+  /** Null when the count could not be read; never rendered as "no admin". */
+  activeAdminAccounts: number | null;
   emailProvider: string;
   isProduction: boolean;
   sendingEnabledByAdmin: boolean;
@@ -465,11 +476,15 @@ export interface SetupChecklistSnapshot {
 export function deriveSetupChecklist(
   snapshot: SetupChecklistSnapshot
 ): SetupChecklistItem[] {
-  const schemaStatus =
-    !snapshot.migrations.readable || snapshot.migrations.applied === 0
-      ? ("missing" as const)
-      : snapshot.migrations.failed > 0
-        ? ("action-required" as const)
+  // A failed migration is actionable even when nothing applied yet: report
+  // the failure first so an all-failed database is not told "no migrations
+  // have been applied" as if the history were merely empty.
+  const schemaStatus = !snapshot.migrations.readable
+    ? ("missing" as const)
+    : snapshot.migrations.failed > 0
+      ? ("action-required" as const)
+      : snapshot.migrations.applied === 0
+        ? ("missing" as const)
         : ("ok" as const);
   const emailUsable = snapshot.emailProvider !== "mock" || !snapshot.isProduction;
 
@@ -480,11 +495,15 @@ export function deriveSetupChecklist(
       status: schemaStatus,
       detail: !snapshot.migrations.readable
         ? "No migration history could be read. Run the migrations first."
-        : snapshot.migrations.applied === 0
-          ? "No migrations have been applied to this database."
-          : snapshot.migrations.failed > 0
-            ? `${snapshot.migrations.failed} migration(s) did not finish. Resolve them before installing the catalogue.`
-            : `${snapshot.migrations.applied} migration(s) applied.`,
+        : snapshot.migrations.failed > 0
+          ? `${snapshot.migrations.failed} migration(s) did not finish. Resolve them before installing the catalogue.`
+          : snapshot.migrations.applied === 0
+            ? "No migrations have been applied to this database."
+            : `${snapshot.migrations.applied} migration(s) applied${
+                snapshot.migrations.lastApplied
+                  ? ` (latest: ${snapshot.migrations.lastApplied})`
+                  : ""
+              }. Compare the latest name with the release notes to spot a pending migration.`,
       fixHref: null,
       command: "npm run db:migrate",
     },
@@ -507,11 +526,18 @@ export function deriveSetupChecklist(
     {
       id: "first-admin-account",
       label: "First admin account exists",
-      status: snapshot.activeAdminAccounts > 0 ? ("ok" as const) : ("missing" as const),
+      status:
+        snapshot.activeAdminAccounts === null
+          ? ("action-required" as const)
+          : snapshot.activeAdminAccounts > 0
+            ? ("ok" as const)
+            : ("missing" as const),
       detail:
-        snapshot.activeAdminAccounts > 0
-          ? `${snapshot.activeAdminAccounts} active instance admin account(s).`
-          : "No active instance admin account exists. Sign in with an address listed in INSTANCE_ADMIN_EMAILS to create the first one.",
+        snapshot.activeAdminAccounts === null
+          ? "The admin account count could not be read. Check the database connection before assuming no admin exists."
+          : snapshot.activeAdminAccounts > 0
+            ? `${snapshot.activeAdminAccounts} active instance admin account(s).`
+            : "No active instance admin account exists. Sign in with an address listed in INSTANCE_ADMIN_EMAILS to create the first one.",
       fixHref: null,
       command: null,
     },
@@ -646,16 +672,32 @@ async function readMigrationState(): Promise<{
   applied: number;
   failed: number;
   readable: boolean;
+  lastApplied: string | null;
 }> {
-  const rows = await prisma.$queryRaw<{ applied: number; failed: number }[]>`
+  // The app image carries no Prisma CLI and no migrations directory (the
+  // separate migrate image does), so pending migrations cannot be diffed
+  // in-process; the deployment topology gates the app on a successful migrate
+  // run. Surfacing the newest applied name lets operators compare it with the
+  // release notes instead of guessing from a bare count.
+  const rows = await prisma.$queryRaw<
+    { applied: number; failed: number; lastApplied: string | null }[]
+  >`
     SELECT count(*) FILTER (WHERE finished_at IS NOT NULL)::int AS applied,
            count(*) FILTER (
              WHERE finished_at IS NULL AND rolled_back_at IS NULL AND logs IS NOT NULL
-           )::int AS failed
+           )::int AS failed,
+           (SELECT migration_name FROM "_prisma_migrations"
+             WHERE finished_at IS NOT NULL
+             ORDER BY finished_at DESC LIMIT 1) AS "lastApplied"
     FROM "_prisma_migrations"
   `;
   const row = rows[0];
-  return { applied: row?.applied ?? 0, failed: row?.failed ?? 0, readable: true };
+  return {
+    applied: row?.applied ?? 0,
+    failed: row?.failed ?? 0,
+    readable: true,
+    lastApplied: row?.lastApplied ?? null,
+  };
 }
 
 export async function getSetupChecklist(
@@ -670,13 +712,19 @@ export async function getSetupChecklist(
         applied: 0,
         failed: 0,
         readable: false,
+        lastApplied: null,
       })),
       getCatalogueInstallStatus(prisma)
         .then((status) => status.state)
         .catch(() => "unreadable" as const),
-      prisma.user.count({
-        where: { role: "INSTANCE_ADMIN", status: "ACTIVE", deletedAt: null },
-      }),
+      // Guarded like the siblings: a transient failure must degrade to an
+      // honest "could not be read" item, not reject the whole page or claim
+      // no admin exists.
+      prisma.user
+        .count({
+          where: { role: "INSTANCE_ADMIN", status: "ACTIVE", deletedAt: null },
+        })
+        .catch(() => null),
       getSetting("sendingEnabledByAdmin").catch(() => false),
     ]);
 

@@ -29,10 +29,14 @@ header; you name that header in step 2.
    `BLIND_INDEX_KEY` and `POSTGRES_PASSWORD` with `openssl`, builds
    `DATABASE_URL` for the private Compose network, and asks only for your
    public HTTPS URL, sender address and email provider. It refuses to
-   overwrite an existing `.env`. `--force` generates **new** secrets: once data
-   exists, new `ENCRYPTION_KEYS` or `BLIND_INDEX_KEY` values make existing
-   ciphertext undecryptable and break blind-index lookups, so never use it on a
-   running instance.
+   overwrite an existing `.env`. `--force` regenerates **all** secrets
+   (`AUTH_SECRET`, `ENCRYPTION_KEYS`, `BLIND_INDEX_KEY`,
+   `POSTGRES_PASSWORD`/`DATABASE_URL`) and requires typing `REGENERATE` to
+   confirm: once data exists, new encryption keys make existing ciphertext
+   undecryptable and break blind-index lookups, a new `AUTH_SECRET`
+   invalidates sessions, and a new database password no longer matches an
+   initialized Postgres volume. Back up the `.env` and the Postgres volume
+   first, and never use `--force` on a running instance.
 
 2. Edit `.env` and fill every line marked `TODO`:
 
@@ -161,6 +165,12 @@ the admin console.
    conflict or skipped entries. The command labels the target database with a
    fingerprint so a plan cannot be applied to a different database unnoticed.
 
+   The apply writes exactly one `admin.catalogue_installed` audit event. The
+   audit is appended after the data commits, so a crash in between can leave
+   the catalogue installed without its audit event; the next no-op run then
+   writes one recovered event marked `recovered: true` for the same content
+   fingerprint, and further no-op runs write nothing.
+
 5. Re-check the **Request readiness by region** matrix on `/admin/setup`. New
    catalogue versions can change route readiness, and the matrix reflects the
    current database state.
@@ -248,9 +258,12 @@ database is inconsistent, restore from a backup instead of repairing by hand.
   apply with `npm run db:install-catalogue -- --apply`. Exit code `2` means
   conflicts or skipped entries - read the plan output before retrying.
 - `scripts/bootstrap-env.sh` refuses to overwrite an existing `.env`. Do not
-  use `--force` on an instance that already holds data: it generates new
-  encryption and blind-index keys, which makes existing ciphertext
-  undecryptable and breaks account lookups. Edit the existing `.env` instead.
+  use `--force` on an instance that already holds data: it regenerates all
+  secrets (encryption and blind-index keys, `AUTH_SECRET`, and the database
+  password), which makes existing ciphertext undecryptable, breaks account
+  lookups, invalidates sessions, and no longer matches an initialized Postgres
+  volume. It asks for an explicit `REGENERATE` confirmation; back up the
+  `.env` and the Postgres volume first. Edit the existing `.env` instead.
 
 ## Backup and restore
 

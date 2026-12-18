@@ -17,13 +17,13 @@
 import "dotenv/config";
 import { parseArgs } from "node:util";
 
-import { recordAuditOrThrow } from "@/lib/audit/service";
 import {
   applyCatalogueInstall,
   planCatalogueInstall,
   resolveCatalogueTarget,
 } from "@/lib/catalogue/install";
 import { createPrismaClient } from "@/lib/db/createPrismaClient";
+import { ensureCatalogueInstallAudit } from "@/lib/db/repositories/catalogueInstall";
 import { systemActor } from "@/lib/permissions/actor";
 
 const usage = `Inspect the catalogue install state: npm run db:install-catalogue
@@ -57,25 +57,15 @@ async function main(): Promise<void> {
       return;
     }
     const result = await applyCatalogueInstall(prisma, target);
-    // Mirror the admin-UI wrapper: a changed install is a privileged catalogue
-    // write and leaves exactly one audit event; a no-op run leaves none.
-    if (result.changed) {
-      await recordAuditOrThrow({
-        actor: systemActor(`install-catalogue:${result.target}`),
-        action: "admin.catalogue_installed",
-        resourceType: "instance",
-        metadata: {
-          target: result.target,
-          status: result.status,
-          via: "cli",
-          steps: result.steps.map(
-            (step) =>
-              `${step.step}: created ${step.created}, updated ${step.updated}, skipped ${step.skipped}, removed ${step.removed}`
-          ),
-          conflicts: result.conflicts,
-        },
-      });
-    }
+    // Mirror the admin-UI wrapper: a changed install leaves exactly one audit
+    // event; a no-op run leaves none when the fingerprint is already audited,
+    // and writes a recovered event when an earlier run lost its audit write.
+    await ensureCatalogueInstallAudit(
+      prisma,
+      systemActor(`install-catalogue:${result.target}`),
+      result,
+      "cli"
+    );
     console.log(JSON.stringify(result, null, 2));
     if (result.status === "conflict") process.exitCode = 2;
   } finally {

@@ -149,3 +149,62 @@ rerun gates above):
 | `tests/unit/setup/contractSurface.test.ts`           | Guard for the agreed export names and status unions                                                                                                                                                          |
 | `e2e/first-run-admin.spec.ts`                        | AC-A1/A3 browser journey (checklist `data-status` flip, install button, readiness rows)                                                                                                                      |
 | `e2e/first-run-user.spec.ts`                         | AC-B1/B2/B3 browser journeys (postal, manual opt-out, `route-negative-state` with `data-kind`)                                                                                                               |
+
+## Review-fix round (PR #165 review threads)
+
+Fixes applied after the kilo-code review, each verified against the code before
+implementation; gates rerun (typecheck, lint, format, unit 827, integration
+including the new tests, `bash -n` + `shellcheck`, bootstrap script behavior):
+
+1. **Install presence honors operator deactivation** (CRITICAL, accepted in
+   part): `readStepPresence` now counts only active, non-archived rows for
+   jurisdictions, legal rules and request templates, so deactivating a shipped
+   row reports it missing instead of signalling "installed". Brokers
+   deliberately keep row-existence presence: most shipped entries are sourced
+   drafts imported inactive for operator opt-in (`epsilon`, `peopleconnect`),
+   and an operator-deactivated route is surfaced per route in the readiness
+   matrix (`missing-broker-route` with a fix link). Pinned by two new
+   integration tests in `tests/integration/setup/firstRunBootstrap.test.ts`.
+2. **Recovery audit for no-op installs** (CRITICAL, accepted): the audit is
+   appended after the data commits, so a lost audit write used to leave the
+   install permanently unaudited. `ensureCatalogueInstallAudit` (shared by the
+   admin-UI wrapper and the CLI) now writes one recovered event marked
+   `recovered: true` when a no-op run finds no audit event for the current
+   content fingerprint (stored as a 16-character prefix; the metadata scrubber
+   drops opaque values of 40+ characters), and nothing when the event exists.
+3. **Setup page revalidation** (WARNING, accepted):
+   `installReviewedCatalogueAction` calls `revalidatePath("/admin/setup")`
+   after the apply (and on error, since writers commit per row).
+4. **Pending-translation block keyed on fallback-expanded channels**
+   (WARNING, rejected with evidence): the block matches the runtime letter
+   selection, which prefers jurisdiction scope over channel — pinned by
+   `tests/integration/domain/operatorTemplates.test.ts` ("prefers local
+   wording, then the exact channel within each location for every route":
+   a published jurisdiction EMAIL letter wins over a generic POSTAL letter for
+   a POSTAL route). Keying the block on the selected letter's channel would
+   report ready while a pending higher-precedence letter would silently change
+   what users receive.
+5. **Unguarded admin count** (WARNING, accepted, improved): the count degrades
+   to `null` (honest "could not be read", `action-required`) instead of
+   rejecting the page or claiming no admin exists.
+6. **Missing-template fix link channel filter** (WARNING, accepted): the draft
+   deep-link now only matches drafts whose channel can serve the blocked route.
+7. **Failed-migration ordering** (SUGGESTION, accepted): `failed > 0` is
+   reported before `applied === 0`, so an all-failed history is not told
+   "no migrations have been applied".
+8. **Pending-migration detection** (SUGGESTION, partially accepted): the app
+   image carries no Prisma CLI and no migrations directory (the separate
+   migrate image does), and the Compose topology gates the app on a successful
+   migrate run, so in-process pending detection is not possible. The checklist
+   detail now names the newest applied migration so operators can compare it
+   with the release notes; `prisma migrate status` remains the operator tool.
+9. **bootstrap-env.sh `--force` warning** (WARNING, accepted): the refusal and
+   the `--force` path now name every regenerated value (`AUTH_SECRET`,
+   `ENCRYPTION_KEYS`, `BLIND_INDEX_KEY`, `POSTGRES_PASSWORD`/`DATABASE_URL`)
+   and `--force` on an existing `.env` requires typing `REGENERATE`.
+10. **e2e spec robustness** (CI verify failure, fixed): the install spec's
+    safety invariants (demo brokers, demo users, production sending) are now
+    before/after deltas around the install click instead of absolute zeros,
+    because the full suite shares one schema and earlier specs legitimately
+    seed practice data (`workers: 1`, `fullyParallel: false`, so no concurrent
+    writers inside a test).

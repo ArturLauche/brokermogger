@@ -113,6 +113,18 @@ test("installs the reviewed catalogue from the setup screen and readiness rows r
     const catalogueItem = page.locator('[data-checklist-item="catalogue-installed"]');
     const install = page.getByTestId("install-catalogue-button");
     const brokersBefore = await db.broker.count();
+    // The full suite shares one database schema across specs, and earlier
+    // specs (practice mode) legitimately create demo brokers and demo users.
+    // The safety invariant is therefore a delta around the install click:
+    // the reviewed catalogue install must not add demo brokers, demo
+    // accounts, or production sending, not an absolute zero for the schema.
+    const demoBrokersBefore = await db.broker.count({ where: { isDemoData: true } });
+    const sendingBrokersBefore = await db.broker.count({
+      where: { productionSendingEnabled: true },
+    });
+    const demoUsersBefore = await db.user.count({
+      where: { email: { in: DEMO_USER_EMAILS } },
+    });
 
     if ((await install.count()) > 0) {
       // Missing-catalogue leg: the checklist marks the catalogue as missing
@@ -147,11 +159,19 @@ test("installs the reviewed catalogue from the setup screen and readiness rows r
     expect(brokersAfter).toBeGreaterThanOrEqual(brokersBefore);
     if (brokersBefore === 0) expect(brokersAfter).toBeGreaterThan(0);
 
-    // Hard safety invariants after the install: no fictional or demo brokers,
-    // no demo accounts, no production sending enabled.
-    expect(await db.broker.count({ where: { isDemoData: true } })).toBe(0);
-    expect(await db.broker.count({ where: { productionSendingEnabled: true } })).toBe(0);
-    expect(await db.user.count({ where: { email: { in: DEMO_USER_EMAILS } } })).toBe(0);
+    // Hard safety invariants as deltas around the install: the reviewed
+    // catalogue install adds no fictional or demo brokers, no demo accounts,
+    // and no production sending. Absolute zeros would fail in the shared
+    // full-suite schema where earlier specs legitimately seed practice data.
+    expect(await db.broker.count({ where: { isDemoData: true } })).toBe(
+      demoBrokersBefore
+    );
+    expect(await db.broker.count({ where: { productionSendingEnabled: true } })).toBe(
+      sendingBrokersBefore
+    );
+    expect(await db.user.count({ where: { email: { in: DEMO_USER_EMAILS } } })).toBe(
+      demoUsersBefore
+    );
 
     // Readiness rows report the reviewed LiveRamp route as ready, and rows
     // that still need operator action deep-link into the admin screens.

@@ -9,9 +9,12 @@
 # See the Quickstart in docs/production-deployment.md.
 #
 # The script refuses to overwrite an existing .env unless --force is passed.
-# --force generates NEW secrets: once data exists, replacing ENCRYPTION_KEYS
-# or BLIND_INDEX_KEY makes existing ciphertext undecryptable and breaks
-# blind-index lookups. Keep a separate backup of the keyring.
+# --force regenerates NEW secrets (AUTH_SECRET, ENCRYPTION_KEYS,
+# BLIND_INDEX_KEY, POSTGRES_PASSWORD/DATABASE_URL) and asks for an explicit
+# REGENERATE confirmation: once data exists, replacing the encryption keys
+# makes existing ciphertext undecryptable and breaks blind-index lookups, and
+# the new database password no longer matches an initialized Postgres volume.
+# Keep a separate backup of the keyring.
 #
 # Generated secrets are written only into the target file, never printed.
 #
@@ -49,10 +52,31 @@ target="$root/.env"
 
 if [ -e "$target" ] && [ "$force" -eq 0 ]; then
   echo "Refusing to overwrite the existing $target." >&2
-  echo "Re-run with --force to replace it. --force generates new secrets:" >&2
-  echo "after data exists, new ENCRYPTION_KEYS or BLIND_INDEX_KEY values make" >&2
-  echo "existing ciphertext undecryptable and break blind-index lookups." >&2
+  echo "Re-run with --force to replace it. --force regenerates every secret:" >&2
+  echo "AUTH_SECRET, ENCRYPTION_KEYS, BLIND_INDEX_KEY and POSTGRES_PASSWORD" >&2
+  echo "(which also changes DATABASE_URL). After data exists, new encryption" >&2
+  echo "keys make existing ciphertext undecryptable and break blind-index" >&2
+  echo "lookups, a new AUTH_SECRET invalidates sessions, and a new database" >&2
+  echo "password no longer matches an initialized Postgres volume." >&2
   exit 1
+fi
+
+if [ -e "$target" ] && [ "$force" -eq 1 ]; then
+  echo "WARNING: --force replaces the existing $target and regenerates ALL" >&2
+  echo "secrets: AUTH_SECRET, ENCRYPTION_KEYS, BLIND_INDEX_KEY and" >&2
+  echo "POSTGRES_PASSWORD/DATABASE_URL. Back up the current .env and the" >&2
+  echo "Postgres volume first; without the old encryption keys, existing" >&2
+  echo "data cannot be decrypted, and the new database password does not" >&2
+  echo "match an already-initialized Postgres volume." >&2
+  confirm=""
+  read -r -p "Type REGENERATE to confirm: " confirm || {
+    echo "Aborted." >&2
+    exit 1
+  }
+  if [ "$confirm" != "REGENERATE" ]; then
+    echo "Aborted." >&2
+    exit 1
+  fi
 fi
 
 if ! command -v openssl >/dev/null 2>&1; then

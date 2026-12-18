@@ -330,7 +330,12 @@ describe("selectPublishedTemplate", () => {
 
 describe("deriveSetupChecklist", () => {
   const healthy = {
-    migrations: { applied: 12, failed: 0, readable: true },
+    migrations: {
+      applied: 12,
+      failed: 0,
+      readable: true,
+      lastApplied: "20261201000000_catalogue",
+    },
     catalogueState: "installed" as const,
     activeAdminAccounts: 1,
     emailProvider: "resend",
@@ -367,18 +372,32 @@ describe("deriveSetupChecklist", () => {
   it("distinguishes unreadable and failed migrations", () => {
     const unreadable = deriveSetupChecklist({
       ...healthy,
-      migrations: { applied: 0, failed: 0, readable: false },
+      migrations: { applied: 0, failed: 0, readable: false, lastApplied: null },
     });
     expect(unreadable.find((item) => item.id === "schema-migrated")?.status).toBe(
       "missing"
     );
     const failed = deriveSetupChecklist({
       ...healthy,
-      migrations: { applied: 12, failed: 1, readable: true },
+      migrations: {
+        applied: 12,
+        failed: 1,
+        readable: true,
+        lastApplied: "20261201000000_catalogue",
+      },
     });
     expect(failed.find((item) => item.id === "schema-migrated")?.status).toBe(
       "action-required"
     );
+    // Failures take precedence over an empty applied count: an all-failed
+    // history must not be reported as "no migrations applied".
+    const allFailed = deriveSetupChecklist({
+      ...healthy,
+      migrations: { applied: 0, failed: 3, readable: true, lastApplied: null },
+    });
+    const item = allFailed.find((entry) => entry.id === "schema-migrated")!;
+    expect(item.status).toBe("action-required");
+    expect(item.detail).toMatch(/3 migration\(s\) did not finish/);
   });
 
   it("marks a missing first admin account", () => {
@@ -386,6 +405,13 @@ describe("deriveSetupChecklist", () => {
     expect(items.find((item) => item.id === "first-admin-account")?.status).toBe(
       "missing"
     );
+  });
+
+  it("marks an unreadable admin count as actionable instead of missing", () => {
+    const items = deriveSetupChecklist({ ...healthy, activeAdminAccounts: null });
+    const admin = items.find((item) => item.id === "first-admin-account")!;
+    expect(admin.status).toBe("action-required");
+    expect(admin.detail).toMatch(/could not be read/);
   });
 
   it("accepts the mock provider outside production but not inside", () => {

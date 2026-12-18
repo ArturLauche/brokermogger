@@ -254,7 +254,7 @@ async function readStepPresence(
     await Promise.all([
       prisma.jurisdiction.findMany({
         where: { code: { in: SHIPPED_JURISDICTION_CODES } },
-        select: { code: true },
+        select: { code: true, isActive: true },
       }),
       prisma.legalRule.findMany({
         where: {
@@ -263,11 +263,16 @@ async function readStepPresence(
             jurisdiction: { code: rule.jurisdictionCode },
           })),
         },
-        select: { key: true, jurisdiction: { select: { code: true } } },
+        select: {
+          key: true,
+          isActive: true,
+          deletedAt: true,
+          jurisdiction: { select: { code: true } },
+        },
       }),
       prisma.requestTemplate.findMany({
         where: { key: { in: SHIPPED_TEMPLATE_KEYS } },
-        select: { key: true },
+        select: { key: true, isActive: true, deletedAt: true },
       }),
       prisma.systemSetting.findMany({
         where: { key: { in: SHIPPED_SETTING_KEYS } },
@@ -284,19 +289,25 @@ async function readStepPresence(
       "jurisdictions",
       "Jurisdictions",
       SHIPPED_JURISDICTION_CODES,
-      jurisdictionRows.map((row) => row.code)
+      // Only an active row counts as installed. The writers never reactivate
+      // an operator-deactivated row, so a deactivated jurisdiction stays
+      // missing and the install reports it instead of signalling false
+      // readiness.
+      jurisdictionRows.filter((row) => row.isActive).map((row) => row.code)
     ),
     deriveStepStatus(
       "legal-rules",
       "Legal rules",
       SHIPPED_RULE_KEYS,
-      ruleRows.map((row) => `${row.jurisdiction.code}/${row.key}`)
+      ruleRows
+        .filter((row) => row.isActive && !row.deletedAt)
+        .map((row) => `${row.jurisdiction.code}/${row.key}`)
     ),
     deriveStepStatus(
       "templates",
       "Request templates",
       SHIPPED_TEMPLATE_KEYS,
-      templateRows.map((row) => row.key)
+      templateRows.filter((row) => row.isActive && !row.deletedAt).map((row) => row.key)
     ),
     deriveStepStatus(
       "settings",
@@ -311,6 +322,11 @@ async function readStepPresence(
       // Only a reviewed, non-demo, non-archived row counts as installed. A demo
       // occupant or an operator-archived row keeps the slug missing so the
       // conflict derivation reports it instead of signalling false readiness.
+      // isActive is deliberately NOT part of presence: most shipped entries
+      // are sourced drafts imported inactive for individual operator opt-in
+      // (seedRealBrokerDrafts), and an operator-deactivated route is surfaced
+      // per route in the readiness matrix (missing-broker-route with a fix
+      // link), not by the catalogue install state.
       brokerRows.filter((row) => !row.isDemoData && !row.deletedAt).map((row) => row.slug)
     ),
   ];

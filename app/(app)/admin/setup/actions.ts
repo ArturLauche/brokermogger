@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireRole } from "@/lib/auth";
@@ -22,7 +23,11 @@ export type InstallCatalogueActionState =
  * Demo brokers and demo accounts are never part of this install.
  *
  * Instance admins only, idempotent: a second run changes nothing and writes
- * no second audit event. Form-state signature for useActionState:
+ * no second audit event (a lost audit write is recovered exactly once, see
+ * ensureCatalogueInstallAudit). The setup page is server-rendered, so a
+ * successful apply revalidates its path; without that the checklist keeps
+ * showing the pre-install state until the next full reload. Form-state
+ * signature for useActionState:
  * (previousState, formData) => Promise<{ status: "success" | "error"; message }>.
  */
 export async function installReviewedCatalogueAction(
@@ -38,6 +43,9 @@ export async function installReviewedCatalogueAction(
       )
     );
     const result = await applyReviewedCatalogueInstall(actor);
+    // The apply committed (fully or with reported conflicts); refresh the
+    // server-rendered checklist so it reflects the new catalogue state.
+    revalidatePath("/admin/setup");
     if (result.status === "conflict") {
       return {
         status: "error",
@@ -51,6 +59,9 @@ export async function installReviewedCatalogueAction(
         : "The reviewed catalogue is already current. Nothing changed.",
     };
   } catch (error) {
+    // Writers commit per row, so a failed apply may have left partial
+    // progress; refresh the checklist rather than showing stale state.
+    revalidatePath("/admin/setup");
     return {
       status: "error",
       message: isAppError(error)

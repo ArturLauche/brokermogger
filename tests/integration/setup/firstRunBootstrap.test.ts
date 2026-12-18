@@ -7,7 +7,8 @@
  *   parameter, no audit of its own).
  * - lib/db/repositories/catalogueInstall.ts: applyReviewedCatalogueInstall
  *   (instance-admin wrapper, writes the "admin.catalogue_installed" audit
- *   event only when the apply changed something).
+ *   event when the apply changed something and recovers a lost audit event on
+ *   the next no-op run without double-writing).
  * - lib/db/repositories/instanceReadiness.ts: listInstanceReadiness,
  *   getSetupChecklist.
  *
@@ -236,6 +237,37 @@ describe("self-hosting first-run bootstrap", () => {
     expect(await verifyAuditChain()).toMatchObject({ valid: true });
   });
 
+  it("recovers a lost install audit on the next no-op run without double-writing", async () => {
+    const target = await resolveCatalogueTarget(testPrisma, TEST_DATABASE_URL);
+
+    // Install through the engine only: the data commits without its audit
+    // event, the failure mode where the process dies between the commit and
+    // the audit append (the audit is written after the apply commits).
+    const applied = await applyCatalogueInstall(testPrisma, target);
+    expect(applied.changed).toBe(true);
+    expect(await testPrisma.auditLog.count()).toBe(0);
+
+    // The next no-op run through the wrapper notices the missing evidence and
+    // writes exactly one recovered event for the same content fingerprint.
+    const recovered = await applyReviewedCatalogueInstall(admin);
+    expect(recovered.changed).toBe(false);
+    const auditRows = await testPrisma.auditLog.findMany({
+      select: { action: true, metadata: true },
+    });
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]!.action).toBe("admin.catalogue_installed");
+    expect(auditRows[0]!.metadata).toMatchObject({
+      recovered: true,
+      fingerprint: applied.fingerprint.slice(0, 16),
+    });
+
+    // A further no-op run finds the existing event and writes nothing.
+    const again = await applyReviewedCatalogueInstall(admin);
+    expect(again.changed).toBe(false);
+    expect(await testPrisma.auditLog.count()).toBe(1);
+    expect(await verifyAuditChain()).toMatchObject({ valid: true });
+  });
+
   it("aborts mid-apply on a database failure and the re-run converges without false readiness", async () => {
     const target = await resolveCatalogueTarget(testPrisma, TEST_DATABASE_URL);
 
@@ -295,6 +327,91 @@ describe("self-hosting first-run bootstrap", () => {
     expect(again.status).toBe("already-current");
     expect(again.changed).toBe(false);
     expect(await catalogueCounts()).toEqual(snapshot);
+  });
+
+  it("reports operator-deactivated shipped rows as missing and never reactivates them", async () => {
+    const target = await resolveCatalogueTarget(testPrisma, TEST_DATABASE_URL);
+    await applyCatalogueInstall(testPrisma, target);
+    expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("installed");
+
+    // Deactivate one shipped row per entity the way an operator would. The
+    // install must report these as missing instead of claiming the catalogue
+    // is installed while the readiness matrix shows the gap.
+    const jurisdiction = await testPrisma.jurisdiction.findFirstOrThrow({
+      where: { code: "DE" },
+    });
+    const rule = await testPrisma.legalRule.findFirstOrThrow({
+      where: { jurisdictionId: jurisdiction.id },
+    });
+    const template = await testPrisma.requestTemplate.findFirstOrThrow({});
+    await testPrisma.jurisdiction.update({
+      where: { id: jurisdiction.id },
+      data: { isActive: false },
+    });
+    await testPrisma.legalRule.update({
+      where: { id: rule.id },
+      data: { isActive: false },
+    });
+    await testPrisma.requestTemplate.update({
+      where: { id: template.id },
+      data: { isActive: false },
+    });
+
+    const status = await getCatalogueInstallStatus(testPrisma);
+    expect(status.state).toBe("partial");
+    expect(status.steps.find((step) => step.key === "jurisdictions")?.missing).toContain(
+      "DE"
+    );
+    expect(status.steps.find((step) => step.key === "legal-rules")?.missing).toContain(
+      `DE/${rule.key}`
+    );
+    expect(status.steps.find((step) => step.key === "templates")?.missing).toContain(
+      template.key
+    );
+
+    // Re-applying converges but must not silently reactivate the operator's
+    // decision; the conflict output tells the admin what is still missing.
+    const reapplied = await applyCatalogueInstall(testPrisma, target);
+    expect(reapplied.status).toBe("conflict");
+    expect(reapplied.conflicts.join(" ")).toMatch(/still missing/);
+    expect(
+      await testPrisma.jurisdiction.findUniqueOrThrow({ where: { id: jurisdiction.id } })
+    ).toMatchObject({ isActive: false });
+    expect(
+      await testPrisma.legalRule.findUniqueOrThrow({ where: { id: rule.id } })
+    ).toMatchObject({ isActive: false });
+    expect(
+      await testPrisma.requestTemplate.findUniqueOrThrow({ where: { id: template.id } })
+    ).toMatchObject({ isActive: false });
+    expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("partial");
+  });
+
+  it("keeps intentionally inactive shipped broker drafts installed and surfaces deactivation per route", async () => {
+    const target = await resolveCatalogueTarget(testPrisma, TEST_DATABASE_URL);
+    await applyCatalogueInstall(testPrisma, target);
+
+    // Most shipped broker entries are sourced drafts imported inactive for
+    // individual operator opt-in; they still count as installed catalogue rows.
+    expect(
+      await testPrisma.broker.count({ where: { isActive: false, isDemoData: false } })
+    ).toBeGreaterThan(0);
+    expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("installed");
+
+    // Deactivating the reviewed route is a per-route readiness gap with a fix
+    // link, not a catalogue install gap.
+    const liveramp = await testPrisma.broker.findUniqueOrThrow({
+      where: { slug: "liveramp" },
+    });
+    await testPrisma.broker.update({
+      where: { id: liveramp.id },
+      data: { isActive: false },
+    });
+    expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("installed");
+    const rows = await listInstanceReadiness(admin);
+    expect(reviewedRouteRow(rows)).toMatchObject({
+      status: "missing-broker-route",
+      fixHref: `/admin/brokers/${liveramp.id}`,
+    });
   });
 
   it("keeps the checklist contract shape and rejects non-admin actors", async () => {

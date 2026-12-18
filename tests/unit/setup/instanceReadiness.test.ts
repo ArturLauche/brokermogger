@@ -264,6 +264,45 @@ describe("deriveInstanceReadinessRows", () => {
     });
   });
 
+  it("links the missing-template fix only at drafts that can serve the blocked channel", () => {
+    // A jurisdiction EMAIL draft can serve the blocked WEB_FORM route (manual
+    // routes reuse a plain email letter), so it is a valid fix target.
+    const emailDraft = deriveInstanceReadinessRows(
+      snapshot({
+        templates: [
+          optOutTemplate({
+            id: "tpl-email-draft",
+            jurisdictionId: "jur-ca",
+            channel: "EMAIL",
+            versions: [{ id: "tplv-3", version: 1, status: "DRAFT", locale: "en" }],
+          }),
+        ],
+      })
+    );
+    expect(emailDraft[0]).toMatchObject({
+      status: "missing-template",
+      fixHref: "/admin/templates/tpl-email-draft",
+    });
+    // A jurisdiction POSTAL draft cannot serve the WEB_FORM route; linking it
+    // would send the admin to a letter for an unrelated channel.
+    const postalDraft = deriveInstanceReadinessRows(
+      snapshot({
+        templates: [
+          optOutTemplate({
+            id: "tpl-postal-draft",
+            jurisdictionId: "jur-ca",
+            channel: "POSTAL",
+            versions: [{ id: "tplv-4", version: 1, status: "DRAFT", locale: "en" }],
+          }),
+        ],
+      })
+    );
+    expect(postalDraft[0]).toMatchObject({
+      status: "missing-template",
+      fixHref: "/admin/templates",
+    });
+  });
+
   it("reports missing-approved-translation when a scoped letter is still a draft", () => {
     const rows = deriveInstanceReadinessRows(
       snapshot({
@@ -337,7 +376,12 @@ describe("deriveSetupChecklist", () => {
     overrides: Partial<SetupChecklistSnapshot> = {}
   ): SetupChecklistSnapshot {
     return {
-      migrations: { applied: 12, failed: 0, readable: true },
+      migrations: {
+        applied: 12,
+        failed: 0,
+        readable: true,
+        lastApplied: "20261201000000_catalogue",
+      },
       catalogueState: "installed",
       activeAdminAccounts: 1,
       emailProvider: "resend",
@@ -376,18 +420,42 @@ describe("deriveSetupChecklist", () => {
 
   it("derives the schema item from the migration state", () => {
     const unreadable = deriveSetupChecklist(
-      checklistSnapshot({ migrations: { applied: 0, failed: 0, readable: false } })
+      checklistSnapshot({
+        migrations: { applied: 0, failed: 0, readable: false, lastApplied: null },
+      })
     );
     expect(unreadable[0]).toMatchObject({ id: "schema-migrated", status: "missing" });
     const none = deriveSetupChecklist(
-      checklistSnapshot({ migrations: { applied: 0, failed: 0, readable: true } })
+      checklistSnapshot({
+        migrations: { applied: 0, failed: 0, readable: true, lastApplied: null },
+      })
     );
     expect(none[0]).toMatchObject({ status: "missing" });
     const failed = deriveSetupChecklist(
-      checklistSnapshot({ migrations: { applied: 12, failed: 1, readable: true } })
+      checklistSnapshot({
+        migrations: {
+          applied: 12,
+          failed: 1,
+          readable: true,
+          lastApplied: "20261201000000_catalogue",
+        },
+      })
     );
     expect(failed[0]).toMatchObject({ status: "action-required" });
     expect(failed[0]!.command).toBe("npm run db:migrate");
+    // An all-failed history is a failure to resolve, not an empty history:
+    // the item must not claim no migrations were applied.
+    const allFailed = deriveSetupChecklist(
+      checklistSnapshot({
+        migrations: { applied: 0, failed: 2, readable: true, lastApplied: null },
+      })
+    );
+    expect(allFailed[0]).toMatchObject({ status: "action-required" });
+    expect(allFailed[0]!.detail).toMatch(/2 migration\(s\) did not finish/);
+    // The healthy detail names the newest applied migration so operators can
+    // compare it with the release notes.
+    const healthy = deriveSetupChecklist(checklistSnapshot());
+    expect(healthy[0]!.detail).toMatch(/latest: 20261201000000_catalogue/);
   });
 
   it("refuses the mock email provider only in production", () => {
@@ -421,5 +489,13 @@ describe("deriveSetupChecklist", () => {
     expect(items.find((item) => item.id === "deployment-sending-flag")?.status).toBe(
       "action-required"
     );
+  });
+
+  it("reports an unreadable admin count as actionable, never as no admin", () => {
+    const items = deriveSetupChecklist(checklistSnapshot({ activeAdminAccounts: null }));
+    const admin = items.find((item) => item.id === "first-admin-account")!;
+    expect(admin.status).toBe("action-required");
+    expect(admin.detail).toMatch(/could not be read/);
+    expect(admin.detail).not.toMatch(/No active instance admin account exists/);
   });
 });
