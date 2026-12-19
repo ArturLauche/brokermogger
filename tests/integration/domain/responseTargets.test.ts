@@ -144,7 +144,10 @@ describe("persisted response clocks and recorded receipts", () => {
     const f = await leasedDeadlineNotice("receipt");
     const read = () => getOwnedRequest(f.actor, f.requestId);
     const first = await read();
-    await recordRequestReceipt(f.actor, correction(first, addCalendarDays(f.today, 2)));
+    // Three days always moves the target even when a one-month target rolls a
+    // weekend forward, and stays within today because the fixture clock is
+    // three days behind.
+    await recordRequestReceipt(f.actor, correction(first, addCalendarDays(f.today, 3)));
     const second = await read();
     expect(second.deadlineAt).not.toEqual(first.deadlineAt);
     await recordRequestReceipt(f.actor, correction(second, f.today));
