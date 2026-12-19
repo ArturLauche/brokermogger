@@ -233,7 +233,11 @@ function AvailabilityResult({ result }: { result: Result }) {
           aria-label="Breakdown by submission channel"
         >
           {channelEntries.map(([channel, channelCount]) => (
-            <Badge key={channel} variant="secondary" className="tabular-nums">
+            <Badge
+              key={channel}
+              variant="secondary"
+              className="h-auto min-h-5 max-w-full shrink items-center py-0.5 text-left [overflow-wrap:anywhere] whitespace-normal tabular-nums"
+            >
               {channelCount} {REQUEST_CHANNEL_LABELS[channel]}
             </Badge>
           ))}
