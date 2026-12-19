@@ -8,7 +8,7 @@ import {
 } from "@/lib/db/repositories/catalog";
 import { isAppError } from "@/lib/core/errors";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
-import { US_STATES } from "@/lib/jurisdiction/locations";
+import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
 import { readGoal, type RequestGoal } from "@/lib/requests/goals";
 import { formString } from "@/lib/validation/form";
 
@@ -25,28 +25,39 @@ type Availability = {
     } & Awaited<ReturnType<typeof availableBrokerChoices>>)
 );
 
+function parseAvailabilityArea(
+  area: string
+): { countryCode: string; region: string | null } | null {
+  if (area.startsWith("US-")) {
+    const region = area.slice(3);
+    return Object.hasOwn(US_STATES, region) ? { countryCode: "US", region } : null;
+  }
+  if (area.startsWith("CA-")) {
+    const region = area.slice(3);
+    return Object.hasOwn(CA_PROVINCES, region) ? { countryCode: "CA", region } : null;
+  }
+  if (area !== "US" && Object.hasOwn(COUNTRY_NAMES, area)) {
+    return { countryCode: area, region: null };
+  }
+  return null;
+}
+
 export async function checkAvailability(
   _previous: Availability | null,
   data: FormData
 ): Promise<Availability | null> {
   const type = readGoal(formString(data, "type"));
   const area = formString(data, "area");
-  const region = area.startsWith("US-") ? area.slice(3) : null;
-  if (
-    !type ||
-    !(region !== null
-      ? Object.hasOwn(US_STATES, region)
-      : area !== "US" && Object.hasOwn(COUNTRY_NAMES, area))
-  )
-    return null;
+  const parsedArea = parseAvailabilityArea(area);
+  if (!type || !parsedArea) return null;
 
   try {
     // This only resolves a hypothetical place. It cannot confirm residency
     // or create a session, profile, draft, mailbox or identification record.
     const initial = await getInitialBrokerContext(
       {
-        countryCode: region ? "US" : area,
-        region,
+        countryCode: parsedArea.countryCode,
+        region: parsedArea.region,
         residencyConfirmed: true,
       },
       "current"

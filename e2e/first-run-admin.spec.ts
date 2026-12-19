@@ -173,13 +173,10 @@ test("installs the reviewed catalogue from the setup screen and readiness rows r
       demoUsersBefore
     );
 
-    // Readiness rows report the reviewed LiveRamp route as ready, and rows
+    // Readiness rows report the installed reviewed routes as ready, and rows
     // that still need operator action deep-link into the admin screens.
-    const readyLiveramp = page.locator(
-      '[data-testid="readiness-row"][data-status="ready"]',
-      { hasText: "LiveRamp" }
-    );
-    await expect(readyLiveramp.first()).toBeVisible();
+    const readyRows = page.locator('[data-testid="readiness-row"][data-status="ready"]');
+    await expect(readyRows.first()).toBeVisible();
     const missingRows = page.locator(
       '[data-testid="readiness-row"][data-status^="missing"]'
     );

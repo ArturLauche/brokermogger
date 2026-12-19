@@ -67,7 +67,9 @@ async function main(): Promise<void> {
       "cli"
     );
     console.log(JSON.stringify(result, null, 2));
-    if (result.status === "conflict") process.exitCode = 2;
+    if (result.status === "conflict") {
+      process.exitCode = 2;
+    }
   } finally {
     await prisma.$disconnect();
   }

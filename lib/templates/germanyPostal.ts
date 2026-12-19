@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { GermanyPostalRight } from "@/lib/brokers/requirements";
+import { expandShippedFallbackKeys } from "./locales";
 import { extractPlaceholders } from "./variables";
 
 import { templateScopes } from "./scopes";
@@ -61,6 +62,7 @@ function selectLetter(
     row.createdById === null &&
     row.jurisdictionId === jurisdictionId &&
     row.channel === "POSTAL";
+  const fallbackKeys = expandShippedFallbackKeys(right.fallbackKeys);
   const published = candidates.flatMap((template) => {
     const version = template.versions[0];
     if (
@@ -71,7 +73,7 @@ function selectLetter(
     )
       return [];
     if (
-      right.fallbackKeys.some((key) => key === template.key) &&
+      fallbackKeys.some((key) => key === template.key) &&
       template.createdById === null &&
       version.createdById === null
     )

@@ -77,12 +77,15 @@ import {
   requestReference,
 } from "./rendering";
 
+import type { TemplateLocale } from "@/lib/templates/locales";
+
 export interface GenerateInput {
   profileId: string;
   brokerIds: string[];
   requestType: RequestType;
   identifierIds: string[];
   replyContactId?: string;
+  documentLocale?: TemplateLocale;
 }
 
 export async function prepareRequestDrafts(
@@ -310,13 +313,15 @@ export async function prepareRequestDrafts(
           "No published legal rule covers this request type through the selected broker's channel. Choose a compatible method or ask the operator to review its instructions.",
       });
     const templateKey =
-      postalRight?.templateKey ?? `${delivery.channel}:${germanyPostalSuppressionPilot}`;
+      postalRight?.templateKey ??
+      `${delivery.channel}:${germanyPostalSuppressionPilot}:${input.documentLocale ?? "en"}`;
     let selection = templates.get(templateKey);
     if (!selection) {
       selection = findPublishedTemplate({
         requestType: input.requestType,
         jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
+        locale: input.documentLocale,
         germanyPostalSuppressionPilot,
         germanyPostalRight: postalRight,
       });

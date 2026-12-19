@@ -1,3 +1,4 @@
+import { expandShippedFallbackKeys } from "@/lib/templates/locales";
 import { templateScopes } from "@/lib/templates/scopes";
 import type { PrismaClient } from "@prisma/client";
 import { recordAuditOrThrow } from "@/lib/audit/service";
@@ -69,7 +70,11 @@ async function planPostalTemplate(
             versions: { some: { status: "PUBLISHED" } },
             AND: [
               { OR: [...scopes] },
-              { NOT: unmodifiedPostalFallback(["generic.suppression"]) },
+              {
+                NOT: unmodifiedPostalFallback(
+                  expandShippedFallbackKeys(["generic.suppression"])
+                ),
+              },
             ],
           },
         ],

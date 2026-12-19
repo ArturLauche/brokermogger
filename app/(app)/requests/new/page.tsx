@@ -32,6 +32,7 @@ import { entityIdSchema } from "@/lib/validation/ids";
 import { requestTypeSchema } from "@/lib/validation/enums";
 import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 import { IDENTIFIER_TYPE_LABELS, REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+import { defaultTemplateLocaleForCountry } from "@/lib/templates/locales";
 import { WorkflowForm } from "./workflow-form";
 import { readListResult } from "@/app/_lib/list-result";
 import { ListInputErrorPage } from "@/components/common/list-input-error";
@@ -462,6 +463,7 @@ export default async function NewRequestPage({
           profileId: profile.id,
           requestType: context?.requestType ?? "",
           replyContactId: "",
+          documentLocale: defaultTemplateLocaleForCountry(profile.countryCode),
           brokerIds: directory.selected.map((broker) => broker.id).join(","),
           identifierIds: profile.identifiers
             .filter((row) => row.isPrimary)

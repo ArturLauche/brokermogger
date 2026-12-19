@@ -281,9 +281,32 @@ test("B3: explains the missing route for an unsupported region and creates no re
 }) => {
   await blockExternalRequests(page, baseURL);
   const db = new PrismaClient();
+  let deactivatedIds: string[] = [];
   try {
-    // New York has no active reviewed broker route (LiveRamp covers US-CA
-    // only; the other sourced drafts are inactive), so no request can exist.
+    // New York resolves to the US voluntary pack, which now has active reviewed
+    // broker routes in the shipped catalogue. Pause those routes for the
+    // duration of this negative-state check and restore them below.
+    const usOther = await db.jurisdiction.findUniqueOrThrow({
+      where: { code: "US-OTHER" },
+    });
+    const paused = await db.broker.findMany({
+      where: {
+        isActive: true,
+        isDemoData: false,
+        jurisdictionCoverage: {
+          some: { jurisdictionId: usOther.id, isActive: true },
+        },
+      },
+      select: { id: true },
+    });
+    deactivatedIds = paused.map((row) => row.id);
+    if (deactivatedIds.length) {
+      await db.broker.updateMany({
+        where: { id: { in: deactivatedIds } },
+        data: { isActive: false },
+      });
+    }
+
     const email = `first-run-no-route-${randomUUID()}@example.org`;
     await signIn(page, email);
     await page.goto("/onboarding");
@@ -324,6 +347,12 @@ test("B3: explains the missing route for an unsupported region and creates no re
     });
     expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
   } finally {
+    if (deactivatedIds.length) {
+      await db.broker.updateMany({
+        where: { id: { in: deactivatedIds } },
+        data: { isActive: true },
+      });
+    }
     await db.$disconnect();
   }
 });

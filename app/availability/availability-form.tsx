@@ -1,15 +1,18 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
+import type { RequestChannel } from "@prisma/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
   CHANNEL_EXPECTATION,
   RouteNegativeState,
 } from "@/components/common/route-negative-state";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
-import { US_STATES } from "@/lib/jurisdiction/locations";
+import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
 import { goalPath, REQUEST_GOALS, readGoal } from "@/lib/requests/goals";
 import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { checkAvailability } from "./actions";
@@ -19,21 +22,80 @@ const selectStyle =
 
 type Result = NonNullable<Awaited<ReturnType<typeof checkAvailability>>>;
 
+const COUNTRY_OPTIONS = Object.entries(COUNTRY_NAMES)
+  .filter(([code]) => code !== "US")
+  .sort((a, b) => a[1].localeCompare(b[1], "en"))
+  .map(([code, name]) => ({
+    value: code,
+    label: name,
+    search: `${name} ${code}`.toLowerCase(),
+  }));
+
+const US_STATE_OPTIONS = Object.entries(US_STATES).map(([code, name]) => ({
+  value: `US-${code}`,
+  label: `${name}, US`,
+  search: `${name} us-${code} united states ${code}`.toLowerCase(),
+}));
+
+const CA_PROVINCE_OPTIONS = Object.entries(CA_PROVINCES).map(([code, name]) => ({
+  value: `CA-${code}`,
+  label: `${name}, Canada`,
+  search: `${name} ca-${code} canada ${code}`.toLowerCase(),
+}));
+
 export function AvailabilityForm() {
   const [result, check, pending] = useActionState(checkAvailability, null);
   const [goal, setGoal] = useState(result?.type ?? "");
   const [area, setArea] = useState(result?.area ?? "");
+  const [areaQuery, setAreaQuery] = useState("");
   const current = result?.area === area && result.type === goal ? result : null;
+
+  const normalizedQuery = areaQuery.trim().toLowerCase();
+  const filteredCountries = useMemo(
+    () =>
+      normalizedQuery
+        ? COUNTRY_OPTIONS.filter((opt) => opt.search.includes(normalizedQuery))
+        : COUNTRY_OPTIONS,
+    [normalizedQuery]
+  );
+  const filteredUsStates = useMemo(
+    () =>
+      normalizedQuery
+        ? US_STATE_OPTIONS.filter((opt) => opt.search.includes(normalizedQuery))
+        : US_STATE_OPTIONS,
+    [normalizedQuery]
+  );
+  const filteredCaProvinces = useMemo(
+    () =>
+      normalizedQuery
+        ? CA_PROVINCE_OPTIONS.filter((opt) => opt.search.includes(normalizedQuery))
+        : CA_PROVINCE_OPTIONS,
+    [normalizedQuery]
+  );
+  const totalMatches =
+    filteredCountries.length + filteredUsStates.length + filteredCaProvinces.length;
+
   return (
     <>
       <form
         action={check}
         onReset={(event) => event.preventDefault()}
-        className="mt-7 grid min-w-0 items-end gap-4 border-y py-5 sm:grid-cols-2"
+        className="mt-7 grid min-w-0 items-start gap-4 border-y py-5 sm:grid-cols-2"
         aria-busy={pending}
       >
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="area">Country or US state</Label>
+          <Label htmlFor="area-search">Find your region</Label>
+          <Input
+            id="area-search"
+            type="search"
+            value={areaQuery}
+            onChange={(event) => setAreaQuery(event.target.value)}
+            placeholder="Filter countries, US states, or Canadian provinces…"
+            aria-describedby="area-search-count"
+          />
+          <Label htmlFor="area" className="block pt-1">
+            Country, US state, or Canadian province
+          </Label>
           <select
             className={selectStyle}
             id="area"
@@ -41,27 +103,42 @@ export function AvailabilityForm() {
             required
             value={area}
             onChange={(event) => setArea(event.target.value)}
-            aria-describedby="area-hint"
+            aria-describedby="area-hint area-search-count"
           >
             <option value="">Choose a location</option>
-            {Object.entries(COUNTRY_NAMES)
-              .filter(([code]) => code !== "US")
-              .sort((a, b) => a[1].localeCompare(b[1], "en"))
-              .map(([code, name]) => (
-                <option value={code} key={code}>
-                  {name}
-                </option>
-              ))}
-            <optgroup label="United States">
-              {Object.entries(US_STATES).map(([code, name]) => (
-                <option value={`US-${code}`} key={code}>
-                  {name}, US
-                </option>
-              ))}
-            </optgroup>
+            {filteredCountries.length > 0 && (
+              <optgroup label="Countries & territories">
+                {filteredCountries.map((opt) => (
+                  <option value={opt.value} key={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {filteredUsStates.length > 0 && (
+              <optgroup label="United States">
+                {filteredUsStates.map((opt) => (
+                  <option value={opt.value} key={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {filteredCaProvinces.length > 0 && (
+              <optgroup label="Canada (provinces & territories)">
+                {filteredCaProvinces.map((opt) => (
+                  <option value={opt.value} key={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          <p id="area-search-count" className="sr-only" aria-live="polite">
+            {totalMatches} {totalMatches === 1 ? "location" : "locations"} shown
+          </p>
           <p id="area-hint" className="text-sm text-muted-foreground">
-            Start with where you live. This only resolves the reviewed catalogue for that
+            Start with where you live. This only checks the reviewed catalogue for that
             region.
           </p>
         </div>
@@ -87,9 +164,11 @@ export function AvailabilityForm() {
             Then choose what you want to do, in everyday words.
           </p>
         </div>
-        <Button type="submit" className="w-fit max-w-full" disabled={pending}>
-          {pending ? "Checking…" : "Check availability"}
-        </Button>
+        <div className="sm:col-span-2">
+          <Button type="submit" className="w-fit max-w-full" disabled={pending}>
+            {pending ? "Checking…" : "Check availability"}
+          </Button>
+        </div>
       </form>
       <div role="status" aria-atomic="true" className="min-w-0 py-6">
         {pending
@@ -112,6 +191,12 @@ function AvailabilityResult({ result }: { result: Result }) {
   );
   const count = selected?.count ?? 0;
   const noRoute = !selected || count === 0;
+  const channelEntries = selected
+    ? (Object.entries(selected.channelCounts) as [RequestChannel, number][]).filter(
+        ([, n]) => n > 0
+      )
+    : [];
+
   return (
     <section className="space-y-4" aria-labelledby="availability-heading">
       <div className="space-y-1">
@@ -132,7 +217,7 @@ function AvailabilityResult({ result }: { result: Result }) {
         </h2>
         <p className="max-w-prose text-sm leading-6 text-muted-foreground">
           {count
-            ? "Only your goal carries over. Confirm your residence after sign-in, then choose a recipient. A route is not proof that the broker has your data."
+            ? "Only your goal carries over. Confirm your residence after sign-in, then choose recipients. A route is not proof that a broker holds your data."
             : "This says nothing about who holds your data. A rule or sample letter alone does not mean you can contact a broker."}
           {selected?.reviewDue
             ? ` Source review is due for ${selected.reviewDue}. Check the instructions again before submitting.`
@@ -142,6 +227,22 @@ function AvailabilityResult({ result }: { result: Result }) {
             : ""}
         </p>
       </div>
+      {channelEntries.length > 0 && (
+        <div
+          className="flex flex-wrap gap-2"
+          aria-label="Breakdown by submission channel"
+        >
+          {channelEntries.map(([channel, channelCount]) => (
+            <Badge
+              key={channel}
+              variant="secondary"
+              className="h-auto min-h-5 max-w-full shrink items-center py-0.5 text-left [overflow-wrap:anywhere] whitespace-normal tabular-nums"
+            >
+              {channelCount} {REQUEST_CHANNEL_LABELS[channel]}
+            </Badge>
+          ))}
+        </div>
+      )}
       {noRoute ? (
         // The existing practice button below already covers the case where
         // fictional brokers exist, so no second practice link is rendered here.

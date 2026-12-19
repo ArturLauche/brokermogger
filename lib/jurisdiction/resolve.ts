@@ -13,7 +13,7 @@
  * than inventing a right.
  */
 import { AppError } from "@/lib/core/errors";
-import { normalizeUsState } from "./locations";
+import { normalizeCanadaProvince, normalizeUsState } from "./locations";
 import type { RequestChannel } from "@prisma/client";
 import { legalRuleAllowsChannel, legalRuleChannels } from "./channels";
 
@@ -31,7 +31,7 @@ function normaliseRegion(region: string | null | undefined): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-function pickJurisdiction(
+export function pickJurisdiction(
   location: ProfileLocation,
   jurisdictions: readonly JurisdictionRecord[]
 ): { record: JurisdictionRecord; notes: string[] } | null {
@@ -39,7 +39,9 @@ function pickJurisdiction(
   const region =
     country === "US" && location.region
       ? normalizeUsState(location.region)
-      : normaliseRegion(location.region);
+      : country === "CA" && location.region
+        ? (normalizeCanadaProvince(location.region) ?? normaliseRegion(location.region))
+        : normaliseRegion(location.region);
   const active = jurisdictions.filter((item) => item.isActive);
   const notes: string[] = [];
 

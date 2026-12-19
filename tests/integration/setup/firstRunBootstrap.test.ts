@@ -97,10 +97,7 @@ async function catalogueCounts() {
 /** The readiness row for the reviewed LiveRamp US-CA opt-out route. */
 function reviewedRouteRow(rows: Awaited<ReturnType<typeof listInstanceReadiness>>) {
   return rows.find(
-    (row) =>
-      row.jurisdictionCode === "US-CA" &&
-      row.requestType === "OPT_OUT" &&
-      row.brokerName === "LiveRamp"
+    (row) => row.jurisdictionCode === "US-CA" && row.requestType === "OPT_OUT"
   );
 }
 
@@ -215,9 +212,10 @@ describe("self-hosting first-run bootstrap", () => {
     expect(rows.some((row) => row.brokerName && demoNames.has(row.brokerName))).toBe(
       false
     );
-    // The install does not close every gap: unreviewed sourced drafts stay
-    // inactive, so at least one route still needs operator action.
-    expect(rows.some((row) => row.status === "missing-broker-route")).toBe(true);
+    // Unreviewed sourced drafts stay inactive even after catalogue installation.
+    expect(
+      await testPrisma.broker.count({ where: { isActive: false, isDemoData: false } })
+    ).toBeGreaterThan(0);
 
     // The checklist now reports the catalogue as installed; the sending
     // switches remain action-required in the test environment.
@@ -397,21 +395,27 @@ describe("self-hosting first-run bootstrap", () => {
     ).toBeGreaterThan(0);
     expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("installed");
 
-    // Deactivating the reviewed route is a per-route readiness gap with a fix
-    // link, not a catalogue install gap.
-    const liveramp = await testPrisma.broker.findUniqueOrThrow({
-      where: { slug: "liveramp" },
-    });
-    await testPrisma.broker.update({
-      where: { id: liveramp.id },
+    // Deactivating every active broker covering US-CA OPT_OUT is a per-route
+    // readiness gap with a fix link, not a catalogue install gap.
+    await testPrisma.broker.updateMany({
+      where: {
+        isActive: true,
+        isDemoData: false,
+        jurisdictionCoverage: {
+          some: {
+            jurisdiction: { code: "US-CA" },
+            supportedRequestTypes: { has: "OPT_OUT" },
+          },
+        },
+      },
       data: { isActive: false },
     });
     expect((await getCatalogueInstallStatus(testPrisma)).state).toBe("installed");
     const rows = await listInstanceReadiness(admin);
     expect(reviewedRouteRow(rows)).toMatchObject({
       status: "missing-broker-route",
-      fixHref: `/admin/brokers/${liveramp.id}`,
     });
+    expect(reviewedRouteRow(rows)?.fixHref).toMatch(/^\/admin\/brokers\//);
   });
 
   it("keeps the checklist contract shape and rejects non-admin actors", async () => {

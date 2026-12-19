@@ -22,6 +22,7 @@ import type { DeadlinePolicy } from "@/lib/jurisdiction/deadlines";
 import { createGdprPacks } from "./gdpr-packs";
 import { createUsPrivacyPacks } from "./us-packs";
 import { createFutureUsPacks } from "./future-us-packs";
+import { createGlobalPrivacyPacks } from "./global-packs";
 import { createIndiaPacks } from "./india-packs";
 import { createUsVoluntarySuppressionPacks } from "./voluntary-us-packs";
 import { reviewRegionalTiming } from "./regional-timing";
@@ -1664,6 +1665,7 @@ export const LEGAL_RULES: readonly LegalRuleSeed[] = [
   ...createFutureUsPacks(
     BASE_LEGAL_RULES.find((rule) => rule.key === "us-broker-voluntary-opt-out")!
   ),
+  ...createGlobalPrivacyPacks(),
   ...createIndiaPacks(
     BASE_LEGAL_RULES.find((rule) => rule.key === "dpdp-data-principal-rights")!
   ),
