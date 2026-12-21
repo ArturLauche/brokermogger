@@ -65,8 +65,9 @@ header; you name that header in step 2.
    verified real-broker manual routes) before `app` starts. The one-shot catalogue
    job uses only `DATABASE_URL`; keep login, mail and encryption secrets in the
    application and worker containers. The install is idempotent, preserves
-   operator edits, and never installs demo users or fictional brokers. If the catalogue install encounters a conflict (for
-   example, an archived broker slug that collides with a reviewed entry), the
+   operator edits, and never installs demo users or fictional brokers. If the
+   catalogue install encounters a conflict (for example, an archived broker slug
+   that collides with a reviewed entry), the
    `catalogue` container exits with code `2` so the conflict is never silently
    ignored; inspect `docker compose -f docker-compose.prod.yml logs catalogue`,
    resolve the conflict (or review `/admin/setup` after running a dry run), and
@@ -164,7 +165,9 @@ the admin console.
 4. Re-run the catalogue installation; it is idempotent and safe to repeat.
    Either click **Install reviewed catalogue** on `/admin/setup` again, or run
    the CLI from a checkout whose `DATABASE_URL` points at the instance
-   database:
+   database. In a production-built worker or a production application environment,
+   the CLI requires an explicit TLS mode for remote hosts, just as the
+   production Compose setup does:
 
    ```sh
    npm run db:install-catalogue              # dry run: plan and status only, no writes

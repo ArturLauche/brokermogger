@@ -13,7 +13,7 @@ const databaseEnv = {
   DATABASE_URL: TEST_DATABASE_URL,
   DOTENV_CONFIG_PATH: devNull,
   NODE_ENV: "production",
-};
+} satisfies NodeJS.ProcessEnv;
 const cli = ["--import", "tsx", "scripts/install-catalogue.ts"];
 
 function runInstall(...args: string[]) {
