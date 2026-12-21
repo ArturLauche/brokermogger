@@ -23,7 +23,7 @@ import {
   resolveCatalogueTarget,
 } from "@/lib/catalogue/install";
 import { createPrismaClient } from "@/lib/db/createPrismaClient";
-import { ensureCatalogueInstallAudit } from "@/lib/db/repositories/catalogueInstall";
+import { ensureCatalogueInstallAudit } from "@/lib/db/repositories/catalogueInstallAudit";
 import { systemActor } from "@/lib/permissions/actor";
 
 const usage = `Inspect the catalogue install state: npm run db:install-catalogue
@@ -48,7 +48,13 @@ async function main(): Promise<void> {
 
   // Prisma 7 requires an explicit driver adapter; reuse the app factory so the
   // CLI connects exactly like runtime (schema parameter, pool and timeouts).
-  const prisma = createPrismaClient({ connectionString, log: ["error"] });
+  const prisma = createPrismaClient({
+    connectionString,
+    // Compose supplies only the DB URL; the worker image sets NODE_ENV.
+    requireExplicitSsl:
+      process.env.NODE_ENV === "production" || process.env.APP_ENV === "production",
+    log: ["error"],
+  });
   try {
     const target = await resolveCatalogueTarget(prisma, connectionString);
     if (!values.apply) {

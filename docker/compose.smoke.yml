@@ -40,13 +40,22 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  # Match the production/Dokploy init job, not the application environment.
+  catalogue:
+    build: { context: .., dockerfile: docker/Dockerfile, target: worker }
+    environment:
+      DATABASE_URL: postgresql://brokermogger:${POSTGRES_PASSWORD}@postgres:5432/${SMOKE_DATABASE:-brokermogger_smoke_test}?schema=public&sslmode=disable
+    command: ["node", "--import", "tsx", "scripts/install-catalogue.ts", "--apply"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   app:
     build: { context: .., dockerfile: docker/Dockerfile, target: app }
     environment: *runtime
     ports: ["127.0.0.1:3099:3000"]
     volumes: [private-storage:/data/objects, mock-mail:/data/mail]
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      catalogue: { condition: service_completed_successfully }
     healthcheck:
       test:
         [

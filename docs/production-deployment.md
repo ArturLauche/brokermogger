@@ -56,15 +56,16 @@ header; you name that header in step 2.
 
    ```sh
    docker compose -f docker-compose.prod.yml up -d --build
-   docker compose -f docker-compose.prod.yml logs --tail=100 migrate app worker
+   docker compose -f docker-compose.prod.yml logs --tail=100 migrate catalogue app worker
    ```
 
    The `migrate` container applies pending migrations, and the `catalogue`
    container automatically syncs the reviewed production catalogue
    (jurisdictions, legal rules, localized request templates, system settings and
-   verified real-broker manual routes) before `app` and `worker` start. It is
-   idempotent, preserves operator edits, and never installs demo users or
-   fictional brokers. If the catalogue install encounters a conflict (for
+   verified real-broker manual routes) before `app` starts. The one-shot catalogue
+   job uses only `DATABASE_URL`; keep login, mail and encryption secrets in the
+   application and worker containers. The install is idempotent, preserves
+   operator edits, and never installs demo users or fictional brokers. If the catalogue install encounters a conflict (for
    example, an archived broker slug that collides with a reviewed entry), the
    `catalogue` container exits with code `2` so the conflict is never silently
    ignored; inspect `docker compose -f docker-compose.prod.yml logs catalogue`,

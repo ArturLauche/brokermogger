@@ -128,6 +128,7 @@ verify_app_downloads
 "${smoke_compose[@]}" run --rm -T --no-deps worker tar -C /data/objects -xf - < "$smoke_directory/objects.tar"
 printf 'SMOKE_DATABASE=brokermogger_smoke_restore_test\n' >> "$smoke_environment"
 "${smoke_compose[@]}" run --rm -T --no-deps migrate
+"${smoke_compose[@]}" run --rm -T --no-deps catalogue
 "${smoke_compose[@]}" up -d --no-deps --force-recreate --wait app worker
 verify_app_downloads
 "${smoke_compose[@]}" exec -T worker node --import tsx scripts/docker-smoke.ts wait-recovery
