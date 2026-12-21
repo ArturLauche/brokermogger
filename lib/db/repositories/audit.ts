@@ -5,48 +5,24 @@
  * behalf of an actor but are never owned by one, so there is no ownership
  * scoping here. Reading audit data for the admin console goes through
  * `admin:audit:read` in the calling service. The hash itself is computed by
- * `lib/audit/service.ts`; this module only guarantees that the chain is
+ * `lib/audit/record.ts`; this module only guarantees that the chain is
  * serialised (advisory lock) and that the previous row is read inside the same
  * transaction as the insert.
  */
-import { type ActorType, type AuditOutcome, Prisma, type UserRole } from "@prisma/client";
+import { type AuditOutcome, Prisma } from "@prisma/client";
 
-import { prisma, type PrismaTransaction } from "@/lib/db/client";
-
-/** Advisory lock key shared by every writer of the audit chain. */
-const CHAIN_LOCK_NAME = "brokermogger_audit_chain";
-
-export interface AuditLogInsert {
-  actorType: ActorType;
-  actorUserId: string | null;
-  actorRole: UserRole | null;
-  action: string;
-  resourceType: string;
-  resourceId: string | null;
-  targetUserId: string | null;
-  outcome: AuditOutcome;
-  reason: string | null;
-  ipHash: string | null;
-  userAgentHash: string | null;
-  requestId: string | null;
-  metadata: Record<string, unknown>;
-  /** Set by the caller so that the stored row and the hashed payload agree. */
-  createdAt: Date;
-}
-
-export interface AppendedAuditLog {
-  id: string;
-  sequence: bigint;
-  prevHash: string | null;
-  hash: string;
-  createdAt: Date;
-}
-
-/** Narrow write port: domain services never receive a database transaction. */
-export type AuditLogAppender = (
-  input: AuditLogInsert,
-  computeHash: (previousHash: string | null) => string
-) => Promise<AppendedAuditLog>;
+import { prisma } from "@/lib/db/client";
+import {
+  appendAuditLogInTransaction,
+  type AppendedAuditLog,
+  type AuditLogInsert,
+} from "./auditAppend";
+export {
+  appendAuditLogInTransaction,
+  type AppendedAuditLog,
+  type AuditLogAppender,
+  type AuditLogInsert,
+} from "./auditAppend";
 
 /** Row shape needed to recompute the chain. */
 export interface AuditChainRow {
@@ -91,56 +67,6 @@ export async function appendAuditLog(
   computeHash: (previousHash: string | null) => string
 ): Promise<AppendedAuditLog> {
   return prisma.$transaction((tx) => appendAuditLogInTransaction(tx, input, computeHash));
-}
-
-/** Keep mandatory proof and the operation it describes in the same commit. */
-export async function appendAuditLogInTransaction(
-  tx: PrismaTransaction,
-  input: AuditLogInsert,
-  computeHash: (previousHash: string | null) => string
-): Promise<AppendedAuditLog> {
-  await tx.$executeRawUnsafe(
-    `SELECT pg_advisory_xact_lock(hashtext($1))`,
-    CHAIN_LOCK_NAME
-  );
-
-  const previous = await tx.auditLog.findFirst({
-    orderBy: { sequence: "desc" },
-    select: { hash: true },
-  });
-
-  const prevHash = previous?.hash ?? null;
-  const hash = computeHash(prevHash);
-
-  const created = await tx.auditLog.create({
-    data: {
-      actorType: input.actorType,
-      actorUserId: input.actorUserId,
-      actorRole: input.actorRole,
-      action: input.action,
-      resourceType: input.resourceType,
-      resourceId: input.resourceId,
-      targetUserId: input.targetUserId,
-      outcome: input.outcome,
-      reason: input.reason,
-      ipHash: input.ipHash,
-      userAgentHash: input.userAgentHash,
-      requestId: input.requestId,
-      metadata: input.metadata as Prisma.InputJsonObject,
-      prevHash,
-      hash,
-      createdAt: input.createdAt,
-    },
-    select: {
-      id: true,
-      sequence: true,
-      prevHash: true,
-      hash: true,
-      createdAt: true,
-    },
-  });
-
-  return created;
 }
 
 export interface AuditChainWindow {
