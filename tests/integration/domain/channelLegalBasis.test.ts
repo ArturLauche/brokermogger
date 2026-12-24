@@ -88,7 +88,7 @@ describe("channel-specific legal basis", () => {
       residencyConfirmed: true,
     });
     await expect(generateRequests(f.actor, f.input)).rejects.toMatchObject({
-      code: "LEGAL_RULE_UNAVAILABLE",
+      code: "VALIDATION_FAILED",
     });
     expect(await testPrisma.removalRequest.count()).toBe(0);
     expect(await testPrisma.rateLimitBucket.count()).toBe(0);

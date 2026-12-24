@@ -28,7 +28,7 @@
  */
 import { normalizeCanadaProvince, normalizeUsState } from "./locations";
 import type { RequestChannel } from "@prisma/client";
-import { legalRuleAllowsChannel, legalRuleChannels } from "./channels";
+import { legalRuleAllowsChannel } from "./channels";
 import { frameworkRank } from "./frameworks";
 import { isVoluntaryOnly } from "./basis";
 
@@ -189,46 +189,14 @@ export function ruleSupportsRequestType(
 }
 
 /**
- * Specificity of a rule's channel restriction for the primaryRuleForType
- * order: the number of channels the rule explicitly allows. A rule whose
- * verificationRequirements state no allowedChannels restriction allows every
- * ordinary channel (the legalRuleChannels fallback) and counts as least
- * specific, so an explicitly restricted rule always wins the comparison.
- * Rules whose allowedChannels fail validation allow no channel at all and
- * never reach the comparison — the type+channel filter drops them first.
- */
-function channelSpecificity(verificationRequirements: unknown): number {
-  if (
-    !verificationRequirements ||
-    typeof verificationRequirements !== "object" ||
-    Array.isArray(verificationRequirements) ||
-    !("allowedChannels" in verificationRequirements)
-  ) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return legalRuleChannels(verificationRequirements).length;
-}
-
-/**
  * Pick the primary rule for a request type and channel with a deterministic
- * order (D1 ruling 6, amended): filter type+channel, then sort by (1) basis
- * STATUTORY before VOLUNTARY, (2) channel specificity — fewest explicitly
- * allowed channels first; a rule with no allowedChannels restriction counts as
- * least specific, (3) curated framework rank (unlisted frameworks rank 1000),
- * (4) version descending, (5) legalRuleId ascending. The returned snapshot
- * carries `basis` so callers can label output voluntary vs statutory. Among
- * same-basis rules the most channel-specific instrument wins: a rule reviewed
- * for exactly the request channel beats a generic rule, restoring the pre-D1
- * domain semantics that D1's insertion-order tie-break dropped.
+ * order (D1 ruling 6): filter type+channel, then sort by (1) basis STATUTORY
+ * before VOLUNTARY, (2) curated framework rank (unlisted frameworks rank
+ * 1000), (3) version descending, (4) legalRuleId ascending. The returned
+ * snapshot carries `basis` so callers can label output voluntary vs statutory.
  * Same-jurisdiction framework overlaps without a reviewed rank (US-CA ccpa vs
  * ca-delete-act) are flagged in lib/jurisdiction/frameworks.ts for legal
  * review; the deterministic fallback decides until then.
- *
- * OPEN MAINTAINER QUESTION: on an exact tie (same basis, specificity,
- * framework, version) legalRuleId ascending keeps the seeded-first instrument,
- * the conservative default for legal rules. Whether an operator-created rule
- * should outrank a seeded one on such a tie is undecided — unlike templates,
- * where the operator wins — so no operator-origin rank is added here.
  */
 export function primaryRuleForType(
   resolved: Pick<ResolvedJurisdiction, "rules">,
@@ -243,9 +211,6 @@ export function primaryRuleForType(
     )
     .sort((a, b) => {
       if (a.basis !== b.basis) return a.basis === "STATUTORY" ? -1 : 1;
-      const specificityA = channelSpecificity(a.verificationRequirements);
-      const specificityB = channelSpecificity(b.verificationRequirements);
-      if (specificityA !== specificityB) return specificityA < specificityB ? -1 : 1;
       const rank = frameworkRank(a.frameworkKey) - frameworkRank(b.frameworkKey);
       if (rank !== 0) return rank;
       if (a.version !== b.version) return b.version - a.version;
