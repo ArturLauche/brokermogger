@@ -346,4 +346,142 @@ describe("primaryRuleForType", () => {
       primaryRuleForType(resolvedWith([rule({ jurisdictionId: "j-ca" })]), "SUPPRESSION")
     ).toBeNull();
   });
+
+  it("prefers a channel-specific rule over a generic same-basis rule regardless of insertion order", () => {
+    // Same basis, same version, both frameworks unlisted (rank 1000) and the
+    // generic rule has the smaller legalRuleId: only channel specificity
+    // separates the two, so it must decide.
+    const generic = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-generic",
+      frameworkKey: "gdpr",
+      verificationRequirements: {},
+    });
+    const specific = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-postal",
+      frameworkKey: "germany-readiness-test",
+      verificationRequirements: { allowedChannels: ["POSTAL"] },
+    });
+    for (const rules of [
+      [generic, specific],
+      [specific, generic],
+    ]) {
+      expect(
+        primaryRuleForType(resolvedWith(rules), "ACCESS", "POSTAL")?.legalRuleId
+      ).toBe("r-postal");
+    }
+  });
+
+  it("prefers STATUTORY over VOLUNTARY at equal channel specificity", () => {
+    const voluntary = rule({
+      jurisdictionId: "j-ca",
+      legalRuleId: "r-a-voluntary",
+      basis: "VOLUNTARY",
+      frameworkKey: "voluntary-broker-policy",
+      version: 5,
+      verificationRequirements: { allowedChannels: ["EMAIL"] },
+    });
+    const statutory = rule({
+      jurisdictionId: "j-ca",
+      legalRuleId: "r-z-statutory",
+      basis: "STATUTORY",
+      frameworkKey: "ccpa",
+      version: 1,
+      verificationRequirements: { allowedChannels: ["EMAIL"] },
+    });
+    // Equal specificity (one explicit channel each); the voluntary rule even
+    // has the smaller legalRuleId and the higher version — basis still decides.
+    for (const rules of [
+      [voluntary, statutory],
+      [statutory, voluntary],
+    ]) {
+      expect(
+        primaryRuleForType(resolvedWith(rules), "DELETION", "EMAIL")?.legalRuleId
+      ).toBe("r-z-statutory");
+    }
+  });
+
+  it("compares basis before channel specificity", () => {
+    const voluntarySpecific = rule({
+      jurisdictionId: "j-ca",
+      legalRuleId: "r-voluntary",
+      basis: "VOLUNTARY",
+      frameworkKey: "voluntary-broker-policy",
+      verificationRequirements: { allowedChannels: ["EMAIL"] },
+    });
+    const statutoryGeneric = rule({
+      jurisdictionId: "j-ca",
+      legalRuleId: "r-statutory",
+      basis: "STATUTORY",
+      frameworkKey: "ccpa",
+      verificationRequirements: {},
+    });
+    for (const rules of [
+      [voluntarySpecific, statutoryGeneric],
+      [statutoryGeneric, voluntarySpecific],
+    ]) {
+      expect(
+        primaryRuleForType(resolvedWith(rules), "DELETION", "EMAIL")?.legalRuleId
+      ).toBe("r-statutory");
+    }
+  });
+
+  it("returns the same winner for any input order across every tie-break criterion", () => {
+    const winner = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-win",
+      basis: "STATUTORY",
+      frameworkKey: "gdpr",
+      version: 2,
+      verificationRequirements: { allowedChannels: ["POSTAL"] },
+    });
+    // Loses on basis despite the higher version.
+    const voluntaryHighVersion = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-voluntary",
+      basis: "VOLUNTARY",
+      frameworkKey: "gdpr",
+      version: 3,
+      verificationRequirements: { allowedChannels: ["POSTAL"] },
+    });
+    // Loses on specificity despite the higher version.
+    const genericHighVersion = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-generic",
+      basis: "STATUTORY",
+      frameworkKey: "gdpr",
+      version: 3,
+      verificationRequirements: {},
+    });
+    // Loses on version at equal basis, specificity and framework.
+    const olderVersion = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-old",
+      basis: "STATUTORY",
+      frameworkKey: "gdpr",
+      version: 1,
+      verificationRequirements: { allowedChannels: ["POSTAL"] },
+    });
+    // Loses on legalRuleId at equal basis, specificity, framework and version.
+    const higherId = rule({
+      jurisdictionId: "j-de",
+      legalRuleId: "r-zzz",
+      basis: "STATUTORY",
+      frameworkKey: "gdpr",
+      version: 2,
+      verificationRequirements: { allowedChannels: ["POSTAL"] },
+    });
+    const orders = [
+      [winner, voluntaryHighVersion, genericHighVersion, olderVersion, higherId],
+      [higherId, olderVersion, genericHighVersion, voluntaryHighVersion, winner],
+      [olderVersion, winner, higherId, voluntaryHighVersion, genericHighVersion],
+      [genericHighVersion, higherId, voluntaryHighVersion, olderVersion, winner],
+    ];
+    for (const rules of orders) {
+      expect(
+        primaryRuleForType(resolvedWith(rules), "ACCESS", "POSTAL")?.legalRuleId
+      ).toBe("r-win");
+    }
+  });
 });
