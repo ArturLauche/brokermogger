@@ -2,105 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifyRuleBasis,
+  deriveCellRuleMode,
   hasScheduledStatutoryVersions,
   isScheduledRuleVersion,
-  isVoluntaryRuleBasis,
+  isVoluntaryOnly,
   legalRuleSnapshotBasis,
-  type RuleBasisFields,
   type ScheduledRuleVersionFields,
 } from "@/lib/jurisdiction/basis";
 import type { LegalRuleSnapshot } from "@/lib/jurisdiction/types";
 
 /**
- * Fixtures mirror the shipped seed shapes:
- * - prisma/seeds/data/legal-rules.ts (US-OTHER "us-broker-voluntary-opt-out",
- *   GDPR packs, CH FADP with a NONE deadline policy)
- * - prisma/seeds/data/future-us-packs.ts + lib/jurisdiction/futureUs.ts
- *   (US-AL/LA/OK: published voluntary copy plus DRAFT statutory pack)
- * - prisma/seeds/data/voluntary-us-packs.ts ("us-voluntary-broker-suppression")
- * - prisma/seeds/data/india-packs.ts (future-dated PUBLISHED DPDP pack)
+ * Metadata-only derivation tests (D1 contract). The basis comes from the
+ * reviewed `basis` field on the parent rule, never from key/lawName/basis-text
+ * substrings or jurisdiction codes.
  */
-
-// US-OTHER base rule: the legal basis text carries no "voluntary" substring,
-// only the explicit no-statutory-right disclaimer.
-const usOtherVoluntary: RuleBasisFields = {
-  key: "us-broker-voluntary-opt-out",
-  lawName: "Voluntary broker opt out and suppression policy",
-  legalBasisText:
-    "your published opt out and suppression policy, as this request does not rely on a statutory right",
-};
-
-// future-us-packs.ts: the published voluntary copy for US-AL/LA/OK keeps the
-// base key/lawName and rewrites the basis text.
-const futureUsVoluntaryCopy: RuleBasisFields = {
-  key: "us-broker-voluntary-opt-out",
-  lawName: "Voluntary broker opt out and suppression policy",
-  legalBasisText:
-    "your published voluntary opt-out and suppression policy, without asserting a statutory right or the commencement of an unpublished future-law pack",
-};
-
-// voluntary-us-packs.ts.
-const voluntarySuppression: RuleBasisFields = {
-  key: "us-voluntary-broker-suppression",
-  lawName: "Voluntary broker suppression policy",
-  legalBasisText:
-    "your published voluntary suppression policy, without asserting a statutory suppression right or claiming submission to a government deletion platform",
-};
-
-// GDPR pack (statutory).
-const gdprStatutory: RuleBasisFields = {
-  key: "gdpr-access-rectification-erasure",
-  lawName: "Regulation (EU) 2016/679 (General Data Protection Regulation)",
-  legalBasisText:
-    "Articles 15, 16 and 17 of Regulation (EU) 2016/679, for a data subject within the territorial scope of the Regulation",
-};
-
-// CH FADP: statutory, but its deadline policy declares unit "NONE" with
-// deadlineDays null. Documents why "no deadline" is not a voluntary signal.
-const chFadpStatutoryNoDeadline: RuleBasisFields = {
-  key: "ch-fadp-personality-rights",
-  lawName: "Federal Act on Data Protection (FADP / DSG / LPD, SR 235.1)",
-  legalBasisText:
-    "Articles 30 to 32 of the Swiss Federal Act on Data Protection (FADP, SR 235.1), which protect against unlawful breaches of personality rights",
-};
-
-// futureUs.ts statutory packs, seeded as DRAFT by future-us-packs.ts.
-const FUTURE_US_STATUTORY_DRAFTS: readonly ScheduledRuleVersionFields[] = [
-  {
-    key: "al-consumer-privacy-rights",
-    lawName: "Alabama Personal Data Protection Act",
-    legalBasisText:
-      "Alabama Personal Data Protection Act (Alabama Act 2026-552, sections 3 to 5 and 12), for a qualifying Alabama consumer and covered recipient, subject to the law's applicability conditions and exceptions",
-    status: "DRAFT",
-    effectiveFrom: "2027-05-01T05:00:00.000Z",
-  },
-  {
-    key: "la-consumer-privacy-rights",
-    lawName: "Louisiana Data Privacy Act",
-    legalBasisText:
-      "Louisiana Data Privacy Act (Louisiana Act 502 of 2026, R.S. 51:1780.1 to 1780.5), for a qualifying Louisiana consumer and covered recipient, subject to the law's applicability conditions and exceptions",
-    status: "DRAFT",
-    effectiveFrom: "2027-01-01T06:00:00.000Z",
-  },
-  {
-    key: "ok-consumer-privacy-rights",
-    lawName: "Oklahoma Consumer Data Privacy Act",
-    legalBasisText:
-      "Oklahoma Consumer Data Privacy Act (Oklahoma SB 546 enrolled, title 75A sections 300 to 320), for a qualifying Oklahoma consumer and covered recipient, subject to the law's applicability conditions and exceptions",
-    status: "DRAFT",
-    effectiveFrom: "2027-01-01T06:00:00.000Z",
-  },
-];
-
-// india-packs.ts: the DPDP statutory pack is PUBLISHED but future-dated.
-const indiaDpdpFuturePublished: ScheduledRuleVersionFields = {
-  key: "dpdp-data-principal-rights",
-  lawName: "Digital Personal Data Protection Act 2023",
-  legalBasisText:
-    "sections 11 to 13 of the Digital Personal Data Protection Act 2023 and rule 14 of the final Digital Personal Data Protection Rules 2025, for an eligible data principal, subject to commencement, consent, applicability and lawful retention",
-  status: "PUBLISHED",
-  effectiveFrom: "2027-05-12T18:30:00.000Z",
-};
 
 const NOW = new Date("2026-12-24T00:00:00.000Z");
 
@@ -128,104 +43,180 @@ function snapshot(partial: Partial<LegalRuleSnapshot>): LegalRuleSnapshot {
     sourceTitle: "Example",
     lastReviewedAt: new Date("2026-01-01"),
     reviewedBy: "tests",
+    basis: "STATUTORY",
+    frameworkKey: "test-framework",
+    status: "PUBLISHED",
+    effectiveFrom: new Date("2026-01-01"),
+    effectiveUntil: null,
     ...partial,
   };
 }
 
-describe("classifyRuleBasis", () => {
-  it("classifies a voluntary-only jurisdiction (US-OTHER shape)", () => {
-    expect(isVoluntaryRuleBasis(usOtherVoluntary)).toBe(true);
-    expect(classifyRuleBasis([usOtherVoluntary])).toBe("voluntary-only");
+describe("classifyRuleBasis (metadata wrapper)", () => {
+  it("classifies a voluntary-only set from basis metadata", () => {
+    expect(classifyRuleBasis([{ basis: "VOLUNTARY" }])).toBe("voluntary-only");
   });
 
-  it("classifies a statutory jurisdiction", () => {
-    expect(isVoluntaryRuleBasis(gdprStatutory)).toBe(false);
-    expect(classifyRuleBasis([gdprStatutory])).toBe("statutory");
+  it("classifies a statutory set", () => {
+    expect(classifyRuleBasis([{ basis: "STATUTORY" }])).toBe("statutory");
   });
 
-  it("does not treat a statutory rule with no fixed deadline as voluntary", () => {
-    // CH FADP declares deadlineDays null and policy unit NONE, yet cites
-    // articles of a statute: the deadline policy is not a voluntary signal.
-    expect(isVoluntaryRuleBasis(chFadpStatutoryNoDeadline)).toBe(false);
-    expect(classifyRuleBasis([chFadpStatutoryNoDeadline])).toBe("statutory");
+  it("classifies a mixed set", () => {
+    expect(classifyRuleBasis([{ basis: "STATUTORY" }, { basis: "VOLUNTARY" }])).toBe(
+      "mixed"
+    );
+    expect(classifyRuleBasis([{ basis: "VOLUNTARY" }, { basis: "STATUTORY" }])).toBe(
+      "mixed"
+    );
   });
 
-  it("classifies a mixed jurisdiction (US-CA shape: statutory plus voluntary suppression)", () => {
-    expect(classifyRuleBasis([gdprStatutory, voluntarySuppression])).toBe("mixed");
-    expect(classifyRuleBasis([voluntarySuppression, gdprStatutory])).toBe("mixed");
-  });
-
-  it("classifies an empty rule set as none", () => {
+  it("classifies an empty set as none", () => {
     expect(classifyRuleBasis([])).toBe("none");
   });
 
-  it.each(FUTURE_US_STATUTORY_DRAFTS.map((draft, index) => ({ draft, index })))(
-    "keeps a future-US state voluntary-only while its statutory pack is a draft (fixture $index)",
-    ({ draft }) => {
-      // The currently effective published set contains only the voluntary copy.
-      const effectivePublished = [
-        {
-          ...futureUsVoluntaryCopy,
-          status: "PUBLISHED" as const,
-          effectiveFrom: "2023-01-01T00:00:00.000Z",
-        },
-      ];
-      expect(classifyRuleBasis(effectivePublished)).toBe("voluntary-only");
-      // The draft statutory pack is scheduled, not effective, and statutory.
-      expect(isScheduledRuleVersion(draft, NOW)).toBe(true);
-      expect(isVoluntaryRuleBasis(draft)).toBe(false);
-      expect(hasScheduledStatutoryVersions([...effectivePublished, draft], NOW)).toBe(
-        true
-      );
-    }
-  );
-
-  it("detects a future-dated PUBLISHED statutory pack as scheduled (IN DPDP shape)", () => {
-    expect(isScheduledRuleVersion(indiaDpdpFuturePublished, NOW)).toBe(true);
-    expect(
-      isScheduledRuleVersion(
-        indiaDpdpFuturePublished,
-        new Date("2027-06-01T00:00:00.000Z")
-      )
-    ).toBe(false);
-    expect(hasScheduledStatutoryVersions([indiaDpdpFuturePublished], NOW)).toBe(true);
+  it("ignores name substrings: a key and law name containing 'voluntary' with basis STATUTORY stays statutory", () => {
+    const misleadingName = snapshot({
+      legalRuleKey: "us-voluntary-broker-suppression",
+      lawName: "Voluntary broker suppression policy",
+      legalBasisText: "your published voluntary suppression policy",
+      basis: "STATUTORY",
+    });
+    expect(classifyRuleBasis([legalRuleSnapshotBasis(misleadingName)])).toBe("statutory");
+    expect(isVoluntaryOnly([legalRuleSnapshotBasis(misleadingName)])).toBe(false);
   });
 
-  it("does not count an effective published version as scheduled", () => {
+  it("flags a voluntary rule outside US-OTHER from metadata alone (India pre-commencement shape)", () => {
+    const indiaVoluntary = snapshot({
+      jurisdictionId: "j-in",
+      legalRuleKey: "india-voluntary-privacy-request",
+      basis: "VOLUNTARY",
+      frameworkKey: "voluntary-pre-commencement",
+    });
+    expect(isVoluntaryOnly([legalRuleSnapshotBasis(indiaVoluntary)])).toBe(true);
+    expect(classifyRuleBasis([legalRuleSnapshotBasis(indiaVoluntary)])).toBe(
+      "voluntary-only"
+    );
+  });
+});
+
+describe("isVoluntaryOnly", () => {
+  it("is false for an empty set (vacuous truth must not label nothing as voluntary-only)", () => {
+    expect(isVoluntaryOnly([])).toBe(false);
+  });
+
+  it("is true only when every rule is VOLUNTARY", () => {
+    expect(isVoluntaryOnly([{ basis: "VOLUNTARY" }, { basis: "VOLUNTARY" }])).toBe(true);
+    expect(isVoluntaryOnly([{ basis: "VOLUNTARY" }, { basis: "STATUTORY" }])).toBe(false);
+  });
+});
+
+describe("deriveCellRuleMode", () => {
+  it("derives statutory with the review flag from supporting rules (GDPR objection shape)", () => {
+    const result = deriveCellRuleMode({
+      supporting: [{ basis: "STATUTORY", requiresLegalReview: true }],
+      scheduled: [],
+    });
+    expect(result.ruleMode).toBe("statutory");
+    expect(result.requiresLegalReview).toBe(true);
+  });
+
+  it("derives statutory without the review flag when no supporting rule requires review", () => {
+    const result = deriveCellRuleMode({
+      supporting: [{ basis: "STATUTORY", requiresLegalReview: false }],
+      scheduled: [],
+    });
+    expect(result.ruleMode).toBe("statutory");
+    expect(result.requiresLegalReview).toBe(false);
+  });
+
+  it("derives voluntary only when every supporting rule is VOLUNTARY", () => {
     expect(
-      isScheduledRuleVersion(
-        {
-          ...gdprStatutory,
-          status: "PUBLISHED",
-          effectiveFrom: "2018-05-25T00:00:00.000Z",
-        },
-        NOW
-      )
+      deriveCellRuleMode({
+        supporting: [
+          { basis: "VOLUNTARY", requiresLegalReview: true },
+          { basis: "VOLUNTARY", requiresLegalReview: false },
+        ],
+        scheduled: [],
+      })
+    ).toEqual({ ruleMode: "voluntary", requiresLegalReview: true });
+    expect(
+      deriveCellRuleMode({
+        supporting: [
+          { basis: "VOLUNTARY", requiresLegalReview: false },
+          { basis: "STATUTORY", requiresLegalReview: false },
+        ],
+        scheduled: [],
+      }).ruleMode
+    ).toBe("statutory");
+  });
+
+  it("derives scheduled when only scheduled rules exist, and flags review", () => {
+    expect(
+      deriveCellRuleMode({ supporting: [], scheduled: [{ basis: "STATUTORY" }] })
+    ).toEqual({ ruleMode: "scheduled", requiresLegalReview: true });
+  });
+
+  it("derives unsupported when nothing supports the type", () => {
+    expect(deriveCellRuleMode({ supporting: [], scheduled: [] })).toEqual({
+      ruleMode: "unsupported",
+      requiresLegalReview: false,
+    });
+  });
+});
+
+describe("schedule helpers (metadata)", () => {
+  const draft: ScheduledRuleVersionFields = {
+    basis: "STATUTORY",
+    status: "DRAFT",
+    effectiveFrom: "2027-05-01T05:00:00.000Z",
+  };
+  const futurePublished: ScheduledRuleVersionFields = {
+    basis: "STATUTORY",
+    status: "PUBLISHED",
+    effectiveFrom: "2027-05-12T18:30:00.000Z",
+  };
+  const effective: ScheduledRuleVersionFields = {
+    basis: "STATUTORY",
+    status: "PUBLISHED",
+    effectiveFrom: "2018-05-25T00:00:00.000Z",
+  };
+  const scheduledVoluntary: ScheduledRuleVersionFields = {
+    basis: "VOLUNTARY",
+    status: "DRAFT",
+    effectiveFrom: "2027-01-01T00:00:00.000Z",
+  };
+
+  it("detects DRAFT and future-PUBLISHED versions as scheduled", () => {
+    expect(isScheduledRuleVersion(draft, NOW)).toBe(true);
+    expect(isScheduledRuleVersion(futurePublished, NOW)).toBe(true);
+    expect(isScheduledRuleVersion(effective, NOW)).toBe(false);
+    expect(
+      isScheduledRuleVersion(futurePublished, new Date("2027-06-01T00:00:00.000Z"))
     ).toBe(false);
   });
 
-  it("does not count a scheduled voluntary version as a scheduled statutory basis", () => {
-    const scheduledVoluntary: ScheduledRuleVersionFields = {
-      ...voluntarySuppression,
+  it("detects a scheduled statutory basis from metadata, not names", () => {
+    expect(hasScheduledStatutoryVersions([draft], NOW)).toBe(true);
+    expect(hasScheduledStatutoryVersions([futurePublished], NOW)).toBe(true);
+    expect(hasScheduledStatutoryVersions([effective], NOW)).toBe(false);
+    expect(hasScheduledStatutoryVersions([scheduledVoluntary], NOW)).toBe(false);
+  });
+
+  it("does not treat a statutory-basis version with a voluntary-sounding key as voluntary", () => {
+    // The old heuristic read key/lawName substrings; metadata ignores them.
+    const misleading: ScheduledRuleVersionFields = {
+      basis: "STATUTORY",
       status: "DRAFT",
       effectiveFrom: "2027-01-01T00:00:00.000Z",
     };
-    expect(isScheduledRuleVersion(scheduledVoluntary, NOW)).toBe(true);
-    expect(hasScheduledStatutoryVersions([scheduledVoluntary], NOW)).toBe(false);
+    expect(hasScheduledStatutoryVersions([misleading], NOW)).toBe(true);
   });
 });
 
 describe("legalRuleSnapshotBasis", () => {
-  it("adapts a loaded snapshot to the shared signal shape", () => {
-    const adapted = legalRuleSnapshotBasis(
-      snapshot({
-        legalRuleKey: "us-broker-voluntary-opt-out",
-        lawName: "Voluntary broker opt out and suppression policy",
-        legalBasisText:
-          "your published opt out and suppression policy, as this request does not rely on a statutory right",
-      })
-    );
-    expect(adapted).toEqual(usOtherVoluntary);
+  it("adapts a loaded snapshot to the metadata shape", () => {
+    const adapted = legalRuleSnapshotBasis(snapshot({ basis: "VOLUNTARY" }));
+    expect(adapted).toEqual({ basis: "VOLUNTARY" });
     expect(classifyRuleBasis([adapted])).toBe("voluntary-only");
   });
 });

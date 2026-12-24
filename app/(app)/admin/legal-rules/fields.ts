@@ -18,6 +18,30 @@ export const legalMetadataFields: EditorField[] = [
     description:
       "Explain when to select this rule. Published versions carry their own applicability and risks.",
   },
+  {
+    name: "basis",
+    label: "Legal basis",
+    kind: "select",
+    required: true,
+    options: [
+      { value: "", label: "Choose a basis" },
+      { value: "STATUTORY", label: "Statutory — a right under an enacted law" },
+      {
+        value: "VOLUNTARY",
+        label: "Voluntary — a request under the recipient's own policy",
+      },
+    ],
+    description:
+      "Reviewed classification of the instrument, never defaulted. A voluntary request must not be labelled statutory; scheduled or draft law is still statutory in basis.",
+  },
+  {
+    name: "frameworkKey",
+    label: "Framework key",
+    required: true,
+    maxLength: 100,
+    description:
+      "Curated key of the legal framework, such as gdpr or us-tx-tdpsa. Lowercase letters, numbers, dots and hyphens. Used for deterministic rule precedence; unlisted keys rank last and same-jurisdiction overlaps need legal review.",
+  },
 ];
 export const legalSourceFields: EditorField[] = [
   {

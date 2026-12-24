@@ -155,7 +155,10 @@ export default async function NewRequestPage({
       access?.initial ?? (await getInitialBrokerContext(profile, "current"));
   } catch (error) {
     if (!isAppError(error)) throw error;
-    if (discovering && ["VALIDATION_FAILED", "CONFLICT"].includes(error.code))
+    if (
+      discovering &&
+      ["VALIDATION_FAILED", "CONFLICT", "LEGAL_RULE_UNAVAILABLE"].includes(error.code)
+    )
       return (
         <div className="flex flex-col gap-5">
           {header}
@@ -199,6 +202,30 @@ export default async function NewRequestPage({
   )
     return <ListInputErrorPage title="Start a privacy request" path="/requests/new" />;
   const { resolved, types } = initialContext;
+  // The resolver returns domain states instead of throwing (D1 contract), so
+  // an unresolvable location branches on state here rather than via catch.
+  if (!resolved.jurisdiction) {
+    return (
+      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+        {header}
+        <Alert>
+          <AlertTitle>Review the profile location</AlertTitle>
+          <AlertDescription>
+            {resolved.state === "unconfirmed-residency"
+              ? "Confirm residency before a jurisdiction pack can be selected."
+              : "This country is not in the shipped jurisdiction packs. A maintainer can add it as configuration; the product will not invent a legal right."}{" "}
+            <Link
+              className="underline"
+              href={`/vault/profiles/${encodeURIComponent(profile.id)}/edit`}
+            >
+              Review profile
+            </Link>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+  const jurisdiction = resolved.jurisdiction;
   const parsedType = requestTypeSchema.safeParse(params.type);
   const mode = params.mode === "practice" ? "practice" : "recommended";
   const requested = access
@@ -306,7 +333,7 @@ export default async function NewRequestPage({
           {profile.displayName}
         </h2>
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {resolved.jurisdiction.name}{" "}
+          {jurisdiction.name}{" "}
           <StatusBadge kind="consent" status={profile.consentStatus} />
         </p>
         <details className="text-sm open:grow @lg:ml-auto">
@@ -326,6 +353,20 @@ export default async function NewRequestPage({
                 <p className="text-muted-foreground">
                   Confidence: {rule.confidence.toLowerCase()}
                   {rule.requiresLegalReview ? " · Requires legal review" : ""}
+                </p>
+                <ExternalLink href={rule.sourceUrl}>{rule.sourceTitle}</ExternalLink>
+              </div>
+            ))}
+            {resolved.scheduledRules.map((rule) => (
+              <div key={rule.legalRuleVersionId} className="space-y-1">
+                <p className="font-medium">{rule.lawName} (scheduled)</p>
+                <p>{rule.legalBasisText}</p>
+                <p className="text-muted-foreground">
+                  Not yet in effect
+                  {rule.status === "PUBLISHED"
+                    ? ` · effective ${rule.effectiveFrom.toISOString().slice(0, 10)}`
+                    : " · awaits operator publication"}
+                  . It is not a basis for a request today.
                 </p>
                 <ExternalLink href={rule.sourceUrl}>{rule.sourceTitle}</ExternalLink>
               </div>
@@ -432,7 +473,7 @@ export default async function NewRequestPage({
         </>
       ) : null}
       <WorkflowForm
-        key={`${profile.id}:${resolved.jurisdiction.id}:${access?.item.route ?? ""}`}
+        key={`${profile.id}:${jurisdiction.id}:${access?.item.route ?? ""}`}
         access={
           access
             ? {

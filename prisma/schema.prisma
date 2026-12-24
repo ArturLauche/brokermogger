@@ -269,6 +269,15 @@ enum PublicationStatus {
   ARCHIVED
 }
 
+/// Legal basis of a rule instrument, recorded on the parent LegalRule.
+/// STATUTORY asserts a right under an enacted law; VOLUNTARY is a request
+/// under the recipient's own policy. No default: every create must classify
+/// explicitly so nothing is silently reclassified (see D1 contract spec).
+enum LegalBasis {
+  STATUTORY
+  VOLUNTARY
+}
+
 enum BrokerResponseClassification {
   CONFIRMED_COMPLETED
   PARTIALLY_COMPLETED
@@ -781,6 +790,10 @@ model LegalRule {
   shortName      String
   description    String?
   isActive       Boolean @default(true)
+  /// Reviewed legal basis of the instrument; required, never defaulted.
+  basis          LegalBasis
+  /// Curated key of the legal framework this rule belongs to, e.g. "gdpr".
+  frameworkKey   String
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

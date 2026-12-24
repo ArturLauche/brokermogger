@@ -5,7 +5,12 @@
  * jurisdiction rows loaded from the database. Adding a jurisdiction is a data
  * change, not a code change.
  */
-import type { LegalConfidence, RequestType } from "@prisma/client";
+import type {
+  LegalBasis,
+  LegalConfidence,
+  PublicationStatus,
+  RequestType,
+} from "@prisma/client";
 
 export interface JurisdictionRecord {
   id: string;
@@ -39,24 +44,55 @@ export interface LegalRuleSnapshot {
   sourceTitle: string;
   lastReviewedAt: Date;
   reviewedBy: string;
+  /** Reviewed legal basis of the parent rule instrument. */
+  basis: LegalBasis;
+  /** Curated key of the legal framework the parent rule belongs to. */
+  frameworkKey: string;
+  /** Publication status of this version row. */
+  status: PublicationStatus;
+  effectiveFrom: Date;
+  effectiveUntil: Date | null;
 }
 
 export interface ProfileLocation {
   countryCode: string;
   region: string | null;
   residencyConfirmed: boolean;
+  /** Explicit preview mode: resolves a hypothetical place; never asserts residency. */
+  purpose?: "availability-preview";
 }
 
+/**
+ * Structured outcome of jurisdiction resolution. The resolver always returns
+ * one of these; it never throws for a domain state. `infrastructure-unavailable`
+ * is produced by callers when an unexpected exception escapes a catalogue read,
+ * not by the pure derivation.
+ */
+export const RESOLUTION_STATES = [
+  "eligible",
+  "valid-unsupported",
+  "unconfirmed-residency",
+  "no-active-rules",
+  "voluntary-only",
+  "future-rules",
+  "infrastructure-unavailable",
+] as const;
+export type ResolutionState = (typeof RESOLUTION_STATES)[number];
+
 export interface ResolvedJurisdiction {
-  jurisdiction: JurisdictionRecord;
-  /** Published legal rule versions that currently apply. */
+  state: ResolutionState;
+  /** Null for valid-unsupported / unconfirmed-residency. */
+  jurisdiction: JurisdictionRecord | null;
+  /** Currently effective rule versions only. */
   rules: LegalRuleSnapshot[];
+  /** Latest scheduled (DRAFT or future-PUBLISHED) version per rule. */
+  scheduledRules: LegalRuleSnapshot[];
   availableRequestTypes: RequestType[];
-  /** Highest review flag among the applied rules. */
   requiresLegalReview: boolean;
-  /** Lowest confidence among the applied rules. */
   confidence: LegalConfidence;
   notes: string[];
+  /** True when purpose === "availability-preview": a hypothetical place. */
+  hypothetical: boolean;
 }
 
 export const COUNTRY_NAMES: Record<string, string> = {

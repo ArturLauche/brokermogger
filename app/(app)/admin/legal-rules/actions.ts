@@ -55,7 +55,7 @@ async function submit(
 export async function createLegalRuleAction(_: State, data: FormData) {
   return submit(
     data,
-    Object.keys(createLegalRuleSchema.shape),
+    [...Object.keys(createLegalRuleSchema.shape), "basis", "frameworkKey"],
     createLegalRule,
     "created"
   );
@@ -63,7 +63,7 @@ export async function createLegalRuleAction(_: State, data: FormData) {
 export async function updateLegalRuleAction(_: State, data: FormData) {
   return submit(
     data,
-    Object.keys(legalRuleMetadataSchema.shape),
+    [...Object.keys(legalRuleMetadataSchema.shape), "basis", "frameworkKey"],
     updateLegalRule,
     "details"
   );

@@ -214,6 +214,8 @@ async function main() {
         lawName: "Synthetic interface configuration",
         shortName: "Synthetic legal draft",
         description: "Interface fixture only",
+        basis: "STATUTORY",
+        frameworkKey: "interface-test",
         changeNotes: "",
       });
       legal = await db.legalRule.findUniqueOrThrow({

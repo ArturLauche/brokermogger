@@ -22,11 +22,13 @@ import { MAX_BROKERS_PER_WORKFLOW } from "@/lib/requests/fairUse";
 
 import { createTtlCache } from "@/lib/cache/ttl";
 import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
+import { isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
 import { prisma } from "@/lib/db/client";
 import type {
   JurisdictionRecord,
   LegalRuleSnapshot,
   ProfileLocation,
+  ResolvedJurisdiction,
 } from "@/lib/jurisdiction/types";
 import { primaryRuleForType, resolveJurisdiction } from "@/lib/jurisdiction/resolve";
 import { brokerCategorySchema, requestChannelSchema } from "@/lib/validation/enums";
@@ -70,10 +72,12 @@ type CatalogueLegalVersion = Prisma.LegalRuleVersionGetPayload<{
   include: { legalRule: true };
 }>;
 const legalRulesCache = createTtlCache<CatalogueLegalVersion[]>(CATALOG_TTL_MS);
+const scheduledLegalRulesCache = createTtlCache<CatalogueLegalVersion[]>(CATALOG_TTL_MS);
 
 export function invalidateCatalogCache(): void {
   jurisdictionsCache.clear();
   legalRulesCache.clear();
+  scheduledLegalRulesCache.clear();
 }
 
 /** Test helper. Never call this from application code. */
@@ -105,24 +109,8 @@ export async function listActiveJurisdictions(
   return read === "current" ? load() : jurisdictionsCache.getOrLoad(load);
 }
 
-export async function listPublishedLegalRules(
-  read: CatalogRead = "cached"
-): Promise<LegalRuleSnapshot[]> {
-  // Cache immutable public versions, not a time-dependent eligibility decision.
-  // Scheduled changes and expiry apply on this very read, even inside the TTL.
-  const load = () =>
-    prisma.legalRuleVersion.findMany({
-      where: {
-        status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
-        legalRule: { isActive: true, deletedAt: null, jurisdiction: { isActive: true } },
-      },
-      include: { legalRule: true },
-      orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
-    });
-  const versions = await (read === "current" ? load() : legalRulesCache.getOrLoad(load));
-  const latest = selectEffectiveLegalRuleVersions(versions, new Date());
-
-  return latest.map((version) => ({
+function toLegalRuleSnapshot(version: CatalogueLegalVersion): LegalRuleSnapshot {
+  return {
     legalRuleId: version.legalRuleId,
     legalRuleVersionId: version.id,
     legalRuleKey: version.legalRule.key,
@@ -145,7 +133,66 @@ export async function listPublishedLegalRules(
     sourceTitle: version.sourceTitle,
     lastReviewedAt: version.lastReviewedAt,
     reviewedBy: version.reviewedBy,
-  }));
+    // Reviewed basis metadata lives on the parent rule instrument.
+    basis: version.legalRule.basis,
+    frameworkKey: version.legalRule.frameworkKey,
+    status: version.status,
+    effectiveFrom: version.effectiveFrom,
+    effectiveUntil: version.effectiveUntil,
+  };
+}
+
+export async function listPublishedLegalRules(
+  read: CatalogRead = "cached"
+): Promise<LegalRuleSnapshot[]> {
+  // Cache immutable public versions, not a time-dependent eligibility decision.
+  // Scheduled changes and expiry apply on this very read, even inside the TTL.
+  const load = () =>
+    prisma.legalRuleVersion.findMany({
+      where: {
+        status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
+        legalRule: { isActive: true, deletedAt: null, jurisdiction: { isActive: true } },
+      },
+      include: { legalRule: true },
+      orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
+    });
+  const versions = await (read === "current" ? load() : legalRulesCache.getOrLoad(load));
+  const latest = selectEffectiveLegalRuleVersions(versions, new Date());
+
+  return latest.map(toLegalRuleSnapshot);
+}
+
+/**
+ * Latest scheduled version per rule: a DRAFT, or a PUBLISHED version whose
+ * effectiveFrom is still in the future. Additive to listPublishedLegalRules,
+ * which keeps its effective-only contract. Same ordering contract (newest
+ * first per rule) and the same cache discipline: rows are cached, the
+ * time-dependent scheduled filter runs on every read.
+ */
+export async function listScheduledLegalRules(
+  read: CatalogRead = "cached"
+): Promise<LegalRuleSnapshot[]> {
+  const load = () =>
+    prisma.legalRuleVersion.findMany({
+      where: {
+        status: { in: ["DRAFT", "PUBLISHED"] },
+        legalRule: { isActive: true, deletedAt: null, jurisdiction: { isActive: true } },
+      },
+      include: { legalRule: true },
+      orderBy: [{ legalRuleId: "asc" }, { effectiveFrom: "desc" }, { version: "desc" }],
+    });
+  const versions = await (read === "current"
+    ? load()
+    : scheduledLegalRulesCache.getOrLoad(load));
+  const now = new Date();
+  const seen = new Set<string>();
+  const latest: CatalogueLegalVersion[] = [];
+  for (const version of versions) {
+    if (seen.has(version.legalRuleId) || !isScheduledRuleVersion(version, now)) continue;
+    seen.add(version.legalRuleId);
+    latest.push(version);
+  }
+  return latest.map(toLegalRuleSnapshot);
 }
 
 // An operator-created key collision still follows normal scope precedence.
@@ -255,18 +302,48 @@ async function readPublishedTemplate(
 }
 
 /** Resolve the same location, initial types and rule/template channels for both pages. */
+export interface InitialBrokerContext {
+  resolved: ResolvedJurisdiction;
+  types: RequestType[];
+  templates: {
+    key: string;
+    requestType: RequestType;
+    channel: RequestChannel;
+    jurisdictionId: string | null;
+    createdById: string | null;
+    updatedById: string | null;
+    hasOperatorPublication: boolean | null;
+  }[];
+  pilotPostalTemplateAvailable: boolean;
+  postalRightsAvailable: Awaited<ReturnType<typeof availableGermanyPostalRights>>;
+}
+
 export async function getInitialBrokerContext(
   location: ProfileLocation,
   read: CatalogRead = "cached"
-) {
-  const [jurisdictions, rules] = await Promise.all([
+): Promise<InitialBrokerContext> {
+  const [jurisdictions, rules, scheduledRules] = await Promise.all([
     listActiveJurisdictions(read),
     listPublishedLegalRules(read),
+    listScheduledLegalRules(read),
   ]);
-  const resolved = resolveJurisdiction(location, jurisdictions, rules);
-  const jurisdictionId = resolved.jurisdiction.id;
+  const resolved = resolveJurisdiction(location, jurisdictions, rules, scheduledRules);
+  const jurisdiction = resolved.jurisdiction;
+  if (!jurisdiction) {
+    // valid-unsupported / unconfirmed-residency: no jurisdiction-scoped
+    // catalogue read is possible. The resolver never throws for these domain
+    // states; callers branch on resolved.state.
+    return {
+      resolved,
+      types: [],
+      templates: [],
+      pilotPostalTemplateAvailable: false,
+      postalRightsAvailable: [],
+    };
+  }
+  const jurisdictionId = jurisdiction.id;
   const postalRights =
-    resolved.jurisdiction.code === "DE" ? Object.values(GERMANY_POSTAL_RIGHTS) : [];
+    jurisdiction.code === "DE" ? Object.values(GERMANY_POSTAL_RIGHTS) : [];
   const [published, postalRightsAvailable] = await Promise.all([
     prisma.requestTemplate.findMany({
       where: {
@@ -288,7 +365,7 @@ export async function getInitialBrokerContext(
     availableGermanyPostalRights(prisma, jurisdictionId, postalRights),
   ]);
   const pilotPostalTemplate =
-    resolved.jurisdiction.code === "DE" &&
+    jurisdiction.code === "DE" &&
     published.find(
       (row) =>
         row.key === SHIPPED_PILOT_TEMPLATE.key &&
@@ -333,8 +410,6 @@ export async function getInitialBrokerContext(
   };
 }
 
-type InitialBrokerContext = Awaited<ReturnType<typeof getInitialBrokerContext>>;
-
 function brokerChoiceContext(
   {
     resolved,
@@ -344,7 +419,11 @@ function brokerChoiceContext(
   }: InitialBrokerContext,
   requestType: RequestType,
   emailEnabled: boolean
-): BrokerChoiceContext {
+): BrokerChoiceContext | null {
+  const jurisdiction = resolved.jurisdiction;
+  // No picked jurisdiction (valid-unsupported / unconfirmed-residency): no
+  // channel can be offered. Callers already treat a null context as "none".
+  if (!jurisdiction) return null;
   const channels = (["EMAIL", "WEB_FORM", "POSTAL", "API", "DROP"] as const).filter(
     (channel) =>
       primaryRuleForType(resolved, requestType, channel) &&
@@ -355,8 +434,8 @@ function brokerChoiceContext(
       )
   );
   return {
-    jurisdictionId: resolved.jurisdiction.id,
-    jurisdictionCode: resolved.jurisdiction.code,
+    jurisdictionId: jurisdiction.id,
+    jurisdictionCode: jurisdiction.code,
     requestType,
     channels,
     pilotPostalTemplateAvailable:
@@ -437,6 +516,7 @@ export async function listEligibleContextsForBroker(
   const now = new Date();
   return initial.types
     .map((type) => brokerChoiceContext(initial, type, emailEnabled))
+    .filter((context): context is BrokerChoiceContext => context !== null)
     .filter((context) => brokerChoice(broker, context, mode, now));
 }
 
@@ -500,9 +580,9 @@ export async function availableBrokerChoices(
   mode: BrokerChoiceMode = "recommended"
 ) {
   const emailEnabled = mode === "recommended" && (await brokerEmailEnabled());
-  const contexts = initial.types.map((type) =>
-    brokerChoiceContext(initial, type, emailEnabled)
-  );
+  const contexts = initial.types
+    .map((type) => brokerChoiceContext(initial, type, emailEnabled))
+    .filter((context): context is BrokerChoiceContext => context !== null);
   const now = new Date();
   const scanLimit = 300;
   const rows = contexts.length

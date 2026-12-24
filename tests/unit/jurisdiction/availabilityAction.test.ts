@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * Regression test for the P0 availability mislabel: the public availability
- * action must derive the voluntary/statutory label from the shared basis
- * classification (lib/jurisdiction/basis.ts), not from the jurisdiction code.
- * Placed under tests/unit/jurisdiction because this worker's ownership
- * contract limits new unit test files to that directory.
- *
- * On the original code (voluntary: jurisdiction.code === "US-OTHER") the
- * US-AL case below fails: the result carries no basis and the voluntary label
- * is false even though the only effective published rules are voluntary.
+ * Tests for the D1 availability action contract: the result carries the
+ * resolution `state` plus `scheduledStatutory` derived from basis metadata on
+ * scheduled rules, the input is an explicit hypothetical preview, and domain
+ * states are returned rather than thrown.
  */
 
 const {
@@ -32,7 +27,11 @@ vi.mock("@/lib/db/repositories/catalog", () => ({
 }));
 
 import { checkAvailability } from "@/app/availability/actions";
-import type { JurisdictionRecord, LegalRuleSnapshot } from "@/lib/jurisdiction/types";
+import type {
+  JurisdictionRecord,
+  LegalRuleSnapshot,
+  ResolvedJurisdiction,
+} from "@/lib/jurisdiction/types";
 
 function snapshot(partial: Partial<LegalRuleSnapshot>): LegalRuleSnapshot {
   return {
@@ -58,6 +57,11 @@ function snapshot(partial: Partial<LegalRuleSnapshot>): LegalRuleSnapshot {
     sourceTitle: "Example",
     lastReviewedAt: new Date("2026-01-01"),
     reviewedBy: "tests",
+    basis: "STATUTORY",
+    frameworkKey: "test-framework",
+    status: "PUBLISHED",
+    effectiveFrom: new Date("2026-01-01"),
+    effectiveUntil: null,
     ...partial,
   };
 }
@@ -65,6 +69,8 @@ function snapshot(partial: Partial<LegalRuleSnapshot>): LegalRuleSnapshot {
 const voluntaryOptOut = snapshot({
   legalRuleKey: "us-broker-voluntary-opt-out",
   lawName: "Voluntary broker opt out and suppression policy",
+  basis: "VOLUNTARY",
+  frameworkKey: "voluntary-broker-policy",
   legalBasisText:
     "your published voluntary opt-out and suppression policy, without asserting a statutory right or the commencement of an unpublished future-law pack",
 });
@@ -73,6 +79,8 @@ const statutoryStatePack = snapshot({
   legalRuleId: "r2",
   legalRuleKey: "ca-consumer-privacy-rights",
   lawName: "California Consumer Privacy Act",
+  basis: "STATUTORY",
+  frameworkKey: "ccpa",
   legalBasisText:
     "California Consumer Privacy Act (Civil Code section 1798.100 and following), for a qualifying California consumer and covered business",
 });
@@ -81,9 +89,22 @@ const voluntarySuppression = snapshot({
   legalRuleId: "r3",
   legalRuleKey: "us-voluntary-broker-suppression",
   lawName: "Voluntary broker suppression policy",
+  basis: "VOLUNTARY",
+  frameworkKey: "voluntary-broker-policy",
   legalBasisText:
     "your published voluntary suppression policy, without asserting a statutory suppression right",
   supportedRequestTypes: ["SUPPRESSION"],
+});
+
+const scheduledStatutoryDraft = snapshot({
+  legalRuleId: "r4",
+  legalRuleVersionId: "v4",
+  legalRuleKey: "al-consumer-privacy-rights",
+  lawName: "Alabama Personal Data Protection Act",
+  basis: "STATUTORY",
+  frameworkKey: "us-al-alpdpa",
+  status: "DRAFT",
+  effectiveFrom: new Date("2027-05-01T05:00:00.000Z"),
 });
 
 function jurisdiction(
@@ -101,16 +122,35 @@ function jurisdiction(
   };
 }
 
-function mockCatalogue(record: JurisdictionRecord, rules: LegalRuleSnapshot[]) {
+function mockCatalogue(
+  record: JurisdictionRecord | null,
+  rules: LegalRuleSnapshot[],
+  options: {
+    state?: ResolvedJurisdiction["state"];
+    scheduledRules?: LegalRuleSnapshot[];
+  } = {}
+) {
+  const state =
+    options.state ??
+    (record === null
+      ? "valid-unsupported"
+      : rules.length === 0
+        ? "no-active-rules"
+        : rules.every((rule) => rule.basis === "VOLUNTARY")
+          ? "voluntary-only"
+          : "eligible");
   getInitialBrokerContext.mockResolvedValue({
     resolved: {
+      state,
       jurisdiction: record,
       rules,
+      scheduledRules: options.scheduledRules ?? [],
       availableRequestTypes: ["OPT_OUT"],
       requiresLegalReview: true,
       confidence: "LOW",
       notes: [],
-    },
+      hypothetical: true,
+    } satisfies ResolvedJurisdiction,
     types: ["OPT_OUT"],
     templates: [],
     pilotPostalTemplateAvailable: false,
@@ -125,38 +165,62 @@ async function check(area: string) {
   const data = new FormData();
   data.set("area", area);
   data.set("type", "OPT_OUT");
-  const result = await checkAvailability(null, data);
-  expect(result?.kind).toBe("ready");
-  if (result?.kind !== "ready") throw new Error("expected a ready result");
-  return result;
+  return checkAvailability(null, data);
 }
 
-describe("checkAvailability basis label", () => {
-  it("labels a future-US state voluntary-only when its only effective rules are the voluntary pack (US-AL shape)", async () => {
-    mockCatalogue(jurisdiction("US-AL", "Alabama", "AL"), [voluntaryOptOut]);
-    const result = await check("US-AL");
-    expect(result.jurisdiction).toBe("Alabama");
-    expect(result.basis).toBe("voluntary-only");
+describe("checkAvailability resolution states", () => {
+  it("passes an explicit hypothetical preview input, never asserting residency", async () => {
+    mockCatalogue(jurisdiction("DE", "Germany", null), [
+      snapshot({ legalRuleKey: "gdpr-access-rectification-erasure" }),
+    ]);
+    await check("DE");
+    expect(getInitialBrokerContext).toHaveBeenCalledWith(
+      {
+        countryCode: "DE",
+        region: null,
+        residencyConfirmed: false,
+        purpose: "availability-preview",
+      },
+      "current"
+    );
   });
 
-  it("keeps the US-OTHER fallback voluntary-only", async () => {
+  it("labels a future-US state voluntary-only with a scheduled statutory notice (US-AL shape)", async () => {
+    mockCatalogue(jurisdiction("US-AL", "Alabama", "AL"), [voluntaryOptOut], {
+      scheduledRules: [scheduledStatutoryDraft],
+    });
+    const result = await check("US-AL");
+    expect(result?.kind).toBe("ready");
+    if (result?.kind !== "ready") throw new Error("expected a ready result");
+    expect(result.jurisdiction).toBe("Alabama");
+    expect(result.state).toBe("voluntary-only");
+    expect(result.scheduledStatutory).toBe(true);
+  });
+
+  it("keeps the US-OTHER fallback voluntary-only with no scheduled statutory rule", async () => {
     mockCatalogue(jurisdiction("US-OTHER", "United States — voluntary requests", null), [
       voluntaryOptOut,
     ]);
     const result = await check("US-TX");
-    expect(result.basis).toBe("voluntary-only");
+    expect(result?.kind).toBe("ready");
+    if (result?.kind !== "ready") throw new Error("expected a ready result");
+    expect(result.state).toBe("voluntary-only");
+    expect(result.scheduledStatutory).toBe(false);
   });
 
-  it("labels a jurisdiction with statutory and voluntary rules as mixed (US-CA shape)", async () => {
+  it("reports a mixed statutory+voluntary jurisdiction as eligible without the voluntary disclaimer (US-CA shape)", async () => {
     mockCatalogue(jurisdiction("US-CA", "California", "CA"), [
       statutoryStatePack,
       voluntarySuppression,
     ]);
     const result = await check("US-CA");
-    expect(result.basis).toBe("mixed");
+    expect(result?.kind).toBe("ready");
+    if (result?.kind !== "ready") throw new Error("expected a ready result");
+    expect(result.state).toBe("eligible");
+    expect(result.scheduledStatutory).toBe(false);
   });
 
-  it("labels a statutory jurisdiction as statutory", async () => {
+  it("reports a statutory jurisdiction as eligible", async () => {
     mockCatalogue(jurisdiction("DE", "Germany", null), [
       snapshot({
         legalRuleKey: "gdpr-access-rectification-erasure",
@@ -165,6 +229,23 @@ describe("checkAvailability basis label", () => {
       }),
     ]);
     const result = await check("DE");
-    expect(result.basis).toBe("statutory");
+    expect(result?.kind).toBe("ready");
+    if (result?.kind !== "ready") throw new Error("expected a ready result");
+    expect(result.state).toBe("eligible");
+  });
+
+  it("returns the unsupported UI for a valid-unsupported resolution instead of throwing", async () => {
+    mockCatalogue(null, [], { state: "valid-unsupported" });
+    const result = await check("DE");
+    expect(result).toMatchObject({ kind: "unsupported", state: "valid-unsupported" });
+  });
+
+  it("maps an unexpected catalogue failure to infrastructure-unavailable", async () => {
+    getInitialBrokerContext.mockRejectedValue(new Error("database gone"));
+    const result = await check("DE");
+    expect(result).toMatchObject({
+      kind: "unavailable",
+      state: "infrastructure-unavailable",
+    });
   });
 });

@@ -13,7 +13,6 @@ import {
   suggestedRequestType,
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
-import { isAppError } from "@/lib/core/errors";
 import {
   BROKER_CHOICE_LABELS,
   MORE_BROKER_CHOICES,
@@ -53,11 +52,15 @@ export default async function BrokersPage({
   let initialContext = null;
   let emptyReason = "Confirm the active profile’s residence to see recommendations.";
   if (!reviewing && active) {
-    try {
-      initialContext = await getInitialBrokerContext(active, "current");
-    } catch (error) {
-      if (!isAppError(error) || error.code !== "VALIDATION_FAILED") throw error;
-      emptyReason = error.message;
+    initialContext = await getInitialBrokerContext(active, "current");
+    // The resolver returns domain states instead of throwing (D1 contract),
+    // so an unresolvable location branches on state rather than catching.
+    if (!initialContext.resolved.jurisdiction) {
+      emptyReason =
+        initialContext.resolved.state === "unconfirmed-residency"
+          ? "Confirm residency before a jurisdiction pack can be selected."
+          : "This country is not in the shipped jurisdiction packs. A maintainer can add it as configuration; the product will not invent a legal right.";
+      initialContext = null;
     }
   }
   const intended =
@@ -105,7 +108,7 @@ export default async function BrokersPage({
         description={
           reviewing
             ? "Browse recorded sources, including fictional examples and entries awaiting operator review."
-            : initialContext
+            : initialContext?.resolved.jurisdiction
               ? `Recommendations for ${active?.displayName} in ${initialContext.resolved.jurisdiction.name}.`
               : "Find broker methods for the active profile’s confirmed residence."
         }

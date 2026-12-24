@@ -234,6 +234,8 @@ describe("Germany route inventory", () => {
           key: "a-" + channel,
           lawName: "Example",
           shortName: "Example",
+          basis: "STATUTORY",
+          frameworkKey: "germany-readiness-test",
           versions: {
             create: {
               version: 1,
@@ -313,7 +315,7 @@ describe("Germany route inventory", () => {
     )!;
     expect(access.rule).toBeTruthy();
     await db.legalRule.updateMany({
-      where: { jurisdictionId: before.resolved.jurisdiction.id },
+      where: { jurisdictionId: before.resolved.jurisdiction!.id },
       data: { isActive: false },
     });
     expect(

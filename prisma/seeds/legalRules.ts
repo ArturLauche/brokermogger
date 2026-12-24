@@ -81,6 +81,11 @@ export async function seedLegalRules(
         lawName: rule.lawName,
         shortName: rule.shortName,
         description: rule.description,
+        // Reviewed basis metadata lives on the parent rule; the parent trigger
+        // protects only (jurisdictionId, key), so seed-owned corrections to
+        // basis/frameworkKey are legal. Operator-maintained rows keep theirs.
+        basis: rule.basis,
+        frameworkKey: rule.frameworkKey,
       };
       const reference = await tx.legalRule.upsert({
         where: { jurisdictionId_key: { jurisdictionId, key: rule.key } },

@@ -10,9 +10,11 @@ export function createFutureUsPacks(voluntary: LegalRuleSeed): LegalRuleSeed[] {
       status: "DRAFT",
       reviewedAt: "2026-10-01T00:00:00.000Z",
     }),
-    ...FUTURE_US_PRIVACY_PACKS.map((pack) => ({
+    ...FUTURE_US_PRIVACY_PACKS.map((pack): LegalRuleSeed => ({
       ...voluntary,
       jurisdictionCode: `US-${pack.region}`,
+      basis: "VOLUNTARY",
+      frameworkKey: "voluntary-broker-policy",
       description: `${usPackName(pack)}: requests under the broker's own policy while the separately sourced future statutory pack remains unpublished.`,
       versions: voluntary.versions.map((version) => ({
         ...version,

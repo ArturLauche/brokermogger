@@ -165,6 +165,8 @@ export default async function LegalRuleHistoryPage({
               lawName: legalRule.lawName,
               shortName: legalRule.shortName,
               description: legalRule.description ?? "",
+              basis: legalRule.basis,
+              frameworkKey: legalRule.frameworkKey,
             }}
             fields={legalMetadataFields}
           />
