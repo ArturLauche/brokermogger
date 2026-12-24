@@ -46,8 +46,6 @@ async function fixture() {
       description: "Fixture only",
       key: "operator.test",
       jurisdictionId: jurisdiction.id,
-      basis: "STATUTORY",
-      frameworkKey: "operator-test",
       ...syntheticLegalSource(),
     },
   };
@@ -297,8 +295,6 @@ describe("operator legal rule authoring", () => {
         lawName: "Stale",
         shortName: "Stale",
         description: "",
-        basis: "STATUTORY",
-        frameworkKey: "operator-test",
       })
     ).rejects.toMatchObject({ code: "CONFLICT" });
     await expect(
@@ -710,8 +706,6 @@ describe("operator legal rule authoring", () => {
         key: "operator.legacy",
         lawName: "Legacy",
         shortName: "Legacy",
-        basis: "STATUTORY",
-        frameworkKey: "operator-legacy",
         versions: {
           create: {
             ...prepared.content,

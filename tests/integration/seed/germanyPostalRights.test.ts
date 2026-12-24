@@ -438,7 +438,7 @@ describe("Germany postal access and erasure catalogue", () => {
       ).toEqual([]);
       const scoped = { ...input, brokerIds: [broker.id], requestType: right.requestType };
       const fallback = await findPublishedTemplate({
-        jurisdictionId: initial.resolved.jurisdiction!.id,
+        jurisdictionId: initial.resolved.jurisdiction.id,
         requestType: right.requestType,
         channel: "POSTAL",
       });

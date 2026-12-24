@@ -122,32 +122,6 @@ export async function prepareRequestDrafts(
   // Never send a person back to an old directory cache when they prepare a draft.
   const initial = await getInitialBrokerContext(profile, "current");
   const { resolved } = initial;
-  // Hard boundary (D1 spec section 2): the resolver returns domain states
-  // instead of throwing, so request preparation maps them to stable error
-  // codes here. unconfirmed-residency keeps VALIDATION_FAILED; a jurisdiction
-  // without currently effective rules is LEGAL_RULE_UNAVAILABLE.
-  if (resolved.state === "unconfirmed-residency") {
-    throw new AppError({
-      code: "VALIDATION_FAILED",
-      message: "Confirm residency before a jurisdiction pack can be selected.",
-    });
-  }
-  const jurisdiction = resolved.jurisdiction;
-  if (
-    !jurisdiction ||
-    resolved.state === "valid-unsupported" ||
-    resolved.state === "no-active-rules" ||
-    resolved.state === "future-rules"
-  ) {
-    throw new AppError({
-      code: "LEGAL_RULE_UNAVAILABLE",
-      message:
-        resolved.state === "future-rules"
-          ? "The legal rules for this jurisdiction are scheduled but not yet in effect. No current right is asserted."
-          : "No currently effective published legal rule covers this jurisdiction. A maintainer can add it as configuration; the product will not invent a legal right.",
-      details: { state: resolved.state },
-    });
-  }
   const displayed = presented
     ? await selectBrokerChoiceContext(initial, input.requestType)
     : null;
@@ -159,7 +133,7 @@ export async function prepareRequestDrafts(
       message: "This request type is not available for the selected jurisdiction.",
       details: {
         requestType: input.requestType,
-        jurisdiction: jurisdiction.code,
+        jurisdiction: resolved.jurisdiction.code,
       },
     });
   }
@@ -196,7 +170,9 @@ export async function prepareRequestDrafts(
       (!displayed ||
         revisions.size !== brokerIds.length ||
         !brokerChoice(broker, displayed, presented.mode, new Date()) ||
-        !revisions.has(routeRevision(broker, jurisdiction.id, input.requestType)))
+        !revisions.has(
+          routeRevision(broker, resolved.jurisdiction.id, input.requestType)
+        ))
     )
       throw new AppError({
         code: "CONFLICT",
@@ -205,12 +181,12 @@ export async function prepareRequestDrafts(
       });
     const coverage = assertBrokerRequestCompatible(
       broker,
-      jurisdiction.id,
+      resolved.jurisdiction.id,
       input.requestType
     );
     const delivery = selectRequestDelivery(broker);
     const route = {
-      jurisdictionCode: jurisdiction.code,
+      jurisdictionCode: resolved.jurisdiction.code,
       requestType: input.requestType,
       channel: delivery.channel,
     };
@@ -332,7 +308,7 @@ export async function prepareRequestDrafts(
     const rule = primaryRuleForType(resolved, input.requestType, delivery.channel);
     if (!rule)
       throw new AppError({
-        code: "LEGAL_RULE_UNAVAILABLE",
+        code: "VALIDATION_FAILED",
         message:
           "No published legal rule covers this request type through the selected broker's channel. Choose a compatible method or ask the operator to review its instructions.",
       });
@@ -343,7 +319,7 @@ export async function prepareRequestDrafts(
     if (!selection) {
       selection = findPublishedTemplate({
         requestType: input.requestType,
-        jurisdictionId: jurisdiction.id,
+        jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
         locale: input.documentLocale,
         germanyPostalSuppressionPilot,
@@ -424,7 +400,7 @@ export async function prepareRequestDrafts(
       id: requestId,
       profileId: profile.id,
       brokerId: broker.id,
-      jurisdictionId: jurisdiction.id,
+      jurisdictionId: resolved.jurisdiction.id,
       requestType: input.requestType,
       ...delivery,
       legalRuleVersionId: rule.legalRuleVersionId,
@@ -446,7 +422,7 @@ export async function prepareRequestDrafts(
           reviewedInputDigest: inputs,
           recipientDigest: recipientDigest({
             broker,
-            jurisdictionId: jurisdiction.id,
+            jurisdictionId: resolved.jurisdiction.id,
             requestType: input.requestType,
           }),
           ...sendingIdentityVariables(sendingIdentity),

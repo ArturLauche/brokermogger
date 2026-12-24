@@ -3,48 +3,6 @@ import type { RequestType } from "@prisma/client";
 import type { DeadlinePolicy } from "@/lib/jurisdiction/deadlines";
 import type { LegalRuleSeed, LegalRuleVersionSeed } from "./legal-rules";
 
-/**
- * Curated framework key per US state pack (D1 spec section 4: "us-<state>-<law>").
- * Explicit data, never derived from law names. Every pack region must appear
- * here; frameworkKeyFor fails loudly on an unlisted region so a new pack can
- * never ship with a silent or heuristic classification.
- */
-const US_FRAMEWORK_KEYS: Readonly<Record<string, string>> = {
-  CO: "us-co-cpa",
-  CT: "us-ct-ctdpa",
-  DE: "us-de-dpdpa",
-  FL: "us-fl-dbor",
-  IN: "us-in-incdpa",
-  IA: "us-ia-iacdpa",
-  KY: "us-ky-kcdpa",
-  MD: "us-md-modpa",
-  MN: "us-mn-mcdpa",
-  MT: "us-mt-mtcdpa",
-  NE: "us-ne-ndpa",
-  NH: "us-nh-sb255",
-  NJ: "us-nj-njdpa",
-  OR: "us-or-ocpa",
-  RI: "us-ri-ridtppa",
-  TN: "us-tn-tipa",
-  TX: "us-tx-tdpsa",
-  UT: "us-ut-ucpa",
-  VA: "us-va-vcdpa",
-  // Enacted future packs (seeded as DRAFT by future-us-packs.ts). Basis is a
-  // property of the instrument, not of publication status: these are
-  // STATUTORY-but-unpublished.
-  AL: "us-al-alpdpa",
-  LA: "us-la-ldpa",
-  OK: "us-ok-ocdpa",
-};
-
-function frameworkKeyFor(pack: UsPrivacyPack): string {
-  const frameworkKey = US_FRAMEWORK_KEYS[pack.region];
-  if (!frameworkKey) {
-    throw new Error(`No curated frameworkKey for US pack region ${pack.region}.`);
-  }
-  return frameworkKey;
-}
-
 function ruleVersion(
   pack: UsPrivacyPack,
   index: number,
@@ -145,11 +103,9 @@ function ruleVersion(
     lastReviewedAt: publication.reviewedAt,
     reviewedBy: "Brokermogger maintainers, unreviewed by counsel",
     effectiveFrom: future?.effectiveFrom ?? pack.effectiveFrom,
-    // A source ambiguity must not silently keep an older statutory pack alive:
-    // v1 retires whenever any future version exists, not only a DRAFT one, so
-    // two versions of the same rule are never both currently effective.
-    ...(index === 0 && pack.future && pack.future.length > 0
-      ? { effectiveUntil: pack.future[0]!.effectiveFrom }
+    // A source ambiguity must not silently keep an older statutory pack alive.
+    ...(index === 0 && pack.future?.[0]?.status === "DRAFT"
+      ? { effectiveUntil: pack.future[0].effectiveFrom }
       : {}),
     changeNotes: future
       ? `${publication.reviewedAt.slice(0, 10)}: separately reviewed future provisions. ${future.note}`
@@ -167,8 +123,6 @@ export function createUsPrivacyPacks(
   return packs.map((pack) => ({
     jurisdictionCode: `US-${pack.region}`,
     key: `${pack.region.toLowerCase()}-consumer-privacy-rights`,
-    basis: "STATUTORY",
-    frameworkKey: frameworkKeyFor(pack),
     lawName: pack.lawName,
     shortName: `${usPackName(pack)} consumer rights`,
     description: `${pack.lawName}. ${pack.scope} Initial response: ${pack.responseDays ?? 45} calendar days from receipt, with a conditional extension.`,

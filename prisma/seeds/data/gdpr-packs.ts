@@ -12,11 +12,6 @@ export function createGdprPacks(definitions: readonly LegalRuleSeed[]): LegalRul
     definitions.map((definition) => ({
       ...definition,
       jurisdictionCode: country.code,
-      // Family-level assignment (D1 spec section 4): the shared GDPR baseline
-      // is statutory; the objection key's SUPPRESSION/OPT_OUT caveat stays
-      // flagged through requiresLegalReview on its versions.
-      basis: "STATUTORY",
-      frameworkKey: "gdpr",
       description: `${definition.description} Country pack: ${country.name}. National derogations and recipient applicability require review.`,
       versions: definition.versions.map((version) => ({
         ...version,

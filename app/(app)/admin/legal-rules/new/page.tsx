@@ -50,8 +50,6 @@ export default async function NewLegalRulePage() {
               lawName: "",
               shortName: "",
               description: "",
-              basis: "",
-              frameworkKey: "",
               key: "",
               jurisdictionId: "",
               ...DEFAULT_LEGAL_SOURCE,

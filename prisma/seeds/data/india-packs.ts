@@ -32,8 +32,6 @@ export function createIndiaPacks(definition: LegalRuleSeed): LegalRuleSeed[] {
   };
   const future: LegalRuleSeed = {
     ...definition,
-    basis: "STATUTORY",
-    frameworkKey: "in-dpdp",
     description:
       "DPDP statutory summary access, correction and erasure rights scheduled for May 13, 2027, under G.S.R. 843(E). They are unavailable before that effective date.",
     retirePublishedBefore: DPDP_RIGHTS_EFFECTIVE_FROM,
@@ -77,8 +75,6 @@ export function createIndiaPacks(definition: LegalRuleSeed): LegalRuleSeed[] {
   const voluntary: LegalRuleSeed = {
     jurisdictionCode: "IN",
     key: "india-voluntary-privacy-request",
-    basis: "VOLUNTARY",
-    frameworkKey: "voluntary-pre-commencement",
     lawName: "Voluntary privacy request before DPDP rights commence",
     shortName: "India — voluntary request",
     description:

@@ -1,10 +1,5 @@
 /** Public legal configuration; writes are fenced by current role and parent revision. */
-import {
-  Prisma,
-  type LegalBasis,
-  type LegalRule,
-  type LegalRuleVersion,
-} from "@prisma/client";
+import { Prisma, type LegalRule, type LegalRuleVersion } from "@prisma/client";
 import { z } from "zod";
 import {
   appliesToLegalRuleSchedule,
@@ -31,31 +26,6 @@ import {
   saveLegalDraftSchema,
   publishLegalRuleSchema,
 } from "@/lib/admin/legalRuleCommands";
-
-/**
- * D1 contract: basis + frameworkKey are required at the admin boundary with
- * no default, so an operator can never create a rule that is silently
- * reclassified. The schemas are extended here (the repository boundary)
- * rather than in lib/admin/legalRuleCommands.ts.
- */
-const legalBasisFieldSchema = z.enum(["STATUTORY", "VOLUNTARY"]);
-const frameworkKeyFieldSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(100)
-  .regex(
-    /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/,
-    "Use lowercase letters, numbers, dots and hyphens."
-  );
-const createLegalRuleRecordSchema = createLegalRuleSchema.extend({
-  basis: legalBasisFieldSchema,
-  frameworkKey: frameworkKeyFieldSchema,
-});
-const updateLegalRuleMetadataRecordSchema = legalRuleMetadataSchema.extend({
-  basis: legalBasisFieldSchema,
-  frameworkKey: frameworkKeyFieldSchema,
-});
 import { nextRevisionDate } from "./revision";
 import { lockAuthorizedAccount } from "./access";
 import { assertCatalogueRevision, translateCatalogueConflict } from "./catalogueEditing";
@@ -293,8 +263,6 @@ async function touchRule(
     lawName?: string;
     shortName?: string;
     description?: string;
-    basis?: LegalBasis;
-    frameworkKey?: string;
   } = {}
 ) {
   await tx.legalRule.update({
@@ -324,7 +292,7 @@ function requireDraft(version: LegalRuleVersion) {
 
 export async function createLegalRuleRecord(actor: ActorContext, raw: unknown) {
   requirePermission(actor, "admin:legalRule:manage");
-  const command = parseWithSchema(createLegalRuleRecordSchema, raw);
+  const command = parseWithSchema(createLegalRuleSchema, raw);
   const prepared = prepareLegalSource(command);
   return translateCatalogueConflict(() =>
     prisma.$transaction(async (tx) => {
@@ -346,8 +314,6 @@ export async function createLegalRuleRecord(actor: ActorContext, raw: unknown) {
           shortName: command.shortName,
           description: command.description,
           isActive: false,
-          basis: command.basis,
-          frameworkKey: command.frameworkKey,
           createdById: actor.userId,
           updatedById: actor.userId,
         },
@@ -368,17 +334,13 @@ export async function createLegalRuleRecord(actor: ActorContext, raw: unknown) {
 }
 export async function updateLegalRuleMetadata(actor: ActorContext, raw: unknown) {
   requirePermission(actor, "admin:legalRule:manage");
-  const command = parseWithSchema(updateLegalRuleMetadataRecordSchema, raw);
+  const command = parseWithSchema(legalRuleMetadataSchema, raw);
   return prisma.$transaction(async (tx) => {
     const rule = await lockRule(tx, actor, command);
     await touchRule(tx, actor, rule, {
       lawName: command.lawName,
       shortName: command.shortName,
       description: command.description,
-      // Audited correction path for the reviewed basis metadata; the parent
-      // trigger protects only (jurisdictionId, key).
-      basis: command.basis,
-      frameworkKey: command.frameworkKey,
     });
     return { legalRuleId: rule.id };
   });

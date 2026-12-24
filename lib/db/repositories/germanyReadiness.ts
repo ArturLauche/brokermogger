@@ -12,9 +12,9 @@ import {
   POSTAL_MATCHING_PROVENANCE,
 } from "@/lib/brokers/requirements";
 import { preferredContact } from "@/lib/brokers/sendable";
+import { isAppError } from "@/lib/core/errors";
 import { prisma } from "@/lib/db/client";
 import { primaryRuleForType } from "@/lib/jurisdiction/resolve";
-import type { JurisdictionRecord, ResolvedJurisdiction } from "@/lib/jurisdiction/types";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
@@ -24,33 +24,27 @@ import {
   findPublishedTemplate,
   getInitialBrokerContext,
   selectBrokerChoiceContext,
-  type InitialBrokerContext,
 } from "./catalog";
 
 // Read the released public definitions, including routes absent from this instance.
 // Never seed data, change an operator choice or construct a user's profile here.
 const definitions = [...GERMANY_POSTAL_RIGHTS_BROKERS, ...GERMANY_BROKER_PILOT];
 
-/** A context whose resolution provably picked the German jurisdiction. */
-type GermanyContext = InitialBrokerContext & {
-  resolved: ResolvedJurisdiction & { jurisdiction: JurisdictionRecord };
-};
-
-async function germanyContext(): Promise<GermanyContext | null> {
-  // The resolver returns domain states instead of throwing (D1 contract), so
-  // this branches on the picked jurisdiction rather than catching an error.
-  const initial = await getInitialBrokerContext(
-    {
-      countryCode: "DE",
-      region: null,
-      residencyConfirmed: true,
-    },
-    "current"
-  );
-  const jurisdiction = initial.resolved.jurisdiction;
-  return jurisdiction?.code === "DE"
-    ? { ...initial, resolved: { ...initial.resolved, jurisdiction } }
-    : null;
+async function germanyContext() {
+  try {
+    const initial = await getInitialBrokerContext(
+      {
+        countryCode: "DE",
+        region: null,
+        residencyConfirmed: true,
+      },
+      "current"
+    );
+    return initial.resolved.jurisdiction.code === "DE" ? initial : null;
+  } catch (error) {
+    if (isAppError(error) && error.code === "VALIDATION_FAILED") return null;
+    throw error;
+  }
 }
 
 async function publication(

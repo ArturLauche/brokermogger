@@ -7,8 +7,7 @@
  */
 import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
 import { requestChannelForContact } from "@/lib/brokers/sendable";
-import { deriveCellRuleMode, isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
-import { selectEffectiveLegalRuleVersions } from "@/lib/catalogue/legalRuleSchedule";
+import { classifyRuleBasis, isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
 import { INITIAL_REQUEST_TYPES } from "@/lib/requests/initial";
 import { US_STATES } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
@@ -28,8 +27,6 @@ export interface RegionCoverageCell {
   requestType: RequestType;
   ruleSupported: boolean;
   ruleMode: "statutory" | "voluntary" | "scheduled" | "unsupported";
-  /** From basis metadata: statutory-and-review-required cells stay flagged. */
-  requiresLegalReview: boolean;
   templateAvailable: boolean;
   templateLocales: string[];
   activeRealBrokerCount: number;
@@ -64,10 +61,6 @@ export interface CoverageSummary {
   activeJurisdictions: number;
   totalLegalRules: number;
   publishedLegalRuleVersions: number;
-  /** Latest-effective version per rule, effective now (US-CT counted once). */
-  currentlyEffectiveLegalRuleVersions: number;
-  /** Latest per rule, PUBLISHED with a future effectiveFrom. */
-  scheduledLegalRuleVersions: number;
   draftLegalRuleVersions: number;
   totalTemplates: number;
   publishedTemplates: number;
@@ -168,36 +161,6 @@ export function isPublishedNow(
   return true;
 }
 
-/**
- * Adapt seed versions to the schedule-selection input contract. Seed data
- * never carries SUPERSEDED/ARCHIVED rows, so updatedAt (only read for those
- * statuses by appliesToLegalRuleSchedule) uses effectiveFrom as an honest
- * placeholder. Rows are ordered newest first per rule, the same contract as
- * the catalogue repository, so latest-effective-per-rule selection counts
- * US-CT once instead of double-counting v1 + v2.
- */
-function seedVersionRows(legalRules: readonly LegalRuleSeed[]) {
-  const rows = legalRules.flatMap((rule) =>
-    rule.versions.map((version) => ({
-      rule,
-      version,
-      legalRuleId: `${rule.jurisdictionCode}/${rule.key}`,
-      status: version.status as string,
-      effectiveFrom: new Date(version.effectiveFrom),
-      effectiveUntil: version.effectiveUntil ? new Date(version.effectiveUntil) : null,
-      updatedAt: new Date(version.effectiveFrom),
-      versionNumber: version.version,
-    }))
-  );
-  rows.sort(
-    (a, b) =>
-      a.legalRuleId.localeCompare(b.legalRuleId) ||
-      b.effectiveFrom.getTime() - a.effectiveFrom.getTime() ||
-      b.versionNumber - a.versionNumber
-  );
-  return rows;
-}
-
 function brokerChannel(broker: RealBrokerDraftSeed): ContactMethodType {
   if ("contactType" in broker && broker.contactType) {
     return broker.contactType;
@@ -238,12 +201,6 @@ export function buildCoverageReport(
     ...new Set(publishedTemplates.map((t) => t.version.locale)),
   ].sort();
 
-  // Latest-effective version per rule across the whole catalogue, then scoped
-  // per jurisdiction below. Replaces the old isPublishedNow row filter that
-  // double-counted US-CT (v1 + v2 both passed) and recurred for US-DE/UT.
-  const allVersionRows = seedVersionRows(legalRules);
-  const effectiveRows = selectEffectiveLegalRuleVersions(allVersionRows, now);
-
   let supportedInitialPairs = 0;
   let scheduledInitialPairs = 0;
   let unsupportedInitialPairs = 0;
@@ -251,13 +208,13 @@ export function buildCoverageReport(
 
   const rows: JurisdictionCoverageRow[] = jurisdictions.map((j) => {
     const jRules = legalRules.filter((r) => r.jurisdictionCode === j.code);
-    const activeVersions = effectiveRows
-      .filter((row) => row.rule.jurisdictionCode === j.code)
-      .map((row) => ({ rule: row.rule, version: row.version }));
-    const futureOrDraftVersions = jRules.flatMap((r) =>
+    const activeVersions = jRules.flatMap((r) =>
       r.versions
-        .filter((v) => isScheduledRuleVersion(v, now))
+        .filter((v) => isPublishedNow(v, now))
         .map((v) => ({ rule: r, version: v }))
+    );
+    const futureOrDraftVersions = jRules.flatMap((r) =>
+      r.versions.filter((v) => isScheduledRuleVersion(v, now))
     );
 
     const matchingBrokers = realBrokers.filter((b) => b.coverageCodes.includes(j.code));
@@ -269,20 +226,26 @@ export function buildCoverageReport(
       const supporting = activeVersions.filter((entry) =>
         entry.version.supportedRequestTypes.includes(requestType)
       );
-      const scheduled = futureOrDraftVersions.filter((entry) =>
-        entry.version.supportedRequestTypes.includes(requestType)
+      const scheduled = futureOrDraftVersions.filter((v) =>
+        v.supportedRequestTypes.includes(requestType)
       );
 
-      // Cell mode from reviewed basis metadata, never from key/lawName/basis
-      // text substrings. A cell is voluntary only when every effective rule
-      // supporting the type is VOLUNTARY; scheduled law is not in effect.
-      const { ruleMode, requiresLegalReview } = deriveCellRuleMode({
-        supporting: supporting.map(({ rule, version }) => ({
-          basis: rule.basis,
-          requiresLegalReview: version.requiresLegalReview,
-        })),
-        scheduled: scheduled.map(({ rule }) => ({ basis: rule.basis })),
-      });
+      let ruleMode: RegionCoverageCell["ruleMode"] = "unsupported";
+      if (supporting.length > 0) {
+        // Same shared signal as the public availability action: a cell is
+        // voluntary only when every effective published rule supporting the
+        // request type is explicitly voluntary.
+        const basis = classifyRuleBasis(
+          supporting.map(({ rule, version }) => ({
+            key: rule.key,
+            lawName: rule.lawName,
+            legalBasisText: version.legalBasisText,
+          }))
+        );
+        ruleMode = basis === "voluntary-only" ? "voluntary" : "statutory";
+      } else if (scheduled.length > 0) {
+        ruleMode = "scheduled";
+      }
 
       const ruleSupported = supporting.length > 0;
       const unverifiedBrokerCount = matchingBrokers.filter(
@@ -354,7 +317,6 @@ export function buildCoverageReport(
         requestType,
         ruleSupported,
         ruleMode,
-        requiresLegalReview,
         templateAvailable,
         templateLocales: locales,
         activeRealBrokerCount: eligibleBrokers.length,
@@ -396,19 +358,6 @@ export function buildCoverageReport(
     (acc, r) => acc + r.versions.filter((v) => v.status === "DRAFT").length,
     0
   );
-  // Summary split (D1 spec section 5): published stays as the compatibility
-  // headline; currently effective is latest-per-rule and effective now;
-  // scheduled is latest per rule, PUBLISHED with a future effectiveFrom.
-  // published = currentlyEffective + scheduled + shadowed superseded rows.
-  const currentlyEffectiveLegalRuleVersions = effectiveRows.length;
-  const seenScheduled = new Set<string>();
-  let scheduledLegalRuleVersions = 0;
-  for (const row of allVersionRows) {
-    if (row.status !== "PUBLISHED" || row.effectiveFrom <= now) continue;
-    if (seenScheduled.has(row.legalRuleId)) continue;
-    seenScheduled.add(row.legalRuleId);
-    scheduledLegalRuleVersions += 1;
-  }
   const activeReviewedRealBrokers = realBrokers.filter(
     (b) => b.verifiedManualRoute !== undefined
   ).length;
@@ -421,8 +370,6 @@ export function buildCoverageReport(
     activeJurisdictions: jurisdictions.filter((j) => j.isActive).length,
     totalLegalRules: legalRules.length,
     publishedLegalRuleVersions,
-    currentlyEffectiveLegalRuleVersions,
-    scheduledLegalRuleVersions,
     draftLegalRuleVersions,
     totalTemplates: templates.length,
     publishedTemplates: publishedTemplates.length,
@@ -472,8 +419,6 @@ export function renderCoverageMarkdown(report: CoverageReport): string {
     `| Selectable US states + DC | ${summary.selectableUsStatesAndDc} |`,
     `| Configured jurisdictions (active / total) | ${summary.activeJurisdictions} / ${summary.totalJurisdictions} |`,
     `| Legal rules (published / draft versions) | ${summary.totalLegalRules} (${summary.publishedLegalRuleVersions} published, ${summary.draftLegalRuleVersions} draft) |`,
-    `| Legal rule versions currently effective (latest per rule) | ${summary.currentlyEffectiveLegalRuleVersions} |`,
-    `| Legal rule versions scheduled (published, future effective date) | ${summary.scheduledLegalRuleVersions} |`,
     `| Request templates (published / total) | ${summary.publishedTemplates} / ${summary.totalTemplates} |`,
     `| Template locales | ${summary.templateLocales.join(", ")} |`,
     `| Real-world brokers (active reviewed / unverified drafts / total) | ${summary.activeReviewedRealBrokers} / ${summary.inactiveDraftRealBrokers} / ${summary.totalRealBrokers} |`,

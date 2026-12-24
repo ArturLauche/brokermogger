@@ -28,7 +28,6 @@ import { AppError } from "@/lib/core/errors";
 import {
   findPublishedTemplate,
   listPublishedLegalRules,
-  listScheduledLegalRules,
 } from "@/lib/db/repositories/catalog";
 import { primaryRuleForType } from "@/lib/jurisdiction/resolve";
 import { getOwnedProfile } from "@/lib/db/repositories/profiles";
@@ -176,42 +175,21 @@ export async function renderFollowUpSnapshot(
       value: identifierValue(identifier),
       label: right?.matchingDetail === "companyName" ? "Employer name" : undefined,
     }));
-  // Deadline math stays on currently effective rules only (D1 ruling):
-  // listPublishedLegalRules keeps its effective-only contract. Scheduled
-  // rules are advisory context for the error below, never a selection basis.
-  const [publishedRules, scheduledRules] = await Promise.all([
-    listPublishedLegalRules(),
-    listScheduledLegalRules(),
-  ]);
   const rule = primaryRuleForType(
     {
-      rules: publishedRules.filter(
+      rules: (await listPublishedLegalRules()).filter(
         (row) => row.jurisdictionId === request.jurisdictionId
       ),
     },
     request.requestType,
     delivery.channel
   );
-  if (!rule || !rule.supportedRequestTypes.includes(kind)) {
-    const scheduledRule = scheduledRules.find(
-      (row) =>
-        row.jurisdictionId === request.jurisdictionId &&
-        row.supportedRequestTypes.includes(kind)
-    );
+  if (!rule || !rule.supportedRequestTypes.includes(kind))
     throw new AppError({
       code: "LEGAL_RULE_UNAVAILABLE",
-      message: scheduledRule
-        ? `No current legal rule supports this reminder and channel. A scheduled rule (${scheduledRule.lawName}) takes effect on ${scheduledRule.effectiveFrom.toISOString().slice(0, 10)} and is not a basis yet. Review the current sources or record the outcome before preparing another message.`
-        : "No current legal rule supports this reminder and channel. Review the current sources or record the outcome before preparing another message.",
-      ...(scheduledRule
-        ? {
-            details: {
-              scheduledEffectiveFrom: scheduledRule.effectiveFrom.toISOString(),
-            },
-          }
-        : {}),
+      message:
+        "No current legal rule supports this reminder and channel. Review the current sources or record the outcome before preparing another message.",
     });
-  }
   const template = await findPublishedTemplate({
     requestType: kind,
     jurisdictionId: request.jurisdictionId,

@@ -5,8 +5,6 @@ import { seedLegalRules } from "@/prisma/seeds/legalRules";
 import { seedRequestTemplates } from "@/prisma/seeds/templates";
 import { LEGAL_RULES } from "@/prisma/seeds/data/legal-rules";
 import { REQUEST_TEMPLATES } from "@/prisma/seeds/data/templates";
-import { US_PRIVACY_PACKS } from "@/lib/jurisdiction/us";
-import { FUTURE_US_PRIVACY_PACKS } from "@/lib/jurisdiction/futureUs";
 import {
   invalidateCatalogCache,
   listPublishedLegalRules,
@@ -129,8 +127,6 @@ describe("immutable catalogue versions", () => {
         lawName: "Legacy generic state rule",
         shortName: "Legacy",
         description: "Synthetic legacy unspecific statutory rule",
-        basis: "STATUTORY",
-        frameworkKey: "test-legacy-generic",
         versions: {
           create: {
             ...nestedContent,
@@ -197,8 +193,6 @@ describe("immutable catalogue versions", () => {
         shortName: "Operator",
         description: "Operator-defined scope requiring separate review",
         updatedById: "test-operator",
-        basis: "STATUTORY",
-        frameworkKey: "test-operator",
         versions: {
           create: {
             ...nestedContent,
@@ -473,70 +467,5 @@ describe("immutable catalogue versions", () => {
     expect(
       (await listPublishedLegalRules()).some((x) => x.legalRuleId === version.legalRuleId)
     ).toBe(false);
-  });
-
-  // D1 contract spec section 6. Integration only: needs postgres-test on
-  // port 5433, which the orchestrator runs serialized.
-  it("backfills reviewed basis metadata on all 134 seeded rules and preserves it across re-seeds", async () => {
-    await seedJurisdictions(testPrisma);
-    await seedLegalRules(testPrisma);
-    const rules = await testPrisma.legalRule.findMany({
-      select: {
-        key: true,
-        basis: true,
-        frameworkKey: true,
-        jurisdiction: { select: { code: true } },
-      },
-    });
-    // Fresh reset database: exactly the seeded catalogue, every row classified.
-    expect(rules).toHaveLength(134);
-    expect(
-      rules.every((rule) => rule.basis !== null && rule.frameworkKey.length > 0)
-    ).toBe(true);
-    expect(rules.filter((rule) => rule.basis === "STATUTORY")).toHaveLength(109);
-    const voluntary = rules.filter((rule) => rule.basis === "VOLUNTARY");
-    expect(voluntary).toHaveLength(25);
-    // VOLUNTARY is exactly the spec section 4 list: pre-commencement India,
-    // the opt-out pack in US-OTHER + US-AL/LA/OK, and the 20 suppression packs.
-    const expectedVoluntary = [
-      "IN/india-voluntary-privacy-request",
-      "US-OTHER/us-broker-voluntary-opt-out",
-      ...FUTURE_US_PRIVACY_PACKS.map(
-        (pack) => `US-${pack.region}/us-broker-voluntary-opt-out`
-      ),
-      ...["CA", ...US_PRIVACY_PACKS.map((pack) => pack.region)].map(
-        (region) => `US-${region}/us-voluntary-broker-suppression`
-      ),
-    ].sort();
-    expect(
-      voluntary.map((rule) => `${rule.jurisdiction.code}/${rule.key}`).sort()
-    ).toEqual(expectedVoluntary);
-    // Framework keys are the curated per-family values, not heuristics.
-    const tx = rules.find(
-      (rule) =>
-        rule.jurisdiction.code === "US-TX" && rule.key === "tx-consumer-privacy-rights"
-    );
-    expect(tx).toMatchObject({ basis: "STATUTORY", frameworkKey: "us-tx-tdpsa" });
-    const gdpr = rules.find(
-      (rule) =>
-        rule.jurisdiction.code === "DE" &&
-        rule.key === "gdpr-access-rectification-erasure"
-    );
-    expect(gdpr).toMatchObject({ basis: "STATUTORY", frameworkKey: "gdpr" });
-
-    // The writer update path re-asserts the same metadata on re-seed and
-    // creates no new versions when nothing changed.
-    const before = await testPrisma.legalRule.findMany({
-      select: { id: true, basis: true, frameworkKey: true },
-      orderBy: { id: "asc" },
-    });
-    const versionsBefore = await testPrisma.legalRuleVersion.count();
-    await seedLegalRules(testPrisma);
-    const after = await testPrisma.legalRule.findMany({
-      select: { id: true, basis: true, frameworkKey: true },
-      orderBy: { id: "asc" },
-    });
-    expect(after).toEqual(before);
-    expect(await testPrisma.legalRuleVersion.count()).toBe(versionsBefore);
   });
 });

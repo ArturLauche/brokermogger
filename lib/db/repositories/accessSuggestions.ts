@@ -144,10 +144,7 @@ export async function listAccessSuggestions(
   const input = parseWithSchema(pageInputSchema.strict(), raw);
   const profile = await accessProfile(actor, profileId);
   const initial = await getInitialBrokerContext(profile, "current");
-  // The resolver returns domain states instead of throwing (D1 contract).
-  const resolved = initial.resolved;
-  const jurisdiction = resolved.jurisdiction?.name ?? "Unsupported region";
-  if (!resolved.jurisdiction) return { jurisdiction, items: [], nextCursor: null };
+  const jurisdiction = initial.resolved.jurisdiction.name;
   if (!hasRequestIdentity(profile))
     return { jurisdiction, items: [], nextCursor: null, needsIdentity: true };
   const context = await accessChoiceContext(initial);
@@ -189,21 +186,6 @@ export async function requireAccessSuggestion(
   const input = parseWithSchema(selection, raw);
   const profile = await accessProfile(actor, profileId);
   const initial = await getInitialBrokerContext(profile, "current");
-  // Hard boundary (D1 spec section 2): an access link for a location without
-  // currently effective rules cannot produce a route.
-  if (
-    !initial.resolved.jurisdiction ||
-    initial.resolved.state === "valid-unsupported" ||
-    initial.resolved.state === "no-active-rules" ||
-    initial.resolved.state === "future-rules"
-  ) {
-    throw new AppError({
-      code: "LEGAL_RULE_UNAVAILABLE",
-      message:
-        "No currently effective published legal rule covers this profile's location. Find available brokers again once the catalogue covers it.",
-      details: { state: initial.resolved.state },
-    });
-  }
   const context = await accessChoiceContext(initial);
   const now = new Date();
   const row =

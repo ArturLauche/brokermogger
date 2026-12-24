@@ -13,7 +13,6 @@
  *    this too (`legal_rule_version_low_confidence_requires_review`).
  */
 import type {
-  LegalBasis,
   LegalConfidence,
   PublicationStatus,
   RequestType,
@@ -111,10 +110,6 @@ export interface LegalRuleSeed {
   jurisdictionCode: string;
   /** Stable key within the jurisdiction. */
   key: string;
-  /** Reviewed legal basis of the instrument; required, never defaulted. */
-  basis: LegalBasis;
-  /** Curated key of the legal framework, e.g. "gdpr", "us-tx-tdpsa". */
-  frameworkKey: string;
   lawName: string;
   shortName: string;
   description: string;
@@ -167,8 +162,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "US-CA",
     key: "ccpa-consumer-rights",
-    basis: "STATUTORY",
-    frameworkKey: "ccpa",
     lawName:
       "California Consumer Privacy Act as amended by the California Privacy Rights Act",
     shortName: "CCPA/CPRA consumer rights",
@@ -259,8 +252,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "US-CA",
     key: "ccpa-opt-out-sale-sharing",
-    basis: "STATUTORY",
-    frameworkKey: "ccpa",
     lawName:
       "California Consumer Privacy Act as amended by the California Privacy Rights Act",
     shortName: "CCPA/CPRA opt out of sale or sharing",
@@ -343,8 +334,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "US-CA",
     key: "ca-delete-act-drop",
-    basis: "STATUTORY",
-    frameworkKey: "ca-delete-act",
     lawName:
       "California Delete Act (Senate Bill 362) and the Delete Request and Opt-out Platform",
     shortName: "California Delete Act / DROP",
@@ -447,8 +436,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "US-OTHER",
     key: "us-broker-voluntary-opt-out",
-    basis: "VOLUNTARY",
-    frameworkKey: "voluntary-broker-policy",
     lawName: "Voluntary broker opt out and suppression policy",
     shortName: "Voluntary opt out / suppression",
     description:
@@ -538,8 +525,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "DE",
     key: "gdpr-access-rectification-erasure",
-    basis: "STATUTORY",
-    frameworkKey: "gdpr",
     lawName: "Regulation (EU) 2016/679 (General Data Protection Regulation)",
     shortName: "GDPR access, rectification, erasure",
     description:
@@ -632,12 +617,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "DE",
     key: "gdpr-objection-and-consent-withdrawal",
-    // Articles 15-22 are clearly statutory. This key also carries SUPPRESSION
-    // and OPT_OUT request types (Art. 21): STATUTORY only as reviewed explicit
-    // metadata, requiresLegalReview stays true, and the OPT_OUT claims are
-    // flagged for legal review rather than asserted as settled.
-    basis: "STATUTORY",
-    frameworkKey: "gdpr",
     lawName: "Regulation (EU) 2016/679 (General Data Protection Regulation)",
     shortName: "GDPR objection and consent withdrawal",
     description:
@@ -734,8 +713,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "GB",
     key: "uk-gdpr-access-rectification-erasure",
-    basis: "STATUTORY",
-    frameworkKey: "uk-gdpr",
     lawName: "UK General Data Protection Regulation and Data Protection Act 2018",
     shortName: "UK GDPR access, rectification, erasure",
     description:
@@ -839,10 +816,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "GB",
     key: "uk-gdpr-objection-and-restriction",
-    // Same Art. 21 caveat as the GDPR objection key: statutory only as
-    // reviewed metadata; requiresLegalReview stays true.
-    basis: "STATUTORY",
-    frameworkKey: "uk-gdpr",
     lawName: "UK General Data Protection Regulation and Data Protection Act 2018",
     shortName: "UK GDPR objection and restriction",
     description:
@@ -946,8 +919,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "BR",
     key: "lgpd-data-subject-rights",
-    basis: "STATUTORY",
-    frameworkKey: "lgpd",
     lawName: "Lei Geral de Protecao de Dados Pessoais (Lei 13.709/2018)",
     shortName: "LGPD data subject rights",
     description:
@@ -1037,8 +1008,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "BR",
     key: "lgpd-consent-withdrawal",
-    basis: "STATUTORY",
-    frameworkKey: "lgpd",
     lawName: "Lei Geral de Protecao de Dados Pessoais (Lei 13.709/2018)",
     shortName: "LGPD consent withdrawal",
     description:
@@ -1128,8 +1097,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "IN",
     key: "dpdp-data-principal-rights",
-    basis: "STATUTORY",
-    frameworkKey: "in-dpdp",
     lawName: "Digital Personal Data Protection Act 2023",
     shortName: "DPDP Act data principal rights",
     description:
@@ -1216,8 +1183,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "AU",
     key: "privacy-act-access-correction",
-    basis: "STATUTORY",
-    frameworkKey: "privacy-act-au",
     lawName: "Privacy Act 1988 and the Australian Privacy Principles",
     shortName: "Privacy Act access and correction",
     description:
@@ -1305,8 +1270,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "AU",
     key: "privacy-act-direct-marketing-opt-out",
-    basis: "STATUTORY",
-    frameworkKey: "privacy-act-au",
     lawName: "Privacy Act 1988 and the Australian Privacy Principles",
     shortName: "Privacy Act direct marketing opt out",
     description:
@@ -1398,8 +1361,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "SG",
     key: "pdpa-access-correction",
-    basis: "STATUTORY",
-    frameworkKey: "pdpa-sg",
     lawName: "Personal Data Protection Act 2012",
     shortName: "PDPA access and correction",
     description:
@@ -1488,8 +1449,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "SG",
     key: "pdpa-withdraw-consent",
-    basis: "STATUTORY",
-    frameworkKey: "pdpa-sg",
     lawName: "Personal Data Protection Act 2012",
     shortName: "PDPA withdrawal of consent",
     description:
@@ -1581,8 +1540,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "CA",
     key: "pipeda-access",
-    basis: "STATUTORY",
-    frameworkKey: "pipeda",
     lawName:
       "Personal Information Protection and Electronic Documents Act (S.C. 2000, c. 5)",
     shortName: "PIPEDA (Canada)",
@@ -1635,8 +1592,6 @@ const BASE_LEGAL_RULES: readonly LegalRuleSeed[] = [
   {
     jurisdictionCode: "CA",
     key: "pipeda-correction-withdrawal",
-    basis: "STATUTORY",
-    frameworkKey: "pipeda",
     lawName:
       "Personal Information Protection and Electronic Documents Act (S.C. 2000, c. 5)",
     shortName: "PIPEDA (Canada)",

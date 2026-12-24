@@ -32,8 +32,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "CH",
       key: "ch-fadp-access",
-      basis: "STATUTORY",
-      frameworkKey: "ch-fadp",
       lawName: "Federal Act on Data Protection (FADP / DSG / LPD, SR 235.1)",
       shortName: "Swiss FADP access right",
       description:
@@ -123,8 +121,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "CH",
       key: "ch-fadp-personality-rights",
-      basis: "STATUTORY",
-      frameworkKey: "ch-fadp",
       lawName: "Federal Act on Data Protection (FADP / DSG / LPD, SR 235.1)",
       shortName: "Swiss FADP rectification, deletion & objection",
       description:
@@ -226,8 +222,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "CA-QC",
       key: "ca-qc-private-sector-rights",
-      basis: "STATUTORY",
-      frameworkKey: "ca-qc-law25",
       lawName:
         "Act respecting the protection of personal information in the private sector (CQLR c P-39.1, as amended by Law 25)",
       shortName: "Quebec Law 25 (Private Sector Act)",
@@ -325,8 +319,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "CA-AB",
       key: "ca-ab-pipa-rights",
-      basis: "STATUTORY",
-      frameworkKey: "ca-ab-pipa",
       lawName: "Personal Information Protection Act (Alberta, SA 2003, c P-6.5)",
       shortName: "Alberta PIPA",
       description:
@@ -429,8 +421,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "CA-BC",
       key: "ca-bc-pipa-rights",
-      basis: "STATUTORY",
-      frameworkKey: "ca-bc-pipa",
       lawName: "Personal Information Protection Act (British Columbia, SBC 2003, c 63)",
       shortName: "British Columbia PIPA",
       description:
@@ -536,8 +526,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "NZ",
       key: "nz-privacy-act-access-correction",
-      basis: "STATUTORY",
-      frameworkKey: "nz-privacy-act",
       lawName: "Privacy Act 2020 (New Zealand, 2020 No 31)",
       shortName: "New Zealand Privacy Act 2020",
       description:
@@ -640,8 +628,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "MX",
       key: "mx-lfpdppp-arco-rights",
-      basis: "STATUTORY",
-      frameworkKey: "mx-lfpdppp",
       lawName:
         "Ley Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP)",
       shortName: "Mexico LFPDPPP (ARCO rights)",
@@ -751,8 +737,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "AR",
       key: "ar-ley-25326-access",
-      basis: "STATUTORY",
-      frameworkKey: "ar-ley-25326",
       lawName: "Ley de Protección de los Datos Personales (Argentina, Ley 25.326)",
       shortName: "Argentina Ley 25.326 (Access)",
       description:
@@ -836,10 +820,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "AR",
       key: "ar-ley-25326-rectification-suppression",
-      // Carries a SUPPRESSION request type: statutory only as reviewed
-      // metadata; requiresLegalReview on its versions stays true.
-      basis: "STATUTORY",
-      frameworkKey: "ar-ley-25326",
       lawName: "Ley de Protección de los Datos Personales (Argentina, Ley 25.326)",
       shortName: "Argentina Ley 25.326 (Rectification, suppression & opt-out)",
       description:
@@ -935,8 +915,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "ZA",
       key: "za-popia-data-subject-rights",
-      basis: "STATUTORY",
-      frameworkKey: "za-popia",
       lawName: "Protection of Personal Information Act, 2013 (POPIA, Act No. 4 of 2013)",
       shortName: "South Africa POPIA",
       description:
@@ -1039,8 +1017,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "JP",
       key: "jp-appi-retained-data-rights",
-      basis: "STATUTORY",
-      frameworkKey: "jp-appi",
       lawName:
         "Act on the Protection of Personal Information (Japan, APPI, Act No. 57 of 2003)",
       shortName: "Japan APPI",
@@ -1138,8 +1114,6 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
     {
       jurisdictionCode: "KR",
       key: "kr-pipa-data-subject-rights",
-      basis: "STATUTORY",
-      frameworkKey: "kr-pipa",
       lawName: "Personal Information Protection Act (South Korea, PIPA, Act No. 10465)",
       shortName: "South Korea PIPA",
       description:

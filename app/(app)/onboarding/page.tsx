@@ -7,6 +7,7 @@ import {
 } from "@/components/common/route-negative-state";
 import { Button } from "@/components/ui/button";
 import { requireActorOrRedirect, getSessionUser } from "@/lib/auth";
+import { isAppError } from "@/lib/core/errors";
 import {
   availableBrokerChoices,
   getInitialBrokerContext,
@@ -43,21 +44,15 @@ export default async function OnboardingPage({
   let ways: UsableWay[] = [];
   let waysUnsupported = false;
   if (profile?.residencyConfirmed) {
-    // Read-only catalogue lookup for the confirmed residence. It never creates
-    // or changes anything and never confirms residency by itself. The resolver
-    // returns domain states instead of throwing (D1 contract), so an
-    // unsupported region branches on state rather than catching an error.
-    const initial = await getInitialBrokerContext(
-      {
-        countryCode: profile.countryCode,
-        region: profile.region,
-        residencyConfirmed: true,
-      },
-      "current"
-    );
-    if (initial.resolved.state === "valid-unsupported") {
-      waysUnsupported = true;
-    } else {
+    try {
+      const initial = await getInitialBrokerContext(
+        {
+          countryCode: profile.countryCode,
+          region: profile.region,
+          residencyConfirmed: true,
+        },
+        "current"
+      );
       const { choices } = await availableBrokerChoices(initial);
       ways = choices
         .filter((choice) => choice.count > 0)
@@ -66,6 +61,12 @@ export default async function OnboardingPage({
           count: choice.count,
           channels: [...new Set(choice.examples.map((example) => example.channel))],
         }));
+    } catch (error) {
+      if (isAppError(error) && error.code === "VALIDATION_FAILED") {
+        waysUnsupported = true;
+      } else {
+        throw error;
+      }
     }
   }
   return (

@@ -105,21 +105,6 @@ residency confirmation and adult household consent use shared labelled fields
 with an explanation of why each value is needed. No birth dates, children's
 profiles, biometrics or financial fields are collected.
 
-The public availability check resolves a hypothetical place only; it never
-asserts residency. When every currently effective rule for the region is
-voluntary, the result shows the disclaimer "Voluntary requests only. No
-state-specific right is assumed." When a statutory rule for the region is
-scheduled but not yet in effect (a future effective date or an unpublished
-draft), the result additionally shows the scheduled-law notice: "Scheduled
-law: a statutory rule for this region has a future effective date or awaits
-publication. This check reflects only the rules in effect today; it does not
-assert that the scheduled right is available now." Both notices derive from
-reviewed rule metadata, never from jurisdiction codes. The request entry
-screen lists scheduled rules under "Applicable rules and limits" labelled
-"(scheduled)" with "Not yet in effect", so a region whose rules are all
-scheduled explains itself instead of showing a bare empty state. Draft copy,
-pending orchestrator review.
-
 Request entry shows applicable initial request types and preserves broker and
 identifier selections after validation. Duplicate requests link to existing
 owned records. Review presents a compact delivery summary, an exact letter

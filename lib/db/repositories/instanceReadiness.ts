@@ -21,12 +21,7 @@
  * jurisdiction-scoped letter for the same request type exists whose newest
  * version is not published yet (drafted translation, not approved).
  */
-import type {
-  Prisma,
-  PublicationStatus,
-  RequestChannel,
-  RequestType,
-} from "@prisma/client";
+import type { Prisma, RequestChannel, RequestType } from "@prisma/client";
 
 import { confirmedRequestCoverage, requestCoverage } from "@/lib/brokers/coverage";
 import {
@@ -44,7 +39,6 @@ import {
 import { env } from "@/lib/config/env";
 import { getSetting } from "@/lib/config/runtimeSettings";
 import { prisma } from "@/lib/db/client";
-import { isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
 import { legalRuleAllowsChannel } from "@/lib/jurisdiction/channels";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -101,7 +95,7 @@ export interface ReadinessLegalRuleVersionRow {
   jurisdictionId: string;
   ruleIsActive: boolean;
   version: number;
-  status: PublicationStatus;
+  status: string;
   effectiveFrom: Date;
   effectiveUntil: Date | null;
   updatedAt: Date;
@@ -193,8 +187,7 @@ function deriveRow(
   snapshot: InstanceReadinessSnapshot,
   jurisdiction: ReadinessJurisdictionRow,
   requestType: RequestType,
-  effectiveVersions: readonly ReadinessLegalRuleVersionRow[],
-  scheduledVersions: readonly ReadinessLegalRuleVersionRow[]
+  effectiveVersions: readonly ReadinessLegalRuleVersionRow[]
 ): InstanceReadinessRow {
   const { now } = snapshot;
   const base = {
@@ -290,21 +283,7 @@ function deriveRow(
         legalRuleAllowsChannel(version.verificationRequirements, channel)
       )
     ) {
-      // Scheduled-rules awareness (D1): when a scheduled rule for this
-      // jurisdiction and type would allow the channel, say so instead of
-      // reporting a bare gap. Scheduled law is never treated as effective.
-      const scheduled = scheduledVersions.find(
-        (version) =>
-          version.jurisdictionId === jurisdiction.id &&
-          version.ruleIsActive &&
-          version.supportedRequestTypes.includes(requestType) &&
-          legalRuleAllowsChannel(version.verificationRequirements, channel)
-      );
-      fail(
-        scheduled
-          ? `No currently effective legal rule allows this channel for the request type; a scheduled rule takes effect on ${scheduled.effectiveFrom.toISOString().slice(0, 10)} and is not yet a basis.`
-          : "No published legal rule allows this channel for the request type."
-      );
+      fail("No published legal rule allows this channel for the request type.");
       continue;
     }
     const published = selectPublishedTemplate(
@@ -433,18 +412,6 @@ export function deriveInstanceReadinessRows(
     ordered.filter((version) => version.ruleIsActive),
     now
   );
-  // Scheduled rules (D1 resolution input): latest DRAFT or future-PUBLISHED
-  // version per rule, the same contract as listScheduledLegalRules in
-  // ./catalog. They never count as effective; they only refine advisory
-  // reasons in the rows below.
-  const seenScheduled = new Set<string>();
-  const scheduled: ReadinessLegalRuleVersionRow[] = [];
-  for (const version of ordered) {
-    if (seenScheduled.has(version.legalRuleId)) continue;
-    if (!isScheduledRuleVersion(version, now)) continue;
-    seenScheduled.add(version.legalRuleId);
-    scheduled.push(version);
-  }
 
   const supportedByJurisdiction = new Map<string, Set<RequestType>>();
   for (const version of effective) {
@@ -479,9 +446,7 @@ export function deriveInstanceReadinessRows(
     if (!supported || supported.size === 0) continue;
     for (const requestType of INITIAL_REQUEST_TYPES) {
       if (!supported.has(requestType)) continue;
-      rows.push(
-        deriveRow(orderedSnapshot, jurisdiction, requestType, effective, scheduled)
-      );
+      rows.push(deriveRow(orderedSnapshot, jurisdiction, requestType, effective));
     }
   }
   return rows;
@@ -642,9 +607,7 @@ export async function listInstanceReadiness(
       }),
       prisma.legalRuleVersion.findMany({
         where: {
-          // DRAFTs are included so the derivation sees scheduled rules (the
-          // D1 resolution input); they never select as effective below.
-          status: { in: ["DRAFT", "PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
+          status: { in: ["PUBLISHED", "SUPERSEDED", "ARCHIVED"] },
           legalRule: { deletedAt: null },
         },
         select: {

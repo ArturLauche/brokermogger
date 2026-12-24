@@ -155,7 +155,7 @@ describe("opt-in Docker practice catalogue", () => {
         },
         jurisdictionCoverage: {
           create: {
-            jurisdictionId: initial.resolved.jurisdiction!.id,
+            jurisdictionId: initial.resolved.jurisdiction.id,
             coverageType: "STATUTORY",
             supportedRequestTypes: ["OPT_OUT"],
           },

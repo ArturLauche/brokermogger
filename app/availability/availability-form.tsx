@@ -248,16 +248,9 @@ function AvailabilityResult({ result }: { result: Result }) {
         // fictional brokers exist, so no second practice link is rendered here.
         <RouteNegativeState kind="no-approved-route" headingLevel={3} />
       ) : null}
-      {result.state === "voluntary-only" && (
+      {result.basis === "voluntary-only" && (
         <p className="text-sm">
           Voluntary requests only. No state-specific right is assumed.
-        </p>
-      )}
-      {result.scheduledStatutory && (
-        <p className="text-sm">
-          Scheduled law: a statutory rule for this region has a future effective date or
-          awaits publication. This check reflects only the rules in effect today; it does
-          not assert that the scheduled right is available now.
         </p>
       )}
       {selected && selected.examples.length > 0 && (

@@ -7,8 +7,6 @@ export function createUsVoluntarySuppressionPacks(base: LegalRuleSeed): LegalRul
     ...base,
     jurisdictionCode: `US-${region}`,
     key: "us-voluntary-broker-suppression",
-    basis: "VOLUNTARY",
-    frameworkKey: "voluntary-broker-policy",
     lawName: "Voluntary broker suppression policy",
     shortName: "Voluntary broker suppression",
     description:
