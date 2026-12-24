@@ -485,10 +485,10 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Kaspr Privacy Policy and MineOS-hosted rights portal reviewed on 2026-12-18. KASPR SAS (headquartered in France) provides an online self-service portal for GDPR, UK and North American contacts.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
-        "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests.",
+        "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests. The reviewed evidence supports a voluntary self-service route only; no per-jurisdiction legal review has confirmed a statutory right, and any statutory claim requires per-jurisdiction legal review before it can be recorded.",
       responseBehaviorNotes: UNOBSERVED_RESPONSE,
     },
     instructions:
@@ -765,10 +765,10 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official LexisNexis Risk Solutions Consumer Portal and Data Access Policies reviewed on 2026-12-18. Supports online consumer disclosure reports, state privacy opt-out and information suppression requests.",
-      coverageType: "STATUTORY",
+      coverageType: "UNKNOWN",
       coverageConfidence: "LOW",
       coverageNotes:
-        "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs.",
+        "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs. The recorded evidence establishes neither a statutory right per covered jurisdiction nor an explicitly voluntary route, so coverage stays UNKNOWN; any statutory claim requires per-jurisdiction legal review before it can be recorded.",
       responseBehaviorNotes: UNOBSERVED_RESPONSE,
     },
     instructions:
