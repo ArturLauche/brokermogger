@@ -25,6 +25,13 @@ export interface VerifiedManualRouteSeed {
   responseBehaviorNotes: string;
 }
 
+/** Optional per-jurisdiction values; omitted fields keep the route defaults. */
+export interface BrokerCoverageSeedOverride {
+  coverageType?: CoverageType;
+  coverageConfidence?: LegalConfidence;
+  coverageNotes?: string;
+}
+
 /** Primary-source real-broker seed entries (isDemoData = false). */
 export interface RealBrokerDraftSeed {
   slug: string;
@@ -41,6 +48,7 @@ export interface RealBrokerDraftSeed {
   contactType?: "PRIVACY_PORTAL_URL" | "WEB_FORM";
   supportedRequestTypes: RequestType[];
   coverageCodes: string[];
+  coverageOverrides?: Readonly<Record<string, BrokerCoverageSeedOverride>>;
   accountRequired: boolean;
   instructions: string;
   additionalSources?: { title: string; url: string }[];
@@ -479,6 +487,15 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "CONSENT_WITHDRAWAL",
     ],
     coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES, ...CA_ALL_CODES],
+    // Reservation repair: restore the contributor's origin/main US-CA row
+    // verbatim. This is not a new legal review or verified CA support.
+    coverageOverrides: {
+      "US-CA": {
+        coverageType: "STATUTORY",
+        coverageNotes:
+          "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests.",
+      },
+    },
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
@@ -759,6 +776,15 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     contactType: "WEB_FORM",
     supportedRequestTypes: ["ACCESS", "OPT_OUT", "SUPPRESSION"],
     coverageCodes: US_ALL_CODES,
+    // Reservation repair: restore the contributor's origin/main US-CA row
+    // verbatim. This is not a new legal review or verified CA support.
+    coverageOverrides: {
+      "US-CA": {
+        coverageType: "STATUTORY",
+        coverageNotes:
+          "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs.",
+      },
+    },
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,

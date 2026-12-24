@@ -126,16 +126,21 @@ export function sourcedBrokerSeedData(
       },
     },
     jurisdictionCoverage: {
-      create: entry.coverageCodes.map((code) => ({
-        code,
-        coverageType: verified?.coverageType ?? "UNKNOWN",
-        confidence: verified?.coverageConfidence ?? "LOW",
-        isActive: true,
-        supportedRequestTypes: entry.supportedRequestTypes,
-        notes:
-          verified?.coverageNotes ??
-          "Preparation compatibility only. Statutory applicability and actual method acceptance remain unverified; no real sending is authorized.",
-      })),
+      create: entry.coverageCodes.map((code) => {
+        const override = entry.coverageOverrides?.[code];
+        return {
+          code,
+          coverageType: override?.coverageType ?? verified?.coverageType ?? "UNKNOWN",
+          confidence:
+            override?.coverageConfidence ?? verified?.coverageConfidence ?? "LOW",
+          isActive: true,
+          supportedRequestTypes: entry.supportedRequestTypes,
+          notes:
+            override?.coverageNotes ??
+            verified?.coverageNotes ??
+            "Preparation compatibility only. Statutory applicability and actual method acceptance remain unverified; no real sending is authorized.",
+        };
+      }),
     },
     seedSources: {
       create: [
