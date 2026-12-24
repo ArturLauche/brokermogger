@@ -1024,11 +1024,17 @@ export function createGlobalPrivacyPacks(): LegalRuleSeed[] {
               title: "Information Regulator (South Africa)",
               url: "https://inforegulator.org.za/",
             },
+            {
+              title:
+                "Information Regulator (South Africa), Proclamation R.21 of 2020 (GG 43461), commencement of POPIA sections",
+              url: "https://inforegulator.org.za/wp-content/uploads/2020/07/20200622-gg43461-rg11136-pr21-POPIAsections.pdf",
+            },
           ],
           lastReviewedAt: REVIEWED_AT,
           reviewedBy: REVIEWED_BY,
           effectiveFrom: "2021-07-01T00:00:00.000Z",
-          changeNotes: INITIAL_CHANGE_NOTES,
+          changeNotes:
+            "Evidence capture only, not a legal review: Information Regulator (South Africa), Proclamation R.21 of 2020 (GG 43461) commenced POPIA ss. 2-38, 55-109, 111 and 114(1)-(3) on 1 July 2020, and ss. 110 and 114(4) on 30 June 2021; the sections cited by this pack (ss. 11(2)(b), 11(3), 23, 24 and 69) all fall within the 1 July 2020 ranges. effectiveFrom intentionally remains 2021-07-01 as a conservative compatibility date pending legal/maintainer review of historical versioning; no back-dated correction is made. Operative rights text, deadlines, prescribed forms and PAIA interaction remain unverified.",
         },
       ],
     },
