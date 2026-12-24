@@ -225,11 +225,10 @@ function channelSpecificity(verificationRequirements: unknown): number {
  * review; the deterministic fallback decides until then.
  *
  * OPEN MAINTAINER QUESTION: on an exact tie (same basis, specificity,
- * framework, version) legalRuleId ascending is only a deterministic fallback,
- * not an operator-origin rank or a guarantee of seed precedence. Whether an
- * operator-created rule should outrank a seeded one on such a tie is undecided
- * — unlike templates, where the operator wins — so no operator-origin rank is
- * added here.
+ * framework, version) legalRuleId ascending keeps the seeded-first instrument,
+ * the conservative default for legal rules. Whether an operator-created rule
+ * should outrank a seeded one on such a tie is undecided — unlike templates,
+ * where the operator wins — so no operator-origin rank is added here.
  */
 export function primaryRuleForType(
   resolved: Pick<ResolvedJurisdiction, "rules">,
