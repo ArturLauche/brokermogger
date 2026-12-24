@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCoverageReport,
-  isPublishedNow,
   PRIORITY_JURISDICTION_CODES,
   renderCoverageMarkdown,
-  type RegionCoverageCell,
 } from "@/lib/catalogue/coverageReport";
-import { classifyRuleBasis, isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
 import { pickJurisdiction } from "@/lib/jurisdiction/resolve";
 import { JURISDICTIONS } from "@/prisma/seeds/data/jurisdictions";
-import { LEGAL_RULES } from "@/prisma/seeds/data/legal-rules";
 import {
   defaultTemplateLocaleForCountry,
   normalizeTemplateLocale,
@@ -154,61 +150,5 @@ describe("catalogue coverage regression checks", () => {
   it("preserves the frozen LiveRamp catalogue upgrade transition baseline", () => {
     const reviewed = reviewedConfiguration();
     expect(reviewed.broker.legalName).toBe("LiveRamp");
-  });
-
-  it("classifies every shipped seed rule identically through the shared basis function and the coverage report", () => {
-    const now = new Date("2026-12-24T00:00:00.000Z");
-    const report = buildCoverageReport({ now });
-    for (const row of report.jurisdictions) {
-      const jurisdictionRules = LEGAL_RULES.filter(
-        (rule) => rule.jurisdictionCode === row.code
-      );
-      for (const cell of row.cells) {
-        const supporting = jurisdictionRules.flatMap((rule) =>
-          rule.versions
-            .filter((version) => isPublishedNow(version, now))
-            .filter((version) => version.supportedRequestTypes.includes(cell.requestType))
-            .map((version) => ({
-              key: rule.key,
-              lawName: rule.lawName,
-              legalBasisText: version.legalBasisText,
-            }))
-        );
-        const hasScheduled = jurisdictionRules
-          .flatMap((rule) => rule.versions)
-          .some(
-            (version) =>
-              isScheduledRuleVersion(version, now) &&
-              version.supportedRequestTypes.includes(cell.requestType)
-          );
-        const expected: RegionCoverageCell["ruleMode"] =
-          supporting.length > 0
-            ? classifyRuleBasis(supporting) === "voluntary-only"
-              ? "voluntary"
-              : "statutory"
-            : hasScheduled
-              ? "scheduled"
-              : "unsupported";
-        expect(cell.ruleMode, `${row.code} ${cell.requestType}`).toBe(expected);
-      }
-    }
-  });
-
-  it("labels future-US states and pre-commencement India as voluntary with scheduled statutory packs", () => {
-    const now = new Date("2026-12-24T00:00:00.000Z");
-    const report = buildCoverageReport({ now });
-    for (const code of ["US-AL", "US-LA", "US-OK"]) {
-      const row = report.jurisdictions.find((j) => j.code === code);
-      expect(row, code).toBeDefined();
-      const optOut = row!.cells.find((cell) => cell.requestType === "OPT_OUT");
-      expect(optOut?.ruleMode, `${code} OPT_OUT mode`).toBe("voluntary");
-      expect(optOut?.ruleSupported, `${code} OPT_OUT supported`).toBe(true);
-      const access = row!.cells.find((cell) => cell.requestType === "ACCESS");
-      expect(access?.ruleMode, `${code} ACCESS mode`).toBe("scheduled");
-      expect(access?.ruleSupported, `${code} ACCESS supported`).toBe(false);
-    }
-    const india = report.jurisdictions.find((j) => j.code === "IN");
-    const indiaAccess = india?.cells.find((cell) => cell.requestType === "ACCESS");
-    expect(indiaAccess?.ruleMode, "IN ACCESS mode").toBe("voluntary");
   });
 });

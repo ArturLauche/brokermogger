@@ -7,11 +7,6 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { isAppError } from "@/lib/core/errors";
-import {
-  classifyRuleBasis,
-  legalRuleSnapshotBasis,
-  type RuleBasisKind,
-} from "@/lib/jurisdiction/basis";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
 import { readGoal, type RequestGoal } from "@/lib/requests/goals";
@@ -26,7 +21,7 @@ type Availability = {
       kind: "ready";
       jurisdiction: string;
       practice: boolean;
-      basis: RuleBasisKind;
+      voluntary: boolean;
     } & Awaited<ReturnType<typeof availableBrokerChoices>>)
 );
 
@@ -74,17 +69,12 @@ export async function checkAvailability(
       availableBrokerChoices(initial),
       listBrokersForChoice({ limit: 1 }, context, "practice"),
     ]);
-    // Classify the currently effective published rules with the same shared
-    // signal the coverage report uses, so a jurisdiction whose only effective
-    // rules are voluntary (US-OTHER, future-US states, IN before commencement)
-    // is never presented as if statutory routes existed.
-    const basis = classifyRuleBasis(initial.resolved.rules.map(legalRuleSnapshotBasis));
     return {
       area,
       type,
       kind: "ready",
       jurisdiction: initial.resolved.jurisdiction.name,
-      basis,
+      voluntary: initial.resolved.jurisdiction.code === "US-OTHER",
       ...available,
       practice: practice.items.length > 0,
     };

@@ -248,7 +248,7 @@ function AvailabilityResult({ result }: { result: Result }) {
         // fictional brokers exist, so no second practice link is rendered here.
         <RouteNegativeState kind="no-approved-route" headingLevel={3} />
       ) : null}
-      {result.basis === "voluntary-only" && (
+      {result.voluntary && (
         <p className="text-sm">
           Voluntary requests only. No state-specific right is assumed.
         </p>

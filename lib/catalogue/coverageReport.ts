@@ -7,7 +7,6 @@
  */
 import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
 import { requestChannelForContact } from "@/lib/brokers/sendable";
-import { classifyRuleBasis, isScheduledRuleVersion } from "@/lib/jurisdiction/basis";
 import { INITIAL_REQUEST_TYPES } from "@/lib/requests/initial";
 import { US_STATES } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
@@ -150,10 +149,7 @@ export const PRIORITY_JURISDICTION_CODES: readonly string[] = [
   "SG",
 ];
 
-export function isPublishedNow(
-  version: LegalRuleSeed["versions"][number],
-  now: Date
-): boolean {
+function isPublishedNow(version: LegalRuleSeed["versions"][number], now: Date): boolean {
   if (version.status !== "PUBLISHED") return false;
   const from = new Date(version.effectiveFrom);
   if (from > now) return false;
@@ -214,7 +210,11 @@ export function buildCoverageReport(
         .map((v) => ({ rule: r, version: v }))
     );
     const futureOrDraftVersions = jRules.flatMap((r) =>
-      r.versions.filter((v) => isScheduledRuleVersion(v, now))
+      r.versions.filter(
+        (v) =>
+          v.status === "DRAFT" ||
+          (v.status === "PUBLISHED" && new Date(v.effectiveFrom) > now)
+      )
     );
 
     const matchingBrokers = realBrokers.filter((b) => b.coverageCodes.includes(j.code));
@@ -232,17 +232,15 @@ export function buildCoverageReport(
 
       let ruleMode: RegionCoverageCell["ruleMode"] = "unsupported";
       if (supporting.length > 0) {
-        // Same shared signal as the public availability action: a cell is
-        // voluntary only when every effective published rule supporting the
-        // request type is explicitly voluntary.
-        const basis = classifyRuleBasis(
-          supporting.map(({ rule, version }) => ({
-            key: rule.key,
-            lawName: rule.lawName,
-            legalBasisText: version.legalBasisText,
-          }))
+        const allVoluntary = supporting.every(
+          ({ rule, version }) =>
+            rule.key.includes("voluntary") ||
+            /voluntary/i.test(rule.lawName) ||
+            (version.deadlineDays === null &&
+              version.deadlineRule.policy?.unit === "NONE" &&
+              /voluntary/i.test(version.legalBasisText))
         );
-        ruleMode = basis === "voluntary-only" ? "voluntary" : "statutory";
+        ruleMode = allVoluntary ? "voluntary" : "statutory";
       } else if (scheduled.length > 0) {
         ruleMode = "scheduled";
       }
