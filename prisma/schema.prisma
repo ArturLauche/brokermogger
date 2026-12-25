@@ -1078,7 +1078,8 @@ model BrokerRequestRoute {
   legalRuleVersion LegalRuleVersion?    @relation(fields: [legalRuleVersionId], references: [id], onDelete: SetNull)
   removalRequests  RemovalRequest[]
 
-  @@unique([brokerId, jurisdictionId, requestType, channel])
+  // Partial unique index BrokerRequestRoute_live_identity is managed in SQL,
+  // like RemovalRequest_unique_open_per_target. It excludes archived and RETIRED rows.
   @@index([brokerId, status])
   @@index([jurisdictionId])
   @@index([contactMethodId])
@@ -1228,7 +1229,7 @@ model RemovalRequest {
   jurisdiction     Jurisdiction            @relation(fields: [jurisdictionId], references: [id])
   legalRuleVersion LegalRuleVersion?       @relation(fields: [legalRuleVersionId], references: [id])
   templateVersion  RequestTemplateVersion? @relation(fields: [templateVersionId], references: [id])
-  brokerRequestRoute BrokerRequestRoute?   @relation(fields: [brokerRequestRouteId], references: [id], onDelete: SetNull)
+  brokerRequestRoute BrokerRequestRoute?   @relation(fields: [brokerRequestRouteId], references: [id], onDelete: Restrict)
 
   events         RemovalRequestEvent[]
   snapshots      RequestSnapshot[]
