@@ -4,9 +4,16 @@ import { requireAdminPage } from "@/app/_lib/admin-page";
 import { ExternalLink } from "@/components/common/external-link";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusLabel } from "@/components/common/status-badge";
+import { GermanyPackInstallForm } from "@/components/admin/germany-pack-install-form";
+import {
+  GERMANY_CATALOGUE_PACK_IDS,
+  isGermanyCataloguePackId,
+} from "@/lib/catalogue/packs/germanyResult";
 import { listGermanyReadiness } from "@/lib/db/repositories/germanyReadiness";
 import { formatIsoDate } from "@/lib/format/datetime";
 import { REQUEST_TYPE_LABELS } from "@/lib/requests/labels";
+
+import { germanyCataloguePackAction } from "./actions";
 
 export const metadata = { title: "Germany postal routes" };
 
@@ -14,11 +21,6 @@ export default async function GermanyRoutesPage() {
   const actor = await requireAdminPage("admin:broker:read");
   const routes = await listGermanyReadiness(actor);
   const available = routes.filter(({ status }) => status === "Available").length;
-  const missing = [
-    ...new Set(
-      routes.filter((row) => row.status === "Not installed").map((row) => row.pack)
-    ),
-  ];
   return (
     <>
       <PageHeader
@@ -56,26 +58,48 @@ export default async function GermanyRoutesPage() {
           ))}
         </ul>
       </section>
-      {missing.length ? (
-        <section className="space-y-2" aria-labelledby="import">
+      <section className="space-y-4" aria-labelledby="import">
+        <div className="space-y-2">
           <h2 id="import" className="font-semibold">
-            Preview missing catalogue entries
+            Preview Germany catalogue packs
           </h2>
           <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-            Run the relevant read-only preview on the instance. Review each change before
-            applying it. Newly imported brokers stay inactive until a maintainer offers
-            the route.
+            Run a read-only preview on this instance, review each change, then apply that
+            exact preview. Current packs report no changes. Newly imported brokers stay
+            inactive until a maintainer offers the route.
           </p>
-          {missing.map((pack) => (
-            <code
-              key={pack}
-              className="block w-fit max-w-full rounded-md border bg-muted px-3 py-2 text-xs break-words"
-            >
-              npm run db:upgrade-catalogue -- --pack {pack}
-            </code>
-          ))}
-        </section>
-      ) : null}
+        </div>
+        {GERMANY_CATALOGUE_PACK_IDS.map((pack) => (
+          <GermanyPackInstallForm
+            key={pack}
+            pack={pack}
+            action={germanyCataloguePackAction}
+          />
+        ))}
+        <details className="text-sm">
+          <summary className="min-h-9 w-fit cursor-pointer font-medium">
+            Command-line equivalents
+          </summary>
+          <div className="mt-2 space-y-2">
+            {GERMANY_CATALOGUE_PACK_IDS.map((pack) => (
+              <code
+                key={pack}
+                className="block w-fit max-w-full rounded-md border bg-muted px-3 py-2 text-xs break-words"
+              >
+                npm run db:upgrade-catalogue -- --pack {pack}
+              </code>
+            ))}
+          </div>
+        </details>
+        {routes.some(
+          (row) => row.status === "Not installed" && !isGermanyCataloguePackId(row.pack)
+        ) ? (
+          <p role="status" className="text-sm text-warning">
+            A released definition has no guided installer. Keep it unsupported and review
+            its source and manual route separately.
+          </p>
+        ) : null}
+      </section>
       <section
         className="grid gap-3 border-t pt-5 text-sm leading-6 md:grid-cols-[minmax(10rem,1fr)_3fr]"
         aria-labelledby="limits"

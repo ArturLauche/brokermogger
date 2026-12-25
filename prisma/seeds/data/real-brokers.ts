@@ -1,7 +1,9 @@
 import type {
   BrokerCategory,
+  BrokerRouteStatus,
   CoverageType,
   LegalConfidence,
+  RequestChannel,
   RequestType,
 } from "@prisma/client";
 import { GDPR_COUNTRIES } from "@/lib/jurisdiction/eea";
@@ -23,6 +25,37 @@ export interface VerifiedManualRouteSeed {
   coverageNotes: string;
   /** Public wording for knownResponseBehavior; never an observed claim. */
   responseBehaviorNotes: string;
+  /**
+   * D2 foundation: set false only when the broker-specific coverage claim
+   * itself was human-reviewed. Omitted entries keep the fail-closed default
+   * (no coverage-review satellite row). The bound version's own
+   * requiresLegalReview flag governs rule-text review and stays untouched.
+   */
+  coverageRequiresLegalReview?: boolean;
+  /**
+   * D2 foundation: stable key of the reviewed legal rule a STATUTORY claim
+   * binds to. Resolved to an in-force version row by
+   * scripts/backfill-broker-routes.ts (never guessed).
+   */
+  legalRuleKey?: string;
+}
+
+/**
+ * D2 foundation route declaration for a reviewed entry. Applied by
+ * scripts/backfill-broker-routes.ts on existing databases and by the seed
+ * writers on first install; neither ever overwrites an existing route row.
+ * reviewedAt/reviewedBy come from verifiedManualRoute.
+ */
+export interface BrokerRouteSeed {
+  jurisdictionCode: string;
+  requestType: RequestType;
+  channel: RequestChannel;
+  status: BrokerRouteStatus;
+  /** Stable RequestTemplate.key binding; null keeps scope-based selection. */
+  templateKey: string | null;
+  /** Stable LegalRule.key for the STATUTORY binding; null for voluntary routes. */
+  legalRuleKey: string | null;
+  matchingDetail?: "none" | "companyName" | "postalAddress";
 }
 
 /** Optional per-jurisdiction values; omitted fields keep the route defaults. */
@@ -53,6 +86,8 @@ export interface RealBrokerDraftSeed {
   instructions: string;
   additionalSources?: { title: string; url: string }[];
   verifiedManualRoute?: VerifiedManualRouteSeed;
+  /** D2 foundation route declaration; only reviewed entries carry one. */
+  routeSeed?: BrokerRouteSeed;
 }
 
 /** Reviewed postal route from a broker's published privacy notice. Imported inactive. */

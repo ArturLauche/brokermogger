@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import {
   CA_PROVINCES,
@@ -16,13 +16,21 @@ export function LocationFields({
   countryCode,
   region,
   error,
+  countryError,
   resetKey,
 }: {
   countryCode: string;
   region: string;
   error?: string | undefined;
+  countryError?: string | undefined;
   resetKey?: string | number | undefined;
 }) {
+  const idPrefix = useId();
+  const countryId = `${idPrefix}-country`;
+  const countryHintId = `${idPrefix}-country-hint`;
+  const countryErrorId = `${idPrefix}-country-error`;
+  const regionId = `${idPrefix}-region`;
+  const regionErrorId = `${idPrefix}-region-error`;
   const [country, setCountry] = useState(countryCode);
   const [selectedState, setSelectedState] = useState(() =>
     countryCode === "CA"
@@ -48,9 +56,9 @@ export function LocationFields({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
-        <Label htmlFor="countryCode">Country of residence</Label>
+        <Label htmlFor={countryId}>Country of residence</Label>
         <select
-          id="countryCode"
+          id={countryId}
           name="countryCode"
           value={country}
           onChange={(event) => {
@@ -66,6 +74,8 @@ export function LocationFields({
               );
             }
           }}
+          aria-invalid={Boolean(countryError)}
+          aria-describedby={`${countryHintId} ${countryErrorId}`}
           className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
         >
           {Object.entries(COUNTRY_NAMES)
@@ -76,12 +86,13 @@ export function LocationFields({
               </option>
             ))}
         </select>
-        <p className="text-sm text-muted-foreground">
+        <p id={countryHintId} className="text-sm text-muted-foreground">
           Where you live determines which request rules may apply.
         </p>
+        <FieldError id={countryErrorId} message={countryError} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="region">
+        <Label htmlFor={regionId}>
           {country === "US"
             ? "State or District of Columbia"
             : country === "CA"
@@ -90,13 +101,13 @@ export function LocationFields({
         </Label>
         {country === "US" ? (
           <select
-            id="region"
+            id={regionId}
             name="region"
             value={selectedState}
             onChange={(event) => setSelectedState(event.target.value)}
             required
             aria-invalid={Boolean(error)}
-            aria-describedby="region-error"
+            aria-describedby={regionErrorId}
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
           >
             <option value="">Select a state</option>
@@ -108,12 +119,12 @@ export function LocationFields({
           </select>
         ) : country === "CA" ? (
           <select
-            id="region"
+            id={regionId}
             name="region"
             value={selectedState}
             onChange={(event) => setSelectedState(event.target.value)}
             aria-invalid={Boolean(error)}
-            aria-describedby="region-error"
+            aria-describedby={regionErrorId}
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
           >
             <option value="">All Canada (federal PIPEDA)</option>
@@ -126,15 +137,16 @@ export function LocationFields({
         ) : (
           <Input
             key={`${country}:${resetKey ?? ""}`}
-            id="region"
+            id={regionId}
             name="region"
             defaultValue={country === countryCode ? region : ""}
             maxLength={80}
             autoComplete="address-level1"
-            aria-describedby="region-error"
+            aria-invalid={Boolean(error)}
+            aria-describedby={regionErrorId}
           />
         )}
-        <FieldError id="region-error" message={error} />
+        <FieldError id={regionErrorId} message={error} />
       </div>
     </div>
   );

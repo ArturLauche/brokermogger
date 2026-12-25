@@ -182,6 +182,18 @@ enum CoverageType {
   UNKNOWN
 }
 
+/// Lifecycle of one broker request route (broker + jurisdiction + right + channel).
+/// UNVERIFIED: evidence attached, no human review yet — not prepareable.
+/// REVIEWED: human reviewed the evidence — prepareable, not instance-sendable.
+/// ACTIVE: operator activated — prepareable and eligible for instance sending.
+/// RETIRED: superseded/withdrawn — preserved for history, never prepareable.
+enum BrokerRouteStatus {
+  UNVERIFIED
+  REVIEWED
+  ACTIVE
+  RETIRED
+}
+
 enum RequestType {
   DELETION
   ACCESS
@@ -766,6 +778,7 @@ model Jurisdiction {
   legalRules       LegalRule[]
   brokerCoverage   BrokerJurisdictionCoverage[]
   requestTemplates RequestTemplate[]
+  requestRoutes    BrokerRequestRoute[]
   removalRequests  RemovalRequest[]
 
   @@index([countryCode, region])
@@ -833,6 +846,8 @@ model LegalRuleVersion {
 
   legalRule       LegalRule        @relation(fields: [legalRuleId], references: [id], onDelete: Cascade)
   removalRequests RemovalRequest[]
+  brokerRequestRoutes BrokerRequestRoute[]
+  coverageReviews     BrokerJurisdictionCoverageReview[]
 
   @@unique([legalRuleId, version])
   @@index([status, effectiveFrom])
@@ -892,6 +907,7 @@ model Broker {
   contactMethods       BrokerContactMethod[]
   jurisdictionCoverage BrokerJurisdictionCoverage[]
   seedSources          BrokerSeedSource[]
+  requestRoutes        BrokerRequestRoute[]
   removalRequests      RemovalRequest[]
   responses            BrokerResponse[]
 
@@ -939,7 +955,8 @@ model BrokerContactMethod {
   createdById String?
   updatedById String?
 
-  broker Broker @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+  broker        Broker               @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+  requestRoutes BrokerRequestRoute[]
 
   @@unique([brokerId, type, value])
   @@index([brokerId, isActive])
@@ -961,9 +978,41 @@ model BrokerJurisdictionCoverage {
 
   broker       Broker       @relation(fields: [brokerId], references: [id], onDelete: Cascade)
   jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Cascade)
+  /// D2 foundation: one-to-one review state. Absent row = fail-closed default.
+  review       BrokerJurisdictionCoverageReview?
 
   @@unique([brokerId, jurisdictionId])
   @@index([jurisdictionId, isActive])
+}
+
+/// D2 foundation: one-to-one review state for a broker jurisdiction coverage
+/// row, kept off the legacy coverage table so shipped configurations keep
+/// their exact prior shape. Absence of a row is the fail-closed default
+/// (requiresLegalReview true, no binding, no recorded review). Mutable
+/// operational state, not an append-only review-history ledger; deleting the
+/// coverage row cascades to this row, matching the former column lifetime.
+model BrokerJurisdictionCoverageReview {
+  id         String @id @default(cuid())
+  coverageId String @unique
+
+  /// Reviewed legal basis for STATUTORY rows; null while unbound. Strict
+  /// reads fail closed on NULL, so a silently cleared binding cannot permit.
+  legalRuleVersionId String?
+  /// Governs the broker-specific claim. Defaults true (fail-closed): only an
+  /// explicit human review clears it. The bound version's own
+  /// requiresLegalReview flag governs rule-text review and stays untouched.
+  requiresLegalReview Boolean   @default(true)
+  sourceUrl           String?
+  reviewedAt          DateTime?
+  reviewedBy          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  coverage         BrokerJurisdictionCoverage @relation(fields: [coverageId], references: [id], onDelete: Cascade)
+  legalRuleVersion LegalRuleVersion?          @relation(fields: [legalRuleVersionId], references: [id], onDelete: SetNull)
+
+  @@index([legalRuleVersionId])
 }
 
 model BrokerSeedSource {
@@ -982,6 +1031,57 @@ model BrokerSeedSource {
   broker Broker @relation(fields: [brokerId], references: [id], onDelete: Cascade)
 
   @@index([brokerId])
+}
+
+/// Route-level identity: one verified destination per (broker, jurisdiction,
+/// right, channel). The exact contact is an attribute, not part of the key; a
+/// changed destination is an edit with re-verification (status resets to
+/// UNVERIFIED through assertRouteTransition) or a retire-and-replace.
+model BrokerRequestRoute {
+  id              String            @id @default(cuid())
+  brokerId        String
+  jurisdictionId  String
+  requestType     RequestType
+  channel         RequestChannel
+  status          BrokerRouteStatus @default(UNVERIFIED)
+
+  /// Exact verified destination for this route. Null only while UNVERIFIED.
+  contactMethodId String?
+  /// Per-right legal basis. Required (write-time) when the route claims STATUTORY.
+  legalRuleVersionId String?
+  /// Stable template binding; null = existing scope-based selection applies.
+  /// References RequestTemplate.key as a plain string (write-time validated),
+  /// not an FK, to keep route lifetime independent of template soft-deletes.
+  templateKey     String?
+
+  /// Structured matching/verification requirements (Zod-validated in lib/brokers/routes.ts).
+  matchingRequirements Json @default("{}")
+
+  /// Evidence for this exact binding.
+  sourceUrl    String?
+  sourceTitle  String?
+  evidenceNote String?
+  reviewedAt   DateTime?
+  reviewedBy   String?
+  activatedAt  DateTime?
+  activatedById String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+  createdById String?
+  updatedById String?
+
+  broker           Broker               @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+  jurisdiction     Jurisdiction         @relation(fields: [jurisdictionId], references: [id], onDelete: Cascade)
+  contactMethod    BrokerContactMethod? @relation(fields: [contactMethodId], references: [id], onDelete: SetNull)
+  legalRuleVersion LegalRuleVersion?    @relation(fields: [legalRuleVersionId], references: [id], onDelete: SetNull)
+  removalRequests  RemovalRequest[]
+
+  @@unique([brokerId, jurisdictionId, requestType, channel])
+  @@index([brokerId, status])
+  @@index([jurisdictionId])
+  @@index([contactMethodId])
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,6 +1158,9 @@ model RemovalRequest {
 
   legalRuleVersionId String?
   templateVersionId  String?
+  /// Route the draft was prepared under; null for legacy requests, which keep
+  /// the URL-provenance fallback path unchanged.
+  brokerRequestRouteId String?
   legalBasisText     String
   deadlineDays       Int?
   deadlineAt         DateTime?
@@ -1125,6 +1228,7 @@ model RemovalRequest {
   jurisdiction     Jurisdiction            @relation(fields: [jurisdictionId], references: [id])
   legalRuleVersion LegalRuleVersion?       @relation(fields: [legalRuleVersionId], references: [id])
   templateVersion  RequestTemplateVersion? @relation(fields: [templateVersionId], references: [id])
+  brokerRequestRoute BrokerRequestRoute?   @relation(fields: [brokerRequestRouteId], references: [id], onDelete: SetNull)
 
   events         RemovalRequestEvent[]
   snapshots      RequestSnapshot[]
@@ -1139,6 +1243,7 @@ model RemovalRequest {
   @@index([userId, createdAt, id])
   @@index([profileId, status])
   @@index([brokerId, status])
+  @@index([brokerRequestRouteId])
   @@index([status, deadlineAt])
   @@index([status, nextFollowUpAt])
   @@index([deletedAt])

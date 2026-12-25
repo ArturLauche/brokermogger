@@ -1,25 +1,8 @@
-import { compile } from "html-to-text";
 import { z } from "zod";
 import { AppError } from "@/lib/core/errors";
+import { convertHtmlToText } from "@/lib/responses/htmlText";
 import { decryptField, encryptField } from "@/lib/security/crypto";
 import { stripControlCharacters, stripInvisible } from "@/lib/security/sanitize";
-
-const fromHtml = compile({
-  wordwrap: false,
-  limits: {
-    maxInputLength: 2_000_000,
-    maxDepth: 100,
-    maxChildNodes: 50_000,
-    ellipsis: "[Content omitted by HTML safety limit]",
-  },
-  selectors: [
-    ...["script", "style", "img", "iframe", "object", "embed", "svg"].map((selector) => ({
-      selector,
-      format: "skip",
-    })),
-    { selector: "a", options: { hideLinkHrefIfSameAsText: true } },
-  ],
-});
 
 /** This produces text only. React escapes it; no HTML, links or remote images execute. */
 export function correspondenceText(input: { text: string | null; html: string | null }) {
@@ -29,7 +12,11 @@ export function correspondenceText(input: { text: string | null; html: string | 
       message:
         "This reply exceeds the automatic import limit. Record it manually or attach a redacted file.",
     });
-  const text = input.text?.trim() ? input.text : input.html ? fromHtml(input.html) : "";
+  const text = input.text?.trim()
+    ? input.text
+    : input.html
+      ? convertHtmlToText(input.html)
+      : "";
   if (text.length > 100_000)
     throw new AppError({
       code: "VALIDATION_FAILED",
