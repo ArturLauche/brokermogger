@@ -1,5 +1,7 @@
 import { expandShippedFallbackKeys } from "@/lib/templates/locales";
 import { templateScopes } from "@/lib/templates/scopes";
+import type { CatalogueApply as Apply } from "@/lib/catalogue/packs/registry";
+import { lockAuthorizedAccount } from "@/lib/db/repositories/access";
 import type { PrismaClient } from "@prisma/client";
 import { recordAuditOrThrow } from "@/lib/audit/service";
 import { appendAuditLogInTransaction } from "@/lib/db/repositories/audit";
@@ -111,7 +113,6 @@ function reportExistingTemplate(plan: ExistingTemplatePlan): TemplateResult {
     ...(plan.published ? { published: plan.published } : {}),
   };
 }
-type Apply = { preview: string };
 
 /** Keep the pilot command and its preview payload compatible with existing installs. */
 export function importGermanyCatalogue(
@@ -172,6 +173,16 @@ async function importPostalPack<Preview, Report>(
   return prisma.$transaction(
     async (tx) => {
       if (!apply) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      // Only local CLI calls omit the operator. Web commands supply the session
+      // actor separately from the validated form and cannot opt into system authority.
+      const actor = apply?.operator
+        ? await lockAuthorizedAccount(
+            tx,
+            apply.operator,
+            "admin:broker:manage",
+            "admin:template:manage"
+          )
+        : systemActor("catalogue-upgrade");
       const targetIdentity = await catalogueTargetIdentity(tx, endpoint);
       const scope = { transition, target: `db-${targetIdentity.slice(0, 12)}` };
       if (apply) {
@@ -194,11 +205,52 @@ async function importPostalPack<Preview, Report>(
           reason: "The active Germany jurisdiction (DE) must be present before import.",
         } as const;
 
-      const existing = await tx.broker.findMany({
-        where: { slug: { in: entries.map(({ slug }) => slug) } },
-        select: { id: true, slug: true },
+      // This describes record presence only. It never grants preparation or sending.
+      const installed = await tx.broker.findMany({
+        where: { slug: { in: entries.map((entry) => entry.slug) } },
         orderBy: { slug: "asc" },
+        select: {
+          id: true,
+          slug: true,
+          deletedAt: true,
+          isDemoData: true,
+          requestRoutes: {
+            where: {
+              jurisdictionId: jurisdiction.id,
+              deletedAt: null,
+              status: { not: "RETIRED" },
+            },
+            select: { requestType: true, channel: true },
+          },
+          jurisdictionCoverage: {
+            where: { jurisdictionId: jurisdiction.id },
+            select: { review: { select: { requiresLegalReview: true } } },
+          },
+        },
       });
+      const existing = installed.map(({ id, slug }) => ({ id, slug }));
+      const missing = brokers
+        .filter(({ slug, routeSeed }) => {
+          const row = installed.find(
+            (candidate) =>
+              candidate.slug === slug && !candidate.deletedAt && !candidate.isDemoData
+          );
+          return (
+            !row?.requestRoutes.some(
+              (route) =>
+                route.channel === routeSeed?.channel &&
+                route.requestType === routeSeed.requestType
+            ) || row.jurisdictionCoverage[0]?.review?.requiresLegalReview !== false
+          );
+        })
+        .map((entry) => entry.slug);
+      const backfill = missing.length
+        ? {
+            status: "pending" as const,
+            missing,
+            previewCommand: "npx tsx scripts/backfill-broker-routes.ts",
+          }
+        : { status: "complete" as const, missing, previewCommand: null };
       const occupied = new Set(existing.map(({ slug }) => slug));
       const create = entries.filter(({ slug }) => !occupied.has(slug));
       const preserve = existing.map(({ slug }) => slug);
@@ -211,6 +263,7 @@ async function importPostalPack<Preview, Report>(
         return {
           ...scope,
           status: "no-changes",
+          backfill,
           preserve,
           ...reportTemplates(plans.map(reportExistingTemplate)),
         } as const;
@@ -219,7 +272,8 @@ async function importPostalPack<Preview, Report>(
       const preview = sha256Hex(
         canonicalJson({ targetIdentity, transition, jurisdiction, existing, changes })
       );
-      if (!apply) return { ...scope, status: "eligible", preview, changes } as const;
+      if (!apply)
+        return { ...scope, status: "eligible", preview, changes, backfill } as const;
       if (apply.preview !== preview)
         return {
           ...scope,
@@ -242,7 +296,7 @@ async function importPostalPack<Preview, Report>(
         const { key } = plan.create;
         await recordAuditOrThrow(
           {
-            actor: systemActor("catalogue-upgrade"),
+            actor,
             action: "admin.template_created",
             resourceType: "request_template",
             resourceId: installed.id,
@@ -259,7 +313,7 @@ async function importPostalPack<Preview, Report>(
         });
         await recordAuditOrThrow(
           {
-            actor: systemActor("catalogue-upgrade"),
+            actor,
             action: "admin.broker_catalogue_upgraded",
             resourceType: "broker",
             resourceId: broker.id,
@@ -271,6 +325,7 @@ async function importPostalPack<Preview, Report>(
       return {
         ...scope,
         status: "applied",
+        backfill,
         created: create.map(({ slug }) => slug),
         preserve,
         ...reportTemplates(templateResults),

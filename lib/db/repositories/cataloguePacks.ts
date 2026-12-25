@@ -35,7 +35,9 @@ export async function operateGermanyCataloguePack(
     await upgrade(
       prisma,
       env.DATABASE_URL,
-      command.intent === "apply" ? { preview: command.preview } : undefined
+      command.intent === "apply"
+        ? { preview: command.preview, operator: actor }
+        : undefined
     )
   );
 

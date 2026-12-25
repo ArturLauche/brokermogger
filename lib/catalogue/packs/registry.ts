@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ConfigurationError } from "@/lib/core/errors";
+import type { ActorContext } from "@/lib/permissions/actor";
 import type { createPrismaClient } from "@/lib/db/createPrismaClient";
 
 import {
@@ -24,10 +25,12 @@ export interface CatalogueUpgradeResult {
   readonly status: string;
 }
 
+export type CatalogueApply = { preview: string; operator?: ActorContext };
+
 export type CatalogueUpgrade = (
   prisma: CataloguePackClient,
   connectionString: string,
-  apply?: { preview: string }
+  apply?: CatalogueApply
 ) => Promise<CatalogueUpgradeResult>;
 
 export interface CataloguePackDefinition {

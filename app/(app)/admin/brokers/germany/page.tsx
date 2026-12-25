@@ -65,8 +65,9 @@ export default async function GermanyRoutesPage() {
           </h2>
           <p className="max-w-prose text-sm leading-6 text-muted-foreground">
             Run a read-only preview on this instance, review each change, then apply that
-            exact preview. Current packs report no changes. Newly imported brokers stay
-            inactive until a maintainer offers the route.
+            exact preview. The import covers brokers and templates. Route and coverage
+            records require a separate backfill. Newly imported brokers stay inactive
+            until a maintainer offers the route.
           </p>
         </div>
         {GERMANY_CATALOGUE_PACK_IDS.map((pack) => (

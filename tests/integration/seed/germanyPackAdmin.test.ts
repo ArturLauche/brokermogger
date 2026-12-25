@@ -5,6 +5,10 @@ import { GERMANY_POSTAL_RIGHTS } from "@/lib/brokers/requirements";
 import { germanyPackOperationFeedback } from "@/lib/catalogue/packs/germanyResult";
 import { operateGermanyCataloguePack } from "@/lib/db/repositories/cataloguePacks";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
+import { backfillBrokerRoutes } from "@/scripts/backfill-broker-routes";
+import { seedLegalRules } from "@/prisma/seeds/legalRules";
+import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
+import { systemActor } from "@/lib/permissions/actor";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
@@ -27,6 +31,62 @@ async function eligiblePreview(
 }
 
 describe("Germany catalogue pack admin operations", () => {
+  it.each(["demotion", "suspension", "system"] as const)(
+    "refuses web apply after %s without catalogue or audit writes",
+    async (change) => {
+      await seedJurisdictions(testPrisma, ["DE"]);
+      const actor = await maintainer();
+      const plan = await eligiblePreview(actor, "germany");
+      if (change !== "system")
+        await testPrisma.user.update({
+          where: { id: actor.userId },
+          data: change === "demotion" ? { role: "USER" } : { status: "SUSPENDED" },
+        });
+      await expect(
+        operateGermanyCataloguePack(
+          change === "system" ? systemActor("invalid-web") : actor,
+          {
+            intent: "apply",
+            pack: "germany",
+            preview: plan.preview,
+          }
+        )
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await testPrisma.broker.count()).toBe(0);
+      expect(await testPrisma.requestTemplate.count()).toBe(0);
+      expect(await testPrisma.auditLog.count()).toBe(0);
+    }
+  );
+
+  it("attributes both publication and broker writes and reports the separate backfill", async () => {
+    await seedJurisdictions(testPrisma);
+    await seedLegalRules(testPrisma);
+    const actor = await maintainer();
+    const pack = "germany";
+    const { preview } = await eligiblePreview(actor, pack);
+    const applied = await operateGermanyCataloguePack(actor, {
+      intent: "apply",
+      pack,
+      preview,
+    });
+    const audit = await testPrisma.auditLog.findMany();
+    expect(audit).toHaveLength(GERMANY_BROKER_PILOT.length + 1);
+    expect(audit.every((row) => row.actorUserId === actor.userId)).toBe(true);
+    expect(audit.map((row) => row.action)).toContain("admin.template_created");
+    expect(applied.result.backfill?.status).toBe("pending");
+    const check = () => operateGermanyCataloguePack(actor, { intent: "preview", pack });
+    expect((await check()).result).toMatchObject({
+      status: "no-changes",
+      backfill: {
+        status: "pending",
+        previewCommand: "npx tsx scripts/backfill-broker-routes.ts",
+      },
+    });
+    expect(await testPrisma.brokerRequestRoute.count()).toBe(0);
+    await backfillBrokerRoutes(testPrisma, { apply: true });
+    expect((await check()).result.backfill?.status).toBe("complete");
+  });
+
   it("previews and applies inactive routes through the existing importer, then repeats cleanly", async () => {
     await workflowFixture({ brokerCount: 0 });
     const actor = await maintainer();

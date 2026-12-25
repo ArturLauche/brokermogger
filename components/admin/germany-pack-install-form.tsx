@@ -103,6 +103,20 @@ function ResultSummary({ result }: { result: GermanyPackResultSummary }) {
           Target: <code>{result.target}</code>
         </p>
       ) : null}
+      {result.backfill ? (
+        <p role="status">
+          {result.backfill.status === "complete" ? (
+            "Route and coverage records are present. Check availability separately."
+          ) : (
+            <>
+              Route or coverage backfill pending for {result.backfill.missing.join(", ")}.
+              After import, preview all catalogue changes on this instance with{" "}
+              <code className="break-words">{result.backfill.previewCommand}</code>.
+              Review any warnings before applying the backfill separately.
+            </>
+          )}
+        </p>
+      ) : null}
       {result.preview ? (
         <p>
           Preview: <code>{result.preview.slice(0, 12)}…</code>
@@ -112,7 +126,7 @@ function ResultSummary({ result }: { result: GermanyPackResultSummary }) {
       {hasRows ? (
         <ul className="list-disc space-y-1 pl-5">
           {result.create.map((slug) => (
-            <li key={`create-${slug}`}>Create inactive broker route: {slug}</li>
+            <li key={`create-${slug}`}>Create inactive broker: {slug}</li>
           ))}
           {result.preserve.map((slug) => (
             <li key={`preserve-${slug}`}>Preserve existing broker record: {slug}</li>

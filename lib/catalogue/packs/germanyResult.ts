@@ -43,7 +43,14 @@ export interface GermanyTemplateResult {
   reason: string | null;
 }
 
+const backfillSchema = z.object({
+  status: z.enum(["pending", "complete"]),
+  missing: z.array(z.string()),
+  previewCommand: z.literal("npx tsx scripts/backfill-broker-routes.ts").nullable(),
+});
+
 export interface GermanyPackResultSummary {
+  backfill?: z.infer<typeof backfillSchema>;
   status: string;
   target: string | null;
   preview: string | null;
@@ -65,6 +72,7 @@ export interface GermanyPackActionState {
 }
 
 const resultSchema = z.looseObject({
+  backfill: backfillSchema.optional(),
   status: z.string(),
   target: z.string().optional(),
   preview: z.string().optional(),
@@ -163,6 +171,7 @@ export function summarizeGermanyPackResult(input: unknown): GermanyPackResultSum
 
   return {
     status: result.status,
+    ...(result.backfill ? { backfill: result.backfill } : {}),
     target: result.target ?? null,
     preview,
     reason: result.reason ?? null,
@@ -198,7 +207,7 @@ export function germanyPackOperationFeedback(
         }
       : {
           status: "success",
-          message: `The catalogue pack is already current${target}. Nothing changed.`,
+          message: `No broker or template imports are pending${target}.`,
         };
   }
   if (intent === "apply" && result.status === "applied") {
@@ -209,7 +218,7 @@ export function germanyPackOperationFeedback(
         }
       : {
           status: "success",
-          message: `The previewed changes were applied${target}. New brokers remain inactive until a maintainer separately offers the route.`,
+          message: `The broker and template changes were applied${target}. New brokers remain inactive until a maintainer separately offers the route.`,
         };
   }
   return {

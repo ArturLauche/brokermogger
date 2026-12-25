@@ -15,6 +15,11 @@ function summary(
 ): GermanyPackResultSummary {
   return {
     status: "eligible",
+    backfill: {
+      status: "pending",
+      missing: ["az-direct"],
+      previewCommand: "npx tsx scripts/backfill-broker-routes.ts",
+    },
     target: "db-0123456789ab",
     preview,
     reason: null,
@@ -49,7 +54,8 @@ describe("GermanyPackInstallForm", () => {
 
     await user.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(await screen.findByText("db-0123456789ab")).toBeVisible();
-    expect(screen.getByText("Create inactive broker route: az-direct")).toBeVisible();
+    expect(screen.getByText("npx tsx scripts/backfill-broker-routes.ts")).toBeVisible();
+    expect(screen.getByText("Create inactive broker: az-direct")).toBeVisible();
     expect(
       screen.getByText("Preserve existing broker record: existing-broker")
     ).toBeVisible();
