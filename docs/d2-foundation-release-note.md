@@ -44,8 +44,15 @@ Semantics:
   the D1 migration `20261224000000` is not present — D1 is deferred — and the
   D2 migration is semantically self-contained: it references only pre-D1
   tables (`Broker`, `Jurisdiction`, `BrokerContactMethod`, `LegalRuleVersion`,
-  `BrokerJurisdictionCoverage`, `RemovalRequest`). No migration deploy or DB
-  rehearsal was performed on this replay.
+  `BrokerJurisdictionCoverage`, `RemovalRequest`).
+- Follow-up migration `20261225162403_live_route_identity` enforces at most
+  one live route across all statuses except RETIRED for a broker, jurisdiction,
+  right and channel. Archived rows also fall outside this partial unique index.
+  A successor gets a new ID. The original request keeps its original route ID,
+  and PostgreSQL restricts deletion of referenced routes. This is a storage
+  contract. There is no operator command to retire or replace a route in this
+  release. Backfill preserves a withdrawal and never creates its successor.
+  If a live successor already exists, backfill recognizes it and leaves it alone.
 - Domain contract in `lib/brokers/routes.ts` and `lib/brokers/coverage.ts`
   (strict coverage reads are opt-in via `enforceLegalReview` plus the
   satellite relation select; legacy callers keep prior semantics).
@@ -58,21 +65,41 @@ Semantics:
   in-force for the jurisdiction and support every supported request type),
   writes review metadata through the satellite in the same transaction under
   the same broker lock, and leaves the satellite untouched when the command
-  omits review fields. Coverage/contact edits keep the existing route resets
-  and production-sending reset.
+  omits review fields. A changed coverage type or expanded right on a cleared
+  claim requires an explicit review decision. Broker, contact and coverage
+  edits invalidate affected current routes under the parent lock. Review and
+  activation dates and actors move into the invalidation audit event. Source
+  and evidence notes remain historical until a new review. Archived and
+  retired routes remain unchanged.
 - Reviewed backfill `scripts/backfill-broker-routes.ts`: dry-run by default,
   explicit `--apply`, single transaction, demo-data exclusion, create-only
   routes, missing-values-only satellite writes, fail-closed legal-version
-  binding, idempotent re-runs. Contact pickup for declared routes is
-  channel-aware.
+  binding and idempotent re-runs. Only a single active contact on the declared
+  channel with the original destination and verification evidence qualifies.
+  A legal rule covering additional rights cannot expand the broker declaration.
+  R2 copies a source URL only. Contact checks and retrieval dates stay with
+  their source records. Each changed broker gets a transactional system audit
+  event with counts. Preview and unchanged runs write no audit records.
 
 ## Required post-import backfill
 
-Fresh catalogue imports do **not** emit routes or satellite rows in this wave
-(the Germany pack emission is D2b follow-up F-D2-6). **The backfill must be
-run post-import** (`npx tsx scripts/backfill-broker-routes.ts --apply`) until
-that wiring lands; do not claim fresh-install/backfill convergence without
-proof.
+The Germany admin form and CLI import inactive brokers and templates. Both
+report route and coverage record presence separately. A current import can
+still have a pending backfill. Neither status authorizes sending.
+
+1. With the target instance configured, run `npx tsx scripts/backfill-broker-routes.ts`
+   for a read-only preview. Review the entire catalogue plan, including
+   proposed demotions outside Germany and any skipped or ambiguous entries.
+2. If the plan is acceptable, run `npx tsx scripts/backfill-broker-routes.ts --apply`.
+   Apply locks the broker rows and recalculates the plan in one transaction.
+3. Preview again and check the remaining warnings. Resolve uncertain evidence
+   through human review. Re-running the importer cannot override local decisions.
+
+The dormant route-bound checks require a verified destination, valid matching
+requirements and current route and coverage evidence even during preparation.
+Only legacy drafts can omit a destination. The initial template key applies to
+the initial letter. Follow-ups and final reminders resolve their own publications.
+The route-bound checks remain separate from normal request generation.
 
 ## Actual affected rows (worker-reported; requires actual HEAD DB revalidation — not orchestrator-verified)
 

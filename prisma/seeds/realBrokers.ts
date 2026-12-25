@@ -1,4 +1,10 @@
-import type { CoverageType, Prisma, PrismaClient, RequestType } from "@prisma/client";
+import type {
+  BrokerContactMethod,
+  CoverageType,
+  Prisma,
+  PrismaClient,
+  RequestType,
+} from "@prisma/client";
 import { assertRouteCreationStatus, selectBindableVersion } from "@/lib/brokers/routes";
 import { requestChannelForContact } from "@/lib/brokers/sendable";
 import {
@@ -109,6 +115,41 @@ async function resolveBindableVersion(
   );
 }
 
+/** Only a single matching channel with the original verification can inherit the review. */
+export function reviewedSeedContact(
+  entry: SeedEntry,
+  candidates: readonly Pick<
+    BrokerContactMethod,
+    | "id"
+    | "type"
+    | "value"
+    | "isVerified"
+    | "verifiedAt"
+    | "verifiedBy"
+    | "verificationNote"
+    | "sourceUrl"
+  >[],
+  now: Date
+) {
+  const expected = sourcedBrokerSeedData(entry).contactMethods.create;
+  const [contact] = candidates;
+  if (
+    candidates.length !== 1 ||
+    !contact ||
+    !contact.isVerified ||
+    !contact.verifiedAt ||
+    contact.verifiedAt > now ||
+    contact.type !== expected.type ||
+    contact.value !== expected.value ||
+    contact.verifiedAt.getTime() !== expected.verifiedAt?.getTime() ||
+    contact.verifiedBy !== expected.verifiedBy ||
+    contact.verificationNote !== expected.verificationNote ||
+    contact.sourceUrl !== expected.sourceUrl
+  )
+    return null;
+  return contact;
+}
+
 /**
  * D2: materialize one declared route row for a freshly created broker.
  * Create-only: an existing route for the same (broker, jurisdiction, type,
@@ -136,7 +177,6 @@ async function createSeedRoute(
       jurisdictionId,
       requestType: declaration.requestType,
       channel: declaration.channel,
-      deletedAt: null,
     },
     select: { id: true },
   });
@@ -146,13 +186,14 @@ async function createSeedRoute(
   // destination the declaration is left uncreated for the backfill to report.
   const candidates = await tx.brokerContactMethod.findMany({
     where: { brokerId, deletedAt: null, isActive: true },
-    orderBy: [{ priority: "asc" }, { id: "asc" }],
-    select: { id: true, type: true },
   });
-  const contact =
-    candidates.find(
+  const contact = reviewedSeedContact(
+    entry,
+    candidates.filter(
       (candidate) => requestChannelForContact(candidate.type) === declaration.channel
-    ) ?? null;
+    ),
+    new Date()
+  );
   if (!contact) return false;
   // Resolve the declared binding in-transaction; a failed required binding
   // downgrades creation to UNVERIFIED with null binding and null review

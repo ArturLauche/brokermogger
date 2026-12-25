@@ -7,73 +7,16 @@
  *   npx tsx scripts/backfill-broker-routes.ts            # dry run: plan only, no writes
  *   npx tsx scripts/backfill-broker-routes.ts --apply    # apply in one transaction
  *
- * Deterministic and conservative:
- * - R1 blanket demotion: coverage groups of >=2 identical rows
- *   (coverageType, supportedRequestTypes, notes, confidence) demote their
- *   legacy coverageType to UNKNOWN. The satellite is left untouched — its
- *   absence (or an uncleared flag) already represents requiresLegalReview=true.
- *   Kaspr's VOLUNTARY_OPT_OUT rows are explicitly preserved (P0 containment
- *   fix; breadth is the recorded F-02a follow-up, resolved later via
- *   per-jurisdiction routes or UNKNOWN).
- * - R2 singleton metadata: sourceUrl/reviewedAt/reviewedBy come from the
- *   broker's single verified contact method (else its single non-demo
- *   official seed source); they are written to the satellite with
- *   requiresLegalReview=true, missing-values-only, preserving every non-null
- *   field independently. UNKNOWN rows are excluded on every run so an R3
- *   demotion never falls into R2 on a re-run. Absent evidence stays NULL and
- *   nothing is fabricated.
- * - R3 singleton STATUTORY rows without an explicit declaration demote their
- *   legacy coverageType to UNKNOWN — never guessed to VOLUNTARY.
- * - R4 declared routes: reviewed entries that declare a routeSeed are created
- *   from the explicit seed declarations with their recorded review evidence;
- *   STATUTORY route bindings resolve the declared route legalRuleKey to a
- *   reviewed in-force version row, highest version first, for the route
- *   request type only. When no version binds — or a STATUTORY claim declares
- *   no route key at all (an absent key is a binding failure, never a
- *   voluntary case) — route creation stays fail-closed: UNVERIFIED with a
- *   null binding and null review evidence, and the run reports a warning
- *   that states the route outcome only. Reports state the actual persisted
- *   route status/binding, never the declaration's aspiration.
- *   Declared coverage packages are evaluated independently of the route
- *   BINDING outcome (a failed or absent route key does not block the
- *   package), mirroring the seed emitters: they resolve the coverage key
- *   (verifiedManualRoute.legalRuleKey) against EVERY resulting coverage
- *   request type, and read the actual RESULTING coverage+satellite state
- *   through an explicit overlay of this run's own R1/R3 demotions and
- *   R2/package satellite writes (computed identically in dry-run and apply,
- *   so both modes agree). Clearance requires a valid resulting binding for
- *   STATUTORY rows or declared coverage keys; a resulting UNKNOWN coverage
- *   type (demoted earlier in the run or already unknown) blocks clearance.
- *   When clearance is denied, no write happens: the flag stays true/absent,
- *   every non-null operator field and any existing binding is preserved, a
- *   pre-existing invalid cleared row is reported as existing (never silently
- *   rewritten, strict reads stay fail-closed), and the warning states the
- *   actual persisted state. Packages otherwise create or complete satellite
- *   values only where the resulting row is still untouched/default/
- *   unreviewed, preserving every non-null field independently. One route
- *   outcome does skip the package entirely: when no active contact method
- *   matches the declared channel (missing-contact), the entry is skipped
- *   before package evaluation, so the satellite stays absent (fail-closed
- *   under-clearance, never an over-clearance).
- * - R6 global-array brokers get no route rows.
- *
- * Safety rails: demo brokers are excluded; rows carrying an explicit human
- * review (cleared flag or complete reviewedAt+reviewedBy evidence — a bare
- * retrieval timestamp is source retrieval, not human review) are never
- * demoted or re-flagged; rows in BACKFILL_SKIPPED_JURISDICTION_CODES receive
- * no legacy or satellite writes from any step; satellite writes fill missing
- * values only and never overwrite a recorded review, cleared flag or existing
- * binding; existing route rows are never overwritten; re-runs are no-ops.
+ * Apply serializes on the catalogue and locks broker parents before reading.
+ * R1/R3 demote unsupported legacy claims, R2 fills source URLs only. R4
+ * verifies the exact shipped destination and scopes route and coverage
+ * independently. Never revive history, overwrite operator evidence or
+ * assume that the legal rule alone confirms a broker-specific claim.
  */
 import "dotenv/config";
 import { parseArgs } from "node:util";
 
-import type {
-  ContactMethodType,
-  Prisma,
-  PrismaClient,
-  RequestType,
-} from "@prisma/client";
+import type { Prisma, PrismaClient, RequestType } from "@prisma/client";
 import { createPrismaClient } from "@/lib/db/createPrismaClient";
 import {
   assertRouteCreationStatus,
@@ -81,6 +24,11 @@ import {
   selectBindableVersion,
 } from "@/lib/brokers/routes";
 import { requestChannelForContact } from "@/lib/brokers/sendable";
+import { writeAuditEntry } from "@/lib/audit/record";
+import { appendAuditLogInTransaction } from "@/lib/db/repositories/auditAppend";
+import { systemActor } from "@/lib/permissions/actor";
+import { canonicalJson } from "@/lib/security/crypto";
+import { sourcedBrokerSeedData, reviewedSeedContact } from "@/prisma/seeds/realBrokers";
 import { GERMANY_BROKER_PILOT } from "@/prisma/seeds/data/germany-brokers";
 import { GERMANY_POSTAL_RIGHTS_BROKERS } from "@/prisma/seeds/data/germany-postal-rights";
 import {
@@ -122,12 +70,14 @@ export interface BackfillReport {
     jurisdictionCode: string;
     requestType: string;
     /** Actual persisted route status (never the declaration's aspiration). */
-    status: string;
+    status: string | null;
     result:
       | "created"
       | "existing"
       | "missing-broker"
       | "missing-jurisdiction"
+      | "historical"
+      | "unverified-contact"
       | "missing-contact";
     /** Actual persisted binding state. */
     boundVersion: boolean;
@@ -159,22 +109,6 @@ type CoverageRow = {
   confidence: string;
   review: CoverageReviewRow | null;
   jurisdiction: { code: string };
-};
-
-type BrokerRow = {
-  id: string;
-  slug: string;
-  jurisdictionCoverage: CoverageRow[];
-  contactMethods: {
-    id: string;
-    type: string;
-    isActive: boolean;
-    isVerified: boolean;
-    verifiedAt: Date | null;
-    verifiedBy: string | null;
-    sourceUrl: string | null;
-  }[];
-  seedSources: { sourceUrl: string | null; retrievedAt: Date }[];
 };
 
 /**
@@ -253,10 +187,24 @@ async function run(
   });
   const jurisdictionIdByCode = new Map(jurisdictions.map((j) => [j.code, j.id]));
 
-  const brokers = (await tx.broker.findMany({
-    where: { isDemoData: false, deletedAt: null },
+  // Editors serialize contact, coverage and route changes on the parent.
+  // Limit writes to IDs actually locked, excluding concurrent new installs.
+  const locked = apply
+    ? await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Broker"
+      WHERE NOT "isDemoData" AND "deletedAt" IS NULL AND slug <> 'liveramp'
+      ORDER BY slug FOR UPDATE`
+    : null;
+  const brokers = await tx.broker.findMany({
+    where: {
+      isDemoData: false,
+      deletedAt: null,
+      slug: { not: "liveramp" },
+      ...(locked ? { id: { in: locked.map((row) => row.id) } } : {}),
+    },
+    orderBy: { slug: "asc" },
     include: {
       jurisdictionCoverage: {
+        orderBy: { jurisdictionId: "asc" },
         include: {
           jurisdiction: { select: { code: true } },
           review: true,
@@ -267,6 +215,8 @@ async function run(
         select: {
           id: true,
           type: true,
+          value: true,
+          verificationNote: true,
           isActive: true,
           isVerified: true,
           verifiedAt: true,
@@ -276,10 +226,10 @@ async function run(
       },
       seedSources: {
         where: { isDemo: false, sourceType: "OFFICIAL_PRIVACY_PAGE" },
-        select: { sourceUrl: true, retrievedAt: true },
+        select: { sourceUrl: true, sourceTitle: true, retrievedAt: true },
       },
     },
-  })) as unknown as BrokerRow[];
+  });
 
   const declaredKeys = new Set(
     entries.map((entry) => `${entry.slug}:${entry.routeSeed!.jurisdictionCode}`)
@@ -337,12 +287,6 @@ async function run(
           // B5a overlay: the resulting coverageType after this run's demotion
           // (recorded in dry-run too, so both modes agree).
           resultingCoverageTypeById.set(row.id, "UNKNOWN");
-          if (apply) {
-            await tx.brokerJurisdictionCoverage.update({
-              where: { id: row.id },
-              data: { coverageType: "UNKNOWN" },
-            });
-          }
           continue;
         }
         // Singleton rows.
@@ -377,81 +321,54 @@ async function run(
         const verifiedContacts = broker.contactMethods.filter(
           (contact) => contact.isVerified && contact.isActive
         );
-        const metadata =
+        // A retrieval or contact check is never evidence of a coverage review.
+        // Leave both review fields alone, even on a partially filled row.
+        const sourceUrl =
           verifiedContacts.length === 1
-            ? {
-                sourceUrl: verifiedContacts[0]!.sourceUrl,
-                reviewedAt: verifiedContacts[0]!.verifiedAt,
-                reviewedBy: verifiedContacts[0]!.verifiedBy,
-              }
+            ? verifiedContacts[0]!.sourceUrl
             : broker.seedSources.length === 1
-              ? {
-                  sourceUrl: broker.seedSources[0]!.sourceUrl,
-                  reviewedAt: broker.seedSources[0]!.retrievedAt,
-                  reviewedBy: null,
-                }
-              : { sourceUrl: null, reviewedAt: null, reviewedBy: null };
-        if (metadata.sourceUrl === null && metadata.reviewedAt === null) continue;
+              ? broker.seedSources[0]!.sourceUrl
+              : null;
+        if (!sourceUrl || row.review?.sourceUrl != null) continue;
         const review = row.review;
-        if (review === null) {
-          report.r2SingletonMetadata.push({
-            broker: broker.slug,
-            jurisdictionCode: row.jurisdiction.code,
-            result: "created",
-          });
-          // B5a overlay: resulting satellite row after this run's R2 create.
-          resultingReviewById.set(row.id, {
-            requiresLegalReview: true,
-            sourceUrl: metadata.sourceUrl,
-            reviewedAt: metadata.reviewedAt,
-            reviewedBy: metadata.reviewedBy,
-            legalRuleVersionId: null,
-          });
-          if (apply) {
-            await tx.brokerJurisdictionCoverageReview.create({
-              data: {
-                coverageId: row.id,
-                requiresLegalReview: true,
-                sourceUrl: metadata.sourceUrl,
-                reviewedAt: metadata.reviewedAt,
-                reviewedBy: metadata.reviewedBy,
-              },
-            });
-          }
-          continue;
-        }
-        // Missing-values-only completion of an existing default satellite row.
-        // Every non-null field is preserved independently — an existing
-        // reviewedBy, binding or cleared flag is never overwritten.
-        const patch = {
-          ...(review.sourceUrl === null && metadata.sourceUrl !== null
-            ? { sourceUrl: metadata.sourceUrl }
-            : {}),
-          ...(review.reviewedAt === null && metadata.reviewedAt !== null
-            ? { reviewedAt: metadata.reviewedAt }
-            : {}),
-          ...(review.reviewedBy === null && metadata.reviewedBy !== null
-            ? { reviewedBy: metadata.reviewedBy }
-            : {}),
-        };
-        if (Object.keys(patch).length === 0) continue;
         report.r2SingletonMetadata.push({
           broker: broker.slug,
           jurisdictionCode: row.jurisdiction.code,
-          result: "updated",
+          result: review ? "updated" : "created",
         });
-        // B5a overlay: resulting satellite row after this run's R2 patch.
-        resultingReviewById.set(row.id, { ...review, ...patch });
+        resultingReviewById.set(
+          row.id,
+          review
+            ? { ...review, sourceUrl }
+            : {
+                requiresLegalReview: true,
+                sourceUrl,
+                reviewedAt: null,
+                reviewedBy: null,
+                legalRuleVersionId: null,
+              }
+        );
         if (apply) {
-          await tx.brokerJurisdictionCoverageReview.update({
-            where: { coverageId: row.id },
-            data: patch,
-          });
+          if (review)
+            await tx.brokerJurisdictionCoverageReview.update({
+              where: { coverageId: row.id },
+              data: { sourceUrl },
+            });
+          else
+            await tx.brokerJurisdictionCoverageReview.create({
+              data: { coverageId: row.id, requiresLegalReview: true, sourceUrl },
+            });
         }
       }
     }
-    if (demotedRows.length > 0)
+    if (demotedRows.length > 0) {
+      if (apply)
+        await tx.brokerJurisdictionCoverage.updateMany({
+          where: { brokerId: broker.id, id: { in: demotedRows } },
+          data: { coverageType: "UNKNOWN" },
+        });
       report.r1BlanketDemotions.push({ broker: broker.slug, rows: demotedRows.length });
+    }
     if (preservedRows > 0)
       report.r1Preserved.push({ broker: broker.slug, rows: preservedRows });
   }
@@ -473,7 +390,7 @@ async function run(
     if (!broker) {
       report.declaredRoutes.push({
         ...base,
-        status: declaration.status,
+        status: null,
         result: "missing-broker",
         boundVersion: false,
       });
@@ -485,12 +402,81 @@ async function run(
     if (!jurisdictionId) {
       report.declaredRoutes.push({
         ...base,
-        status: declaration.status,
+        status: null,
         result: "missing-jurisdiction",
         boundVersion: false,
       });
       report.warnings.push(
         `${entry.slug}: jurisdiction ${declaration.jurisdictionCode} not found; skipping declared route.`
+      );
+      continue;
+    }
+
+    const identity = {
+      brokerId: broker.id,
+      jurisdictionId,
+      requestType: declaration.requestType,
+      channel: declaration.channel,
+    };
+    const routes = await tx.brokerRequestRoute.findMany({
+      where: identity,
+      select: {
+        status: true,
+        deletedAt: true,
+        legalRuleVersionId: true,
+        contactMethodId: true,
+      },
+    });
+    const existing = routes.find((row) => !row.deletedAt && row.status !== "RETIRED");
+    if (!existing && routes.length) {
+      report.declaredRoutes.push({
+        ...base,
+        result: "historical",
+        status: null,
+        boundVersion: false,
+      });
+      report.warnings.push(
+        `${entry.slug}: archived or retired route preserved. Automatic replacement is disabled.`
+      );
+      continue;
+    }
+    const expected = sourcedBrokerSeedData(entry);
+    const candidates = broker.contactMethods.filter(
+      (method) =>
+        method.isActive && requestChannelForContact(method.type) === declaration.channel
+    );
+    const contact = reviewedSeedContact(entry, candidates, now);
+    if (
+      !contact ||
+      (existing && existing.contactMethodId !== contact.id) ||
+      broker.productionUnsafeFlag ||
+      broker.legalName !== entry.legalName ||
+      broker.sourceUrl !== entry.sourceUrl ||
+      broker.verificationStatus !== expected.verificationStatus ||
+      broker.lastVerifiedAt?.getTime() !== expected.lastVerifiedAt?.getTime() ||
+      canonicalJson(broker.verificationRequirements) !==
+        canonicalJson(expected.verificationRequirements) ||
+      !broker.seedSources.some(
+        (source) =>
+          source.sourceUrl === entry.sourceUrl &&
+          source.sourceTitle === entry.sourceTitle &&
+          source.retrievedAt.getTime() === expected.lastVerifiedAt?.getTime()
+      )
+    ) {
+      report.declaredRoutes.push({
+        ...base,
+        result: existing
+          ? "existing"
+          : candidates.length
+            ? "unverified-contact"
+            : "missing-contact",
+        status: existing?.status ?? null,
+        boundVersion: existing?.legalRuleVersionId != null,
+      });
+      report.warnings.push(
+        candidates.length
+          ? `${entry.slug}: destination or review evidence is ambiguous or differs from the declaration. Review manually.`
+          : `${entry.slug}: no active contact method matches channel ${declaration.channel}; skipping declared route.`
       );
       continue;
     }
@@ -533,44 +519,7 @@ async function run(
         ? "UNVERIFIED"
         : declaration.status;
 
-    // Route row: create-only, never overwrite. Reports state the ACTUAL
-    // persisted status and binding, never the declaration's aspiration.
-    const existing = await tx.brokerRequestRoute.findFirst({
-      where: {
-        brokerId: broker.id,
-        jurisdictionId,
-        requestType: declaration.requestType,
-        channel: declaration.channel,
-        deletedAt: null,
-      },
-      select: { id: true, status: true, legalRuleVersionId: true },
-    });
-    let result: "created" | "existing" | "missing-contact" = "existing";
-    let actualStatus: string = existing?.status ?? creationStatus;
-    let actualBound = existing
-      ? existing.legalRuleVersionId !== null
-      : boundVersionId !== null;
     if (!existing) {
-      // Channel-aware pickup: bind the contact whose channel matches the
-      // declaration, never an arbitrary active contact.
-      const contact = broker.contactMethods.find(
-        (method) =>
-          method.isActive &&
-          requestChannelForContact(method.type as ContactMethodType) ===
-            declaration.channel
-      );
-      if (!contact) {
-        report.declaredRoutes.push({
-          ...base,
-          status: declaration.status,
-          result: "missing-contact",
-          boundVersion: false,
-        });
-        report.warnings.push(
-          `${entry.slug}: no active contact method matches channel ${declaration.channel}; skipping declared route.`
-        );
-        continue;
-      }
       // Fail-closed creation carries no review clearance evidence.
       const reviewedAt =
         creationStatus === "REVIEWED" ? new Date(reviewed.reviewedAt) : null;
@@ -579,10 +528,7 @@ async function run(
       if (apply) {
         await tx.brokerRequestRoute.create({
           data: {
-            brokerId: broker.id,
-            jurisdictionId,
-            requestType: declaration.requestType,
-            channel: declaration.channel,
+            ...identity,
             status: creationStatus,
             contactMethodId: contact.id,
             legalRuleVersionId: boundVersionId,
@@ -602,15 +548,14 @@ async function run(
           },
         });
       }
-      result = "created";
-      actualStatus = creationStatus;
-      actualBound = boundVersionId !== null;
     }
     report.declaredRoutes.push({
       ...base,
-      status: actualStatus,
-      result,
-      boundVersion: actualBound,
+      status: existing?.status ?? creationStatus,
+      result: existing ? "existing" : "created",
+      boundVersion: existing
+        ? existing.legalRuleVersionId !== null
+        : boundVersionId !== null,
     });
 
     // Declared coverage review package (B5a/B5b/B6a): evaluated independently
@@ -675,6 +620,29 @@ async function run(
         );
         continue;
       }
+      const claim = expected.jurisdictionCoverage.create.find(
+        (row) => row.code === declaration.jurisdictionCode
+      );
+      if (
+        !claim ||
+        resultingCoverageType !== claim.coverageType ||
+        !coverage.isActive ||
+        !resultingTypes.length ||
+        !resultingTypes.every((type) => claim.supportedRequestTypes.includes(type)) ||
+        coverage.notes !== claim.notes ||
+        coverage.confidence !== claim.confidence
+      ) {
+        report.declaredCoveragePackages.push({
+          slug: entry.slug,
+          jurisdictionCode: declaration.jurisdictionCode,
+          bound: review?.legalRuleVersionId != null,
+          result: review?.requiresLegalReview === false ? "existing" : "skipped",
+        });
+        report.warnings.push(
+          `${entry.slug}: local coverage differs from the reviewed declaration in ${declaration.jurisdictionCode}. Review the claim manually.`
+        );
+        continue;
+      }
       // Resulting binding for coverage clearance: existing non-null binding wins
       // (preserved, but validated); otherwise the COVERAGE key resolved against
       // every resulting coverage request type (not just the route type).
@@ -687,6 +655,8 @@ async function run(
         });
         resultingBindingValid =
           !!existingRow &&
+          (review?.requiresLegalReview === false ||
+            existingRow.legalRule.key === coverageKey) &&
           selectBindableVersion([existingRow], jurisdictionId, resultingTypes, now) !==
             null;
       } else if (coverageKey) {
@@ -704,7 +674,10 @@ async function run(
       // no-key claims need none.
       const needsValidBinding = coverageIsStatutory || coverageKey != null;
       const clearanceAllowed =
-        !needsValidBinding || (resultingBindingId !== null && resultingBindingValid);
+        resultingBindingValid &&
+        (!needsValidBinding ||
+          ((coverageKey !== null || review?.requiresLegalReview === false) &&
+            resultingBindingId !== null));
       if (!clearanceAllowed) {
         // No clearance: preserve every non-null operator field and any existing
         // binding; report the actual persisted state; strict reads stay
@@ -795,6 +768,33 @@ async function run(
     }
   }
 
+  if (apply) {
+    for (const { id, slug } of brokers) {
+      const demotions =
+        (report.r1BlanketDemotions.find((row) => row.broker === slug)?.rows ?? 0) +
+        report.r3StatutoryDemotions.filter((row) => row.broker === slug).length;
+      const reviewsChanged =
+        report.r2SingletonMetadata.filter((row) => row.broker === slug).length +
+        report.declaredCoveragePackages.filter(
+          (row) =>
+            row.slug === slug && (row.result === "created" || row.result === "updated")
+        ).length;
+      const routesCreated = report.declaredRoutes.filter(
+        (row) => row.slug === slug && row.result === "created"
+      ).length;
+      if (!demotions && !reviewsChanged && !routesCreated) continue;
+      await writeAuditEntry(
+        {
+          actor: systemActor("broker-route-backfill"),
+          action: "system.broker_routes_backfilled",
+          resourceType: "broker",
+          resourceId: id,
+          metadata: { slug, demotions, reviewsChanged, routesCreated },
+        },
+        (input, hash) => appendAuditLogInTransaction(tx, input, hash)
+      );
+    }
+  }
   return report;
 }
 
@@ -811,12 +811,17 @@ export async function backfillBrokerRoutes(
     entries?: readonly SeedEntry[] | undefined;
   } = {}
 ): Promise<BackfillReport> {
-  const now = options.now ?? new Date();
   const entries = options.entries ?? DECLARED_ROUTE_ENTRIES;
-  if (options.apply) {
-    return db.$transaction((tx) => run(tx, true, now, entries));
-  }
-  return run(db, false, now, entries);
+  const apply = options.apply === true;
+  return db.$transaction(
+    async (tx) => {
+      if (apply)
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':broker-route-backfill', 0))`;
+      else await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      return run(tx, apply, options.now ?? new Date(), entries);
+    },
+    { isolationLevel: apply ? "ReadCommitted" : "RepeatableRead", timeout: 60_000 }
+  );
 }
 
 const usage = `Inspect the D2 broker-route backfill plan: npx tsx scripts/backfill-broker-routes.ts

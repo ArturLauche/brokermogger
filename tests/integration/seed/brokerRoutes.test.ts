@@ -28,6 +28,7 @@ import {
   sourcedBrokerSeedData,
 } from "@/prisma/seeds/realBrokers";
 import { testPrisma } from "../../helpers/db";
+import { workflowProfileFixture } from "../../helpers/workflow";
 
 const GERMANY_ENTRIES = [...GERMANY_BROKER_PILOT, ...GERMANY_POSTAL_RIGHTS_BROKERS];
 
@@ -624,15 +625,23 @@ describe("D2 backfill R3+R2 composability and idempotency (B2)", () => {
     });
     expect(review).toMatchObject({
       requiresLegalReview: true,
-      reviewedBy: "Synthetic contact review",
+      reviewedBy: null,
       sourceUrl: "https://example.org/privacy",
     });
-    expect(review.reviewedAt).toEqual(new Date("2026-12-01T00:00:00Z"));
-    // Complete reviewedAt+reviewedBy evidence = recorded review → re-run skips.
+    expect(review.reviewedAt).toBeNull();
     const before = await snapshotWritableState();
     const rerun = await backfillBrokerRoutes(testPrisma, { apply: true });
     expect(rerun.r2SingletonMetadata).toEqual([]);
     expect(await snapshotWritableState()).toEqual(before);
+    await testPrisma.brokerJurisdictionCoverage.update({
+      where: { id: review.coverageId },
+      data: { coverageType: "STATUTORY" },
+    });
+    const demoted = await backfillBrokerRoutes(testPrisma, { apply: true, entries: [] });
+    expect(demoted.r3StatutoryDemotions).toContainEqual({
+      broker: "synthetic-r2-eligible",
+      jurisdictionCode: "DE",
+    });
   });
 });
 
@@ -755,8 +764,7 @@ describe("D2 backfill partial-metadata completion preserves existing evidence (B
       where: { coverageId: coverage.id },
     });
     expect(review.reviewedBy).toBe("Operator Review"); // preserved, not overwritten
-    expect(review.reviewedAt).toEqual(new Date("2026-12-01T00:00:00Z")); // filled
-    // Complete pair now recorded → re-run writes nothing.
+    expect(review.reviewedAt).toBeNull(); // Never complete a human review using contact verification.
     const before = await snapshotWritableState();
     await backfillBrokerRoutes(testPrisma, { apply: true });
     expect(await snapshotWritableState()).toEqual(before);
@@ -1874,5 +1882,261 @@ describe("D2 resulting-state overlay and independent coverage keys (B5a/B6a/B5b)
       entries: [entry],
     });
     expect(await snapshotWritableState()).toEqual(before);
+  });
+});
+
+describe("Backfill evidence and historical route identities", () => {
+  async function setup() {
+    await seedJurisdictions(testPrisma, ["DE"]);
+    await seedLegalRules(testPrisma, ["DE"]);
+    const entry = await installGermanyEntry("jannausch-dialogmarketing");
+    const broker = await testPrisma.broker.findUniqueOrThrow({
+      where: { slug: entry.slug },
+      include: { contactMethods: true, jurisdictionCoverage: true },
+    });
+    const contact = broker.contactMethods[0]!;
+    const coverage = broker.jurisdictionCoverage[0]!;
+    const identity = {
+      brokerId: broker.id,
+      jurisdictionId: coverage.jurisdictionId,
+      requestType: "ACCESS" as const,
+      channel: "POSTAL" as const,
+    };
+    return { entry, broker, contact, coverage, identity };
+  }
+
+  async function planAndApply(entries: ReviewedPostalBrokerSeed[]) {
+    const before = await snapshotWritableState();
+    const audits = await testPrisma.auditLog.count();
+    const planned = await backfillBrokerRoutes(testPrisma, { entries });
+    expect(await testPrisma.auditLog.count()).toBe(audits);
+    expect(await snapshotWritableState()).toEqual(before);
+    const applied = await backfillBrokerRoutes(testPrisma, { entries, apply: true });
+    expect(applied).toEqual({ ...planned, mode: "applied" });
+    return applied;
+  }
+
+  it.each([
+    "substitution",
+    "ambiguity",
+    "unverified",
+    "reviewer",
+    "source",
+    "requirements",
+  ])("skips %s without importing any review", async (change) => {
+    const { entry, contact, broker } = await setup();
+    if (change === "ambiguity")
+      await testPrisma.brokerContactMethod.create({
+        data: {
+          brokerId: broker.id,
+          type: "POSTAL",
+          value: "Second address",
+          isActive: true,
+        },
+      });
+    else if (change === "requirements")
+      await testPrisma.broker.update({
+        where: { id: broker.id },
+        data: { verificationRequirements: { identityDocument: true } },
+      });
+    else
+      await testPrisma.brokerContactMethod.update({
+        where: { id: contact.id },
+        data:
+          change === "substitution"
+            ? { value: "New address" }
+            : change === "unverified"
+              ? { isVerified: false }
+              : change === "reviewer"
+                ? { verifiedBy: "Someone else" }
+                : { sourceUrl: "https://example.org/changed" },
+      });
+    const result = await planAndApply([entry]);
+    expect(result.declaredRoutes[0]).toMatchObject({
+      result: "unverified-contact",
+      boundVersion: false,
+      status: null,
+    });
+    expect(result.warnings).toHaveLength(1);
+    expect(await testPrisma.brokerRequestRoute.count()).toBe(0);
+    expect(await testPrisma.brokerJurisdictionCoverageReview.count()).toBe(0);
+    expect(await testPrisma.auditLog.count()).toBe(0);
+  });
+
+  it("does not extend the ACCESS declaration to DELETION even with a binding for both", async () => {
+    const { entry, coverage } = await setup();
+    const expanded = await testPrisma.brokerJurisdictionCoverage.update({
+      where: { id: coverage.id },
+      data: { supportedRequestTypes: ["ACCESS", "DELETION"] },
+    });
+    const result = await planAndApply([entry]);
+    expect(result.declaredCoveragePackages[0]?.result).toBe("skipped");
+    expect(await strictCoverageConfirmed(entry.slug, "DELETION")).toBe(false);
+    expect(
+      await testPrisma.brokerJurisdictionCoverage.findUnique({
+        where: { id: coverage.id },
+      })
+    ).toEqual(expanded);
+    expect(await testPrisma.brokerJurisdictionCoverageReview.count()).toBe(0);
+    expect(await testPrisma.brokerRequestRoute.findFirst()).toMatchObject({
+      requestType: "ACCESS",
+      status: "REVIEWED",
+    });
+  });
+
+  it("requires the coverage declaration to include the persisted jurisdiction", async () => {
+    const { entry } = await setup();
+    const report = await planAndApply([{ ...entry, coverageCodes: ["FR"] }]);
+    expect(report.declaredCoveragePackages[0]?.result).toBe("skipped");
+    expect(await testPrisma.brokerJurisdictionCoverageReview.count()).toBe(0);
+  });
+
+  it("never edits reserved LiveRamp or California claims", async () => {
+    await seedJurisdictions(testPrisma, ["DE", "US-CA"]);
+    for (const [slug, code] of [
+      ["liveramp", "DE"],
+      ["synthetic-reserved", "US-CA"],
+    ] as const) {
+      const { id: jurisdictionId } = await testPrisma.jurisdiction.findUniqueOrThrow({
+        where: { code },
+      });
+      await testPrisma.broker.create({
+        data: {
+          slug,
+          legalName: "Reserved fixture",
+          category: "PEOPLE_SEARCH",
+          isDemoData: false,
+          jurisdictionCoverage: {
+            create: {
+              jurisdictionId,
+              coverageType: "STATUTORY",
+              supportedRequestTypes: ["ACCESS"],
+            },
+          },
+        },
+      });
+    }
+    const before = await snapshotWritableState();
+    await planAndApply([]);
+    expect(await snapshotWritableState()).toEqual(before);
+    expect(await testPrisma.auditLog.count()).toBe(0);
+  });
+
+  it("allows later declared clearance after contact metadata alone", async () => {
+    const { entry, coverage } = await setup();
+    await testPrisma.brokerJurisdictionCoverage.update({
+      where: { id: coverage.id },
+      data: { coverageType: "VOLUNTARY_OPT_OUT" },
+    });
+    await planAndApply([]);
+    const read = () =>
+      testPrisma.brokerJurisdictionCoverageReview.findUniqueOrThrow({
+        where: { coverageId: coverage.id },
+      });
+    expect(await read()).toMatchObject({
+      requiresLegalReview: true,
+      reviewedAt: null,
+      reviewedBy: null,
+    });
+    await testPrisma.brokerJurisdictionCoverage.update({
+      where: { id: coverage.id },
+      data: { coverageType: "STATUTORY" },
+    });
+    await planAndApply([entry]);
+    expect(await read()).toMatchObject({
+      requiresLegalReview: false,
+      reviewedBy: entry.verifiedManualRoute.reviewedBy,
+    });
+  });
+
+  it.each(["archived", "retired"])(
+    "preserves %s history alongside another eligible route and audits writes only",
+    async (kind) => {
+      const { entry, identity } = await setup();
+      const history = await testPrisma.brokerRequestRoute.create({
+        data: {
+          ...identity,
+          ...(kind === "archived" ? { deletedAt: new Date() } : { status: "RETIRED" }),
+        },
+      });
+      const eligible = await installGermanyEntry("az-direct");
+      const entries = [entry, eligible];
+      expect(await testPrisma.auditLog.count()).toBe(0);
+      const result = await planAndApply(entries);
+      expect(result.declaredRoutes.map((route) => route.result)).toEqual([
+        "historical",
+        "created",
+      ]);
+      const before = await snapshotWritableState();
+      await backfillBrokerRoutes(testPrisma, { entries, apply: true });
+      expect(await snapshotWritableState()).toEqual(before);
+      expect(
+        await testPrisma.brokerRequestRoute.findUnique({ where: { id: history.id } })
+      ).toEqual(history);
+      expect(await testPrisma.auditLog.findMany()).toMatchObject([
+        {
+          actorType: "SYSTEM",
+          action: "system.broker_routes_backfilled",
+          metadata: { slug: eligible.slug, routesCreated: 1, reviewsChanged: 1 },
+        },
+      ]);
+    }
+  );
+
+  it("serializes concurrent backfill and records a single audit proof", async () => {
+    const { entry } = await setup();
+    const apply = () =>
+      backfillBrokerRoutes(testPrisma, { entries: [entry], apply: true });
+    const reports = await Promise.all([apply(), apply()]);
+    expect(reports.map((r) => r.declaredRoutes[0]!.result).sort()).toEqual([
+      "created",
+      "existing",
+    ]);
+    expect(await testPrisma.auditLog.count()).toBe(1);
+  });
+
+  it("permits one live successor across competing statuses and pins the historical request", async () => {
+    const { identity, entry } = await setup();
+    const old = await testPrisma.brokerRequestRoute.create({ data: identity });
+    const { user, profile } = await workflowProfileFixture();
+    const request = await testPrisma.removalRequest.create({
+      data: {
+        ...identity,
+        userId: user.id,
+        profileId: profile.id,
+        brokerRequestRouteId: old.id,
+        legalBasisText: "Synthetic history",
+      },
+    });
+    assertRouteTransition(old.status, "RETIRED", "ADMIN");
+    await testPrisma.brokerRequestRoute.update({
+      where: { id: old.id },
+      data: { status: "RETIRED" },
+    });
+    const attempts = await Promise.allSettled(
+      (["UNVERIFIED", "REVIEWED"] as const).map((status) =>
+        testPrisma.$transaction((tx) =>
+          tx.brokerRequestRoute.create({
+            data: {
+              ...identity,
+              status,
+              reviewedAt: new Date(),
+              reviewedBy: "Synthetic reviewer",
+            },
+          })
+        )
+      )
+    );
+    expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.find((r) => r.status === "rejected")?.reason).toMatchObject({
+      code: "P2002",
+    });
+    expect((await planAndApply([entry])).declaredRoutes[0]?.result).toBe("existing");
+    await expect(
+      testPrisma.brokerRequestRoute.delete({ where: { id: old.id } })
+    ).rejects.toMatchObject({ code: "P2003" });
+    expect(
+      await testPrisma.removalRequest.findUnique({ where: { id: request.id } })
+    ).toMatchObject({ brokerRequestRouteId: old.id });
   });
 });
