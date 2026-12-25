@@ -35,9 +35,7 @@ describe("convertHtmlToText compatibility", () => {
   });
 
   it("keeps raw-text elements inert and skips active or embedded content", () => {
-    expect(convert("<textarea>&lt;b&gt;</textarea><p>after</p>")).toBe(
-      "&lt;b&gt;\n\nafter"
-    );
+    expect(convert("<textarea>&lt;b&gt;</textarea><p>after</p>")).toBe("<b>\n\nafter");
     expect(convert("<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>")).toBe(
       "<script>alert(1)</script>"
     );
@@ -113,6 +111,40 @@ describe("convertHtmlToText compatibility", () => {
     expect(convert(html)).toBe(expected);
   });
 
+  it.each([
+    ["textarea entities", "<textarea>&amp; &amp;lt;</textarea>", "& &lt;"],
+    ["title entities", "<title>A &amp; B</title>", "A & B"],
+    [
+      "hidden noscript body",
+      "<p>Real reply</p><noscript><body></body></noscript>",
+      "Real reply",
+    ],
+    [
+      "hidden template body",
+      "<template><body>Hidden</body></template><p>Real reply</p>",
+      "Real reply",
+    ],
+    [
+      "nested body",
+      "<body><p>One</p><body><p>Two</p></body><p>Three</p></body>",
+      "One\n\nTwo\n\nThree",
+    ],
+    [
+      "malformed fragment",
+      "<p>First</p><div><body>Middle</body></div><p>Last</p>",
+      "First\n\nMiddle\n\nLast",
+    ],
+    ["unclosed head", "<html><head><title>Hidden</title><body>Reply", "Reply"],
+    [
+      "case-sensitive href",
+      '<h2><a href="https://example.org/Case?Sig=AbC&amp;b=2">View</a></h2>',
+      "VIEW [https://example.org/Case?Sig=AbC&b=2]",
+    ],
+    ["empty pre", "A&nbsp;<pre></pre>B", "A\u00a0\n\nB"],
+    ["whitespace pre", "A <pre>   </pre>B", "A \n\nB"],
+    ["pre inline spaces", "<pre>x <span>  y</span>  </pre>", "x   y"],
+  ])("%s", (_label, html, expected) => expect(convert(html)).toBe(expected));
+
   it("normalizes attribute whitespace before formatting a link", () => {
     expect(convert('<a href="https://x.invalid/\nBcc:\tvictim@example.org">nl</a>')).toBe(
       "nl [https://x.invalid/ Bcc: victim@example.org]"
@@ -151,6 +183,7 @@ describe("convertHtmlToText compatibility", () => {
     expect(convert(nested(101))).toBe(ELLIPSIS);
     expect(convert(nested(10_000))).toBe(ELLIPSIS);
 
+    expect(convert("<i>x</i>".repeat(50_001))).toBe(`${"x".repeat(50_000)}${ELLIPSIS}`);
     const manyChildren = `<div>${"<span>x</span>".repeat(50_001)}</div>`;
     expect(convert(manyChildren)).toBe(`${"x".repeat(50_000)}${ELLIPSIS}`);
     const separateParents = `<div>${"<span>x</span>".repeat(30_000)}</div>`.repeat(2);

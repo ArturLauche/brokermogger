@@ -1,12 +1,4 @@
-import {
-  hasChildren,
-  isTag,
-  isText,
-  type ChildNode,
-  type Document,
-  type Element,
-  type Node,
-} from "domhandler";
+import { hasChildren, isTag, isText, type ChildNode, type Node } from "domhandler";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { parseDocument } from "htmlparser2";
 
@@ -23,6 +15,8 @@ const SKIP_ELEMENTS = new Set([
   "object",
   "embed",
   "svg",
+  "template",
+  "noscript",
 ]);
 const RAW_TEXT_ELEMENTS = new Set([
   "script",
@@ -31,8 +25,6 @@ const RAW_TEXT_ELEMENTS = new Set([
   "noembed",
   "noframes",
   "plaintext",
-  "textarea",
-  "title",
   "xmp",
 ]);
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -66,30 +58,30 @@ class TextBuilder {
   private lastChar = "";
   private pendingBreak = 0;
   private pendingSpace = false;
-  private preStarted = false;
+  private preStarts: number[] = [];
 
   hasText() {
     return this.chunks.length > 0;
   }
 
   startPre() {
-    this.preStarted = false;
+    this.preStarts.push(this.chunks.length);
   }
 
   endPre() {
-    this.pendingBreak = 0;
+    const start = this.preStarts.pop() ?? this.chunks.length;
+    if (start === this.chunks.length) return;
     this.pendingSpace = false;
-    while (this.chunks.length > 0) {
+    while (this.chunks.length > start) {
       const index = this.chunks.length - 1;
-      const trimmed = (this.chunks[index] ?? "").replace(/\s+$/, "");
+      const trimmed = this.chunks[index]!.trimEnd();
       if (trimmed) {
         this.chunks[index] = trimmed;
-        this.lastChar = trimmed.slice(-1);
-        return;
+        break;
       }
       this.chunks.pop();
     }
-    this.lastChar = "";
+    this.lastChar = this.chunks.at(-1)?.slice(-1) ?? "";
   }
 
   requestBreak(count: number) {
@@ -106,7 +98,8 @@ class TextBuilder {
     if (!raw) return;
     let text = pre ? raw : raw.replace(HTML_WHITESPACE, " ");
     if (uppercase) text = text.toUpperCase();
-    if (pre && !this.preStarted) text = text.replace(/^\s+/, "");
+    if (pre && this.chunks.length === (this.preStarts.at(-1) ?? 0))
+      text = text.trimStart();
     if (
       !pre &&
       (this.pendingBreak > 0 ||
@@ -119,14 +112,13 @@ class TextBuilder {
     if (!text) return;
     this.flushBreak();
     this.flushSpace(text.startsWith(" "));
-    if (this.lastChar === " " && text.startsWith(" ")) {
+    if (!pre && this.lastChar === " " && text.startsWith(" ")) {
       text = text.replace(/^ +/, "");
     }
     if (!text) return;
     this.chunks.push(text);
     this.lastChar = text.slice(-1);
     this.pendingSpace = !pre && text.endsWith(" ");
-    if (pre) this.preStarted = true;
   }
 
   writeLiteral(text: string) {
@@ -190,7 +182,7 @@ function childContext(name: string, context: RenderContext): RenderContext {
 }
 
 function beforeNode(name: string, context: RenderContext, builder: TextBuilder) {
-  if (name === "p" || HEADINGS.has(name) || name === "blockquote") {
+  if (name === "body" || name === "p" || HEADINGS.has(name) || name === "blockquote") {
     builder.requestBreak(2);
   } else if (name === "div" || name === "ul" || name === "ol" || name === "li") {
     builder.requestBreak(1);
@@ -218,6 +210,7 @@ function beforeNode(name: string, context: RenderContext, builder: TextBuilder) 
 
 function afterBreak(name: string) {
   if (
+    name === "body" ||
     name === "p" ||
     HEADINGS.has(name) ||
     name === "blockquote" ||
@@ -257,30 +250,11 @@ function formatAnchor(text: string, href: string) {
   return `${text} [${printableHref}]`;
 }
 
-function findBodies(document: Document): Element[] {
-  const bodies: Element[] = [];
-  const stack: { node: ChildNode; depth: number }[] = document.children
-    .map((node) => ({ node, depth: 0 }))
-    .reverse();
-  while (stack.length > 0) {
-    const frame = stack.pop()!;
-    if (frame.depth > MAX_DEPTH) continue;
-    const name = nameOf(frame.node);
-    if (SKIP_ELEMENTS.has(name)) continue;
-    if (name === "body" && isTag(frame.node)) bodies.push(frame.node);
-    const children = childrenOf(frame.node);
-    const count = Math.min(children.length, MAX_CHILD_NODES);
-    for (let index = count - 1; index >= 0; index -= 1) {
-      const child = children[index];
-      if (child === undefined) continue;
-      stack.push({ node: child, depth: frame.depth + 1 });
-    }
-  }
-  return bodies;
-}
-
+// Walk the document once. Email fragments can contain multiple or nested
+// bodies and visible siblings. A body is a block, never a new traversal root.
 function renderNodes(nodes: ChildNode[], builder: TextBuilder, context: RenderContext) {
   const stack: Frame[] = nodes
+    .slice(0, MAX_CHILD_NODES)
     .map((node) => ({
       node,
       depth: 0,
@@ -307,17 +281,16 @@ function renderNodes(nodes: ChildNode[], builder: TextBuilder, context: RenderCo
         if (!anchorBuilder) throw new Error("Anchor builder missing");
         const text = anchorBuilder.finish().trim();
         const href = normalizeAttribute(frame.node.attribs.href);
-        frame.builder.write(
-          formatAnchor(text, href),
-          frame.context.uppercase,
-          frame.context.pre
-        );
+        // The label already inherited the heading style. URLs are case-sensitive.
+        frame.builder.write(formatAnchor(text, href), false, frame.context.pre);
       } else {
         afterNode(name, frame.builder);
       }
       continue;
     }
 
+    // htmlparser2 may keep a visible body inside an unclosed head.
+    if (frame.parentName === "head" && (name === "title" || isText(frame.node))) continue;
     if (isText(frame.node)) {
       const raw = RAW_TEXT_ELEMENTS.has(frame.parentName)
         ? frame.node.data
@@ -380,26 +353,14 @@ function renderNodes(nodes: ChildNode[], builder: TextBuilder, context: RenderCo
   }
 }
 
-function renderDocument(document: Document) {
-  const builder = new TextBuilder();
-  const context: RenderContext = { pre: false, uppercase: false, list: null };
-  const bodies = findBodies(document);
-  if (bodies.length === 0) {
-    renderNodes(document.children, builder, context);
-    return builder.finish();
-  }
-  bodies.forEach((body, index) => {
-    if (index > 0) builder.requestBreak(2);
-    renderNodes(childrenOf(body), builder, context);
-  });
-  return builder.finish();
-}
-
 /** Convert untrusted HTML without recursive traversal or active-content execution. */
 export function convertHtmlToText(html: string) {
   if (html.length > MAX_INPUT_LENGTH) {
     throw new RangeError("HTML input exceeds 2000000 characters");
   }
   const document = parseDocument(html, { decodeEntities: false });
-  return renderDocument(document);
+  const builder = new TextBuilder();
+  renderNodes(document.children, builder, { pre: false, uppercase: false, list: null });
+  if (document.children.length > MAX_CHILD_NODES) builder.write(ELLIPSIS);
+  return builder.finish();
 }
