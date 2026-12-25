@@ -1,5 +1,8 @@
 import type { Prisma, RequestChannel, RequestType } from "@prisma/client";
-import { assertBrokerRequestCompatible } from "@/lib/brokers/coverage";
+import {
+  assertBrokerRequestCompatible,
+  confirmedRequestCoverage,
+} from "@/lib/brokers/coverage";
 import {
   germanyPostalRight,
   GERMANY_POSTAL_RIGHTS,
@@ -12,11 +15,19 @@ import {
   type ReadinessContact,
 } from "@/lib/brokers/readiness";
 import {
+  isReviewedInForceVersion,
+  parseRouteMatchingRequirements,
   routeAllowsPreparation,
+  type LegalRuleVersionRow,
+  type RouteContactMethod,
   selectRouteDelivery,
   type BrokerRouteRecord,
 } from "@/lib/brokers/routes";
-import { selectRequestDelivery, type RequestDelivery } from "@/lib/brokers/sendable";
+import {
+  brokerSourceIssues,
+  selectRequestDelivery,
+  type RequestDelivery,
+} from "@/lib/brokers/sendable";
 import { AppError } from "@/lib/core/errors";
 import type { PrismaTransaction } from "@/lib/db/client";
 import { recipientDigest } from "@/lib/requests/rendering";
@@ -67,16 +78,23 @@ type Route = {
    */
   brokerRequestRouteId?: string | null;
   brokerRequestRoute?:
-    (BrokerRouteRecord & { contactMethod: ReadinessContact | null }) | null;
+    | (BrokerRouteRecord & {
+        contactMethod: (ReadinessContact & RouteContactMethod) | null;
+        legalRuleVersion: LegalRuleVersionRow | null;
+        reviewedAt: Date | null;
+        reviewedBy: string | null;
+      })
+    | null;
 };
 
-/** D2: a route-bound request is checked against its route, not the broker-level heuristics. */
-function assertRouteBoundRecipient(
-  request: Route & RequestDelivery & { brokerRequestRouteId: string }
-) {
+/** A present route ID can never fall back to a broker-level destination or template. */
+function boundRoute(request: Route) {
+  if (request.brokerRequestRouteId == null && !request.brokerRequestRoute) return null;
   const route = request.brokerRequestRoute;
   if (
     !route ||
+    route.id !== request.brokerRequestRouteId ||
+    route.deletedAt !== null ||
     route.brokerId !== request.broker.id ||
     route.jurisdictionId !== request.jurisdictionId ||
     route.requestType !== request.requestType ||
@@ -87,13 +105,43 @@ function assertRouteBoundRecipient(
       message:
         "The route this request was prepared under no longer matches the broker, jurisdiction or request type. Regenerate the draft.",
     });
-  if (!routeAllowsPreparation(route.status))
+  return route;
+}
+
+/** Even at preparation time, a bound route needs the exact verified destination,
+ * current legal basis and reviewed coverage. Only legacy drafts may omit a destination. */
+function assertRouteBoundRecipient(
+  request: Route & RequestDelivery,
+  route: NonNullable<Route["brokerRequestRoute"]>,
+  coverage: ReturnType<typeof assertBrokerRequestCompatible>
+) {
+  const now = new Date();
+  parseRouteMatchingRequirements(route.matchingRequirements);
+  if (
+    !routeAllowsPreparation(route.status) ||
+    !route.reviewedBy?.trim() ||
+    !route.reviewedAt ||
+    route.reviewedAt > now ||
+    request.broker.productionUnsafeFlag ||
+    brokerSourceIssues(request.broker, now).length ||
+    !confirmedRequestCoverage(coverage, request.requestType, {
+      enforceLegalReview: true,
+      now,
+    }) ||
+    ((coverage?.coverageType === "STATUTORY" || route.legalRuleVersion) &&
+      !isReviewedInForceVersion(
+        route.legalRuleVersion,
+        request.jurisdictionId,
+        request.requestType,
+        now
+      ))
+  )
     throw new AppError({
       code: "BROKER_NOT_SENDABLE",
       message:
-        "The route this request was prepared under is not reviewed for preparation. Regenerate the draft after a maintainer reviews it.",
+        "This route or its coverage needs review before preparation. Regenerate the draft after a maintainer reviews it.",
     });
-  if (!route.contactMethod || !contactVerificationComplete(route.contactMethod))
+  if (!route.contactMethod || !contactVerificationComplete(route.contactMethod, now))
     throw new AppError({
       code: "BROKER_NOT_SENDABLE",
       message:
@@ -119,11 +167,14 @@ export function assertCurrentRecipient(
   preparing = false
 ) {
   const { broker } = request;
-  assertBrokerRequestCompatible(broker, request.jurisdictionId, request.requestType);
-  if (request.brokerRequestRouteId) {
-    assertRouteBoundRecipient(
-      request as Route & RequestDelivery & { brokerRequestRouteId: string }
-    );
+  const coverage = assertBrokerRequestCompatible(
+    broker,
+    request.jurisdictionId,
+    request.requestType
+  );
+  const route = boundRoute(request);
+  if (route) {
+    assertRouteBoundRecipient(request, route, coverage);
   } else {
     if (
       germanyPostalSuppressionRoute(broker, {
@@ -201,29 +252,33 @@ export async function assertCurrentTemplateInTx(
     : null;
   // D2: a route-bound request derives the pilot/right inputs from its route
   // row; legacy requests keep the URL-provenance derivation.
-  const routeTemplateKey = request.brokerRequestRoute?.templateKey ?? null;
+  const route = boundRoute(request);
+  const initial = input.followUpNumber === 0;
+  const routeTemplateKey = initial ? route?.templateKey : null;
   const selection = {
     requestType,
     jurisdictionId,
     channel,
     locale: selectedVersion?.locale,
-    germanyPostalSuppressionPilot: routeTemplateKey
-      ? routeTemplateKey === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY
-      : germanyPostalSuppressionRoute(broker, {
-          jurisdictionCode: request.jurisdiction.code,
-          requestType,
-          channel,
-        }) === "reviewed",
-    germanyPostalRight: routeTemplateKey
-      ? Object.values(GERMANY_POSTAL_RIGHTS).find(
-          (right) => right.templateKey === routeTemplateKey
-        )
-      : germanyPostalRight(broker),
+    germanyPostalSuppressionPilot:
+      initial &&
+      (route
+        ? routeTemplateKey === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY
+        : germanyPostalSuppressionRoute(broker, {
+            jurisdictionCode: request.jurisdiction.code,
+            requestType,
+            channel,
+          }) === "reviewed"),
+    germanyPostalRight: !initial
+      ? undefined
+      : route
+        ? Object.values(GERMANY_POSTAL_RIGHTS).find(
+            (right) => right.templateKey === routeTemplateKey
+          )
+        : germanyPostalRight(broker),
   };
   const effective = await findPublishedTemplate(selection, tx);
-  // D2: a route-bound request must resolve to the route's stable template key.
-  // (catalog.ts gains a routeTemplateKey input in the central merge; the
-  // equality post-check here enforces the same contract meanwhile.)
+  // Only the initial publication is pinned to the declared key.
   if (routeTemplateKey && effective && effective.template.key !== routeTemplateKey)
     throw new AppError({
       code: "CONFLICT",
@@ -235,6 +290,7 @@ export async function assertCurrentTemplateInTx(
   // Installing the optional pilot on an older instance does not revoke a sealed
   // stock letter. Both publications must still be the unmodified shipped versions.
   if (
+    !route &&
     input.approvedManual &&
     selection.germanyPostalSuppressionPilot &&
     effective?.template.key === GERMANY_POSTAL_SUPPRESSION_TEMPLATE_KEY &&

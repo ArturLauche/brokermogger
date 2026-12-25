@@ -180,13 +180,12 @@ describe("routeMatchingRequirementsSchema", () => {
     ).toBe(true);
   });
 
-  it("falls back to defaults when stored JSON is invalid", () => {
-    expect(parseRouteMatchingRequirements({ matchingDetail: "bogus" })).toEqual(
-      routeMatchingRequirementsSchema.parse({})
-    );
-    expect(parseRouteMatchingRequirements(null)).toEqual(
-      routeMatchingRequirementsSchema.parse({})
-    );
+  it("rejects malformed matching JSON with a typed error", () => {
+    for (const invalid of [{ matchingDetail: "bogus" }, null, { typo: true }]) {
+      expect(() => parseRouteMatchingRequirements(invalid)).toThrow(
+        expect.objectContaining({ code: "VALIDATION_FAILED" })
+      );
+    }
     expect(
       parseRouteMatchingRequirements({
         matchingDetail: "companyName",
@@ -276,6 +275,8 @@ describe("routeLegalReviewAdvisory (ruling Q1)", () => {
 
 describe("selectRouteDelivery", () => {
   const base = {
+    id: "route-1",
+    deletedAt: null,
     brokerId: "broker-1",
     jurisdictionId: "jur-de",
     requestType: "SUPPRESSION" as const,
@@ -285,6 +286,9 @@ describe("selectRouteDelivery", () => {
     matchingRequirements: {},
   };
   const postalContact = {
+    id: "contact-1",
+    brokerId: "broker-1",
+    isVerified: true,
     type: "POSTAL" as const,
     value: "Example Broker\nStreet 1\n12345 City",
     isActive: true,
@@ -308,6 +312,7 @@ describe("selectRouteDelivery", () => {
         channel: "WEB_FORM",
         status: "ACTIVE",
         contactMethod: {
+          ...postalContact,
           type: "PRIVACY_PORTAL_URL",
           value: "https://example.org/privacy",
           isActive: true,
@@ -322,6 +327,10 @@ describe("selectRouteDelivery", () => {
   });
 
   it.each([
+    ["unverified route", "UNVERIFIED" as const, postalContact],
+    ["unverified contact", "REVIEWED" as const, { ...postalContact, isVerified: false }],
+    ["other broker", "REVIEWED" as const, { ...postalContact, brokerId: "another" }],
+    ["other contact", "REVIEWED" as const, { ...postalContact, id: "another" }],
     ["retired route", "RETIRED" as const, postalContact],
     ["missing contact", "REVIEWED" as const, null],
     ["inactive contact", "REVIEWED" as const, { ...postalContact, isActive: false }],

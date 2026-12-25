@@ -45,10 +45,16 @@ export const routeMatchingRequirementsSchema = z
   .strict();
 export type RouteMatchingRequirements = z.infer<typeof routeMatchingRequirementsSchema>;
 
-/** Stored JSON that fails validation falls back to the fail-closed defaults. */
+/** Invalid stored requirements must never be treated as an unrestricted route. */
 export function parseRouteMatchingRequirements(raw: unknown): RouteMatchingRequirements {
   const parsed = routeMatchingRequirementsSchema.safeParse(raw);
-  return parsed.success ? parsed.data : routeMatchingRequirementsSchema.parse({});
+  if (!parsed.success)
+    throw new AppError({
+      code: "VALIDATION_FAILED",
+      message:
+        "This route has invalid matching requirements. Ask a maintainer to review it.",
+    });
+  return parsed.data;
 }
 
 export interface BrokerRouteIdentity {
@@ -116,6 +122,7 @@ export function selectBindableVersion<T extends LegalRuleVersionRow>(
   types: readonly RequestType[],
   now: Date
 ): T | null {
+  if (!types.length) return null;
   for (const candidate of candidates) {
     if (
       types.every((type) =>
@@ -293,6 +300,8 @@ export function routeAllowsInstanceSending(status: BrokerRouteStatus): boolean {
 }
 
 export interface BrokerRouteRecord extends BrokerRouteIdentity {
+  id: string;
+  deletedAt: Date | null;
   status: BrokerRouteStatus;
   templateKey: string | null;
   contactMethodId: string | null;
@@ -300,10 +309,13 @@ export interface BrokerRouteRecord extends BrokerRouteIdentity {
 }
 
 export interface RouteContactMethod {
+  id: string;
+  brokerId: string;
+  isVerified: boolean;
   type: ContactMethodType;
   value: string;
   isActive: boolean;
-  deletedAt?: Date | null;
+  deletedAt: Date | null;
 }
 
 /**
@@ -315,9 +327,18 @@ export interface RouteContactMethod {
 export function selectRouteDelivery(
   route: BrokerRouteRecord & { contactMethod: RouteContactMethod | null }
 ): RequestDelivery | null {
-  if (route.status === "RETIRED") return null;
+  if (route.deletedAt !== null || !routeAllowsPreparation(route.status)) return null;
   const contact = route.contactMethod;
-  if (!contact || contact.deletedAt || !contact.isActive || !contact.value.trim()) {
+  if (
+    !contact ||
+    contact.id !== route.contactMethodId ||
+    contact.brokerId !== route.brokerId ||
+    contact.deletedAt !== null ||
+    !contact.isActive ||
+    !contact.isVerified ||
+    !contact.value.trim() ||
+    requestChannelForContact(contact.type) !== route.channel
+  ) {
     return null;
   }
   return {
