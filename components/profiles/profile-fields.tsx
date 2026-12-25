@@ -87,6 +87,7 @@ export function ProfileFields({
         countryCode={values.countryCode}
         region={values.region}
         error={errors.region}
+        countryError={errors.countryCode}
         resetKey={resetKey}
       />
       <div className="flex items-start gap-3">

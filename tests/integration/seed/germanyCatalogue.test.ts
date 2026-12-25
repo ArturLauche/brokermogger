@@ -192,9 +192,16 @@ describe("Germany broker catalogue import", () => {
 
     expect(command("--apply", "germany", "--preview", plan.preview)).toMatchObject({
       status: "no-changes",
+      backfill: {
+        status: "pending",
+        previewCommand: "npx tsx scripts/backfill-broker-routes.ts",
+      },
       preserve: slugs,
     });
     expect(await testPrisma.auditLog.count()).toBe(slugs.length + 1);
+    expect(await testPrisma.auditLog.count({ where: { actorUserId: null } })).toBe(
+      slugs.length + 1
+    );
     expect(await verifyAuditChain()).toMatchObject({ valid: true });
     expect(await testPrisma.outboundEmail.count()).toBe(0);
     expect(await testPrisma.backgroundJob.count()).toBe(0);

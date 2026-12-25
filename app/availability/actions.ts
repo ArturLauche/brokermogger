@@ -7,6 +7,7 @@ import {
   selectBrokerChoiceContext,
 } from "@/lib/db/repositories/catalog";
 import { isAppError } from "@/lib/core/errors";
+import { blockerSeverity, type BlockerIssue } from "@/lib/brokers/blockers";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
 import { readGoal, type RequestGoal } from "@/lib/requests/goals";
@@ -16,7 +17,8 @@ type Availability = {
   area: string;
   type: RequestGoal;
 } & (
-  | { kind: "unsupported" | "unavailable" }
+  | { kind: "unsupported"; blockers: [BlockerIssue] }
+  | { kind: "unavailable" }
   | ({
       kind: "ready";
       jurisdiction: string;
@@ -42,14 +44,34 @@ function parseAvailabilityArea(
   return null;
 }
 
+function locationUnresolved(message: string): BlockerIssue {
+  return {
+    code: "LOCATION_UNRESOLVED",
+    severity: blockerSeverity("LOCATION_UNRESOLVED"),
+    message,
+  };
+}
+
 export async function checkAvailability(
   _previous: Availability | null,
   data: FormData
 ): Promise<Availability | null> {
   const type = readGoal(formString(data, "type"));
   const area = formString(data, "area");
+  if (!type || area.trim().length === 0 || area.length > 32) return null;
   const parsedArea = parseAvailabilityArea(area);
-  if (!type || !parsedArea) return null;
+  if (!parsedArea) {
+    return {
+      area,
+      type,
+      kind: "unsupported",
+      blockers: [
+        locationUnresolved(
+          "Choose a country, US state, or Canadian province from the list."
+        ),
+      ],
+    };
+  }
 
   try {
     // This only resolves a hypothetical place. It cannot confirm residency
@@ -79,13 +101,18 @@ export async function checkAvailability(
       practice: practice.items.length > 0,
     };
   } catch (error) {
-    return {
-      area,
-      type,
-      kind:
-        isAppError(error) && error.code === "VALIDATION_FAILED"
-          ? "unsupported"
-          : "unavailable",
-    };
+    if (isAppError(error) && error.code === "VALIDATION_FAILED") {
+      return {
+        area,
+        type,
+        kind: "unsupported",
+        blockers: [
+          locationUnresolved(
+            "This instance has no reviewed jurisdiction pack for the selected location."
+          ),
+        ],
+      };
+    }
+    return { area, type, kind: "unavailable" };
   }
 }

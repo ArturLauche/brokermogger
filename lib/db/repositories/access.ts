@@ -29,7 +29,8 @@ async function lockAccount(tx: PrismaTransaction, userId: string) {
 export async function lockAuthorizedAccount(
   tx: PrismaTransaction,
   actor: ActorContext,
-  action: Action
+  action: Action,
+  ...additionalActions: Action[]
 ) {
   if (actor.isSystem)
     throw new AppError({
@@ -37,5 +38,8 @@ export async function lockAuthorizedAccount(
       message: "This catalogue operation requires an active operator account.",
     });
   const active = await lockAccount(tx, actor.userId);
-  requirePermission({ ...actor, role: active.role }, action);
+  const current = { ...actor, role: active.role };
+  for (const permission of [action, ...additionalActions])
+    requirePermission(current, permission);
+  return current;
 }
