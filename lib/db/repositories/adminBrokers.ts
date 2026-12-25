@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
   brokerCommandSchema,
+  reviewDate,
   type brokerEditScope,
   contactCommandSchema,
   coverageCommandSchema,
@@ -17,6 +18,7 @@ import { appendAuditLogInTransaction } from "./audit";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { pageInputSchema, createdBeforeCursor, cursorPage } from "@/lib/pagination";
 import type { ActorContext } from "@/lib/permissions/actor";
+import { canonicalJson } from "@/lib/security/crypto";
 import { requirePermission } from "@/lib/permissions/policy";
 import { optionalPublicUrlSchema } from "@/lib/validation/publicUrl";
 import { parseWithSchema } from "@/lib/validation/form";
@@ -38,13 +40,6 @@ const listSchema = pageInputSchema.extend({
  * (absence stays fail-closed: requiresLegalReview=true).
  */
 const reviewFlag = z.enum(["true", "false"]).transform((value) => value === "true");
-const reviewDate = z.iso
-  .date()
-  .refine(
-    (value) => value <= new Date().toISOString().slice(0, 10),
-    "A review date cannot be in the future."
-  )
-  .or(z.literal(""));
 const coverageReviewCommandSchema = coverageCommandSchema.extend({
   sourceUrl: optionalPublicUrlSchema.optional(),
   reviewedAt: reviewDate.optional(),
@@ -199,7 +194,8 @@ async function translateConflict<T>(operation: () => Promise<T>) {
 async function resetRoutesToUnverified(
   tx: PrismaTransaction,
   actor: ActorContext,
-  where: Prisma.BrokerRequestRouteWhereInput
+  where: Prisma.BrokerRequestRouteWhereInput,
+  reason: "broker" | "contact" | "coverage"
 ) {
   const routes = await tx.brokerRequestRoute.findMany({
     where: {
@@ -207,14 +203,41 @@ async function resetRoutesToUnverified(
       deletedAt: null,
       status: { notIn: ["UNVERIFIED", "RETIRED"] },
     },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      reviewedAt: true,
+      reviewedBy: true,
+      activatedAt: true,
+      activatedById: true,
+    },
   });
   for (const route of routes) {
     assertRouteTransition(route.status, "UNVERIFIED", "ADMIN");
     await tx.brokerRequestRoute.update({
       where: { id: route.id },
-      data: { status: "UNVERIFIED", updatedById: actor.userId },
+      data: {
+        status: "UNVERIFIED",
+        reviewedAt: null,
+        reviewedBy: null,
+        activatedAt: null,
+        activatedById: null,
+        updatedById: actor.userId,
+      },
     });
+    // The audit chain retains prior review and activation evidence. Only
+    // current evidence belongs in these columns on the operational row.
+    const { id, status, ...history } = route;
+    await recordAuditOrThrow(
+      {
+        actor,
+        action: "admin.broker_route_invalidated",
+        resourceType: "broker_request_route",
+        resourceId: id,
+        metadata: { reason, from: status, ...history },
+      },
+      (entry, hash) => appendAuditLogInTransaction(tx, entry, hash)
+    );
   }
 }
 
@@ -250,6 +273,14 @@ export async function saveBrokerRecord(actor: ActorContext, raw: unknown) {
     prisma.$transaction(async (tx) => {
       if (brokerId) {
         const current = await lockBroker(tx, actor, { brokerId, expectedUpdatedAt });
+        const changesReview = (Object.keys(data) as (keyof typeof data)[]).some(
+          (key) =>
+            key !== "updatedById" &&
+            key !== "productionSendingEnabled" &&
+            canonicalJson(current[key]) !== canonicalJson(data[key])
+        );
+        if (changesReview)
+          await resetRoutesToUnverified(tx, actor, { brokerId }, "broker");
         return tx.broker.update({
           where: { id: brokerId },
           data: { ...data, updatedAt: nextRevisionDate(current.updatedAt) },
@@ -305,7 +336,12 @@ export async function saveBrokerContact(actor: ActorContext, raw: unknown) {
         });
       // D2: editing a contact invalidates the review of routes bound to it.
       if (contactId)
-        await resetRoutesToUnverified(tx, actor, { contactMethodId: contactId });
+        await resetRoutesToUnverified(
+          tx,
+          actor,
+          { brokerId, contactMethodId: contactId },
+          "contact"
+        );
       return tx.broker.update({
         where: { id: brokerId },
         data: {
@@ -382,6 +418,20 @@ export async function saveBrokerCoverage(actor: ActorContext, raw: unknown) {
 
     // Resulting review state after this edit: supplied fields win, otherwise
     // the pre-existing satellite state carries over untouched.
+    if (
+      existingCoverage?.review?.requiresLegalReview === false &&
+      requiresLegalReview === undefined &&
+      (existingCoverage.coverageType !== data.coverageType ||
+        data.supportedRequestTypes.some(
+          (type) => !existingCoverage.supportedRequestTypes.includes(type)
+        ))
+    ) {
+      throw new AppError({
+        code: "VALIDATION_FAILED",
+        message:
+          "A changed coverage claim needs a new review. Confirm the new scope or restore the review flag.",
+      });
+    }
     const resultingFlag =
       requiresLegalReview !== undefined
         ? requiresLegalReview
@@ -455,7 +505,7 @@ export async function saveBrokerCoverage(actor: ActorContext, raw: unknown) {
       });
     }
     // D2: a coverage edit invalidates the review of this jurisdiction's routes.
-    await resetRoutesToUnverified(tx, actor, { brokerId, jurisdictionId });
+    await resetRoutesToUnverified(tx, actor, { brokerId, jurisdictionId }, "coverage");
     return tx.broker.update({
       where: { id: brokerId },
       data: {

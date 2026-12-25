@@ -10,7 +10,7 @@ import { seedLegalRules } from "@/prisma/seeds/legalRules";
 import { seedJurisdictions } from "@/prisma/seeds/jurisdictions";
 import { systemActor } from "@/lib/permissions/actor";
 import { testActor } from "../../helpers/actor";
-import { testPrisma } from "../../helpers/db";
+import { testPrisma, waitForBlockedTransaction } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
 
 async function maintainer() {
@@ -57,6 +57,26 @@ describe("Germany catalogue pack admin operations", () => {
       expect(await testPrisma.auditLog.count()).toBe(0);
     }
   );
+
+  it("waits for a concurrent account edit and uses the committed role", async () => {
+    await seedJurisdictions(testPrisma, ["DE"]);
+    const actor = await maintainer();
+    const { preview } = await eligiblePreview(actor, "germany-postal-rights");
+    let operation: Promise<unknown> | undefined;
+    await testPrisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: actor.userId }, data: { role: "USER" } });
+      operation = operateGermanyCataloguePack(actor, {
+        intent: "apply",
+        pack: "germany-postal-rights",
+        preview,
+      }).catch((error: unknown) => error);
+      await waitForBlockedTransaction(tx);
+    });
+    expect(await operation).toMatchObject({ code: "FORBIDDEN" });
+    expect(await testPrisma.broker.count()).toBe(0);
+    expect(await testPrisma.requestTemplate.count()).toBe(0);
+    expect(await testPrisma.auditLog.count()).toBe(0);
+  });
 
   it("attributes both publication and broker writes and reports the separate backfill", async () => {
     await seedJurisdictions(testPrisma);
