@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import type { RequestChannel } from "@prisma/client";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,14 @@ const CA_PROVINCE_OPTIONS = Object.entries(CA_PROVINCES).map(([code, name]) => (
 }));
 
 export function AvailabilityForm() {
+  const idPrefix = useId();
+  const areaSearchId = `${idPrefix}-area-search`;
+  const areaSearchCountId = `${idPrefix}-area-search-count`;
+  const areaId = `${idPrefix}-area`;
+  const areaHintId = `${idPrefix}-area-hint`;
+  const areaNoMatchesId = `${idPrefix}-area-no-matches`;
+  const goalId = `${idPrefix}-goal`;
+  const goalHintId = `${idPrefix}-goal-hint`;
   const [result, check, pending] = useActionState(checkAvailability, null);
   const [goal, setGoal] = useState(result?.type ?? "");
   const [area, setArea] = useState(result?.area ?? "");
@@ -74,6 +82,7 @@ export function AvailabilityForm() {
   );
   const totalMatches =
     filteredCountries.length + filteredUsStates.length + filteredCaProvinces.length;
+  const showNoMatches = normalizedQuery.length > 0 && totalMatches === 0;
 
   return (
     <>
@@ -84,26 +93,30 @@ export function AvailabilityForm() {
         aria-busy={pending}
       >
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="area-search">Find your region</Label>
+          <Label htmlFor={areaSearchId}>Find your region</Label>
           <Input
-            id="area-search"
+            id={areaSearchId}
             type="search"
             value={areaQuery}
             onChange={(event) => setAreaQuery(event.target.value)}
             placeholder="Filter countries, US states, or Canadian provinces…"
-            aria-describedby="area-search-count"
+            aria-describedby={areaSearchCountId}
           />
-          <Label htmlFor="area" className="block pt-1">
+          <Label htmlFor={areaId} className="block pt-1">
             Country, US state, or Canadian province
           </Label>
           <select
             className={selectStyle}
-            id="area"
+            id={areaId}
             name="area"
             required
             value={area}
             onChange={(event) => setArea(event.target.value)}
-            aria-describedby="area-hint area-search-count"
+            aria-describedby={
+              showNoMatches
+                ? `${areaHintId} ${areaSearchCountId} ${areaNoMatchesId}`
+                : `${areaHintId} ${areaSearchCountId}`
+            }
           >
             <option value="">Choose a location</option>
             {filteredCountries.length > 0 && (
@@ -134,24 +147,29 @@ export function AvailabilityForm() {
               </optgroup>
             )}
           </select>
-          <p id="area-search-count" className="sr-only" aria-live="polite">
+          {showNoMatches && (
+            <p id={areaNoMatchesId} className="text-sm text-destructive">
+              No locations match this filter. Clear or change the search.
+            </p>
+          )}
+          <p id={areaSearchCountId} className="sr-only" aria-live="polite">
             {totalMatches} {totalMatches === 1 ? "location" : "locations"} shown
           </p>
-          <p id="area-hint" className="text-sm text-muted-foreground">
+          <p id={areaHintId} className="text-sm text-muted-foreground">
             Start with where you live. This only checks the reviewed catalogue for that
             region.
           </p>
         </div>
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="goal">I want to</Label>
+          <Label htmlFor={goalId}>I want to</Label>
           <select
             className={selectStyle}
-            id="goal"
+            id={goalId}
             name="type"
             required
             value={goal}
             onChange={(event) => setGoal(event.target.value)}
-            aria-describedby="goal-hint"
+            aria-describedby={goalHintId}
           >
             <option value="">Choose a goal</option>
             {Object.entries(REQUEST_GOALS).map(([type, label]) => (
@@ -160,7 +178,7 @@ export function AvailabilityForm() {
               </option>
             ))}
           </select>
-          <p id="goal-hint" className="text-sm text-muted-foreground">
+          <p id={goalHintId} className="text-sm text-muted-foreground">
             Then choose what you want to do, in everyday words.
           </p>
         </div>
@@ -173,18 +191,36 @@ export function AvailabilityForm() {
       <div role="status" aria-atomic="true" className="min-w-0 py-6">
         {pending
           ? "Checking reviewed routes on this instance…"
-          : current && <AvailabilityResult result={current} />}
+          : current && <AvailabilityResult result={current} idPrefix={idPrefix} />}
       </div>
     </>
   );
 }
 
-function AvailabilityResult({ result }: { result: Result }) {
+function AvailabilityResult({ result, idPrefix }: { result: Result; idPrefix: string }) {
+  const headingId = `${idPrefix}-availability-heading`;
   if (result.kind === "unavailable")
     return (
-      <p>We couldn’t check the catalogue. Try again before entering personal details.</p>
+      <section
+        className="space-y-2"
+        aria-labelledby={`${idPrefix}-availability-unavailable-heading`}
+      >
+        <h2
+          id={`${idPrefix}-availability-unavailable-heading`}
+          className="font-heading text-xl font-semibold tracking-tight text-destructive"
+        >
+          Catalogue check unavailable
+        </h2>
+        <p className="max-w-prose text-sm leading-6 text-destructive">
+          We couldn’t check the catalogue. Select ‘Check availability’ to try again before
+          entering personal details.
+        </p>
+      </section>
     );
-  if (result.kind !== "ready") return <RouteNegativeState kind="unsupported-region" />;
+  if (result.kind !== "ready")
+    return (
+      <RouteNegativeState kind="unsupported-region" detail={result.blockers[0].message} />
+    );
   const selected = result.choices.find(({ type }) => type === result.type);
   const alternatives = result.choices.filter(
     ({ type, count }) => type !== result.type && count > 0
@@ -198,15 +234,12 @@ function AvailabilityResult({ result }: { result: Result }) {
     : [];
 
   return (
-    <section className="space-y-4" aria-labelledby="availability-heading">
+    <section className="space-y-4" aria-labelledby={headingId}>
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">
           {result.jurisdiction} · {REQUEST_GOALS[result.type]}
         </p>
-        <h2
-          id="availability-heading"
-          className="font-heading text-xl font-semibold tracking-tight"
-        >
+        <h2 id={headingId} className="font-heading text-xl font-semibold tracking-tight">
           {!selected
             ? "No rule and letter for this goal"
             : count

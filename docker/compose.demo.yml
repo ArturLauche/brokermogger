@@ -35,7 +35,7 @@ x-local: &local
 
 services:
   init:
-    image: node:26.14.0-alpine
+    image: node:26.15.1-alpine
     volumes: [demo-keys:/run/demo]
     networks: [private]
     command:

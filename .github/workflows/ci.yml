@@ -2,7 +2,7 @@
 # are defined here so a fresh fork can run the workflow.
 #
 # Required service: postgres:16 (job service container on 127.0.0.1:5433).
-# Node version comes from .nvmrc (pinned 26.14.0; jsdom engines ^22.22.2 || ^24.15.0 || >=26).
+# Node version comes from .nvmrc (pinned 26.15.1; jsdom engines ^22.22.2 || ^24.15.0 || >=26).
 name: CI
 
 on:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: luxor-ubuntu-medium-4c-8g
     timeout-minutes: 45
     services:
       postgres-test:
@@ -121,7 +121,7 @@ jobs:
           retention-days: 7
 
   docker-smoke:
-    runs-on: ubuntu-latest
+    runs-on: luxor-ubuntu-medium-4c-8g
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

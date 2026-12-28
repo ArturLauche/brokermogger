@@ -7,6 +7,8 @@
  */
 import type { LegalConfidence, RequestType } from "@prisma/client";
 
+import { listCountries } from "@/lib/locations/registry";
+
 export interface JurisdictionRecord {
   id: string;
   code: string;
@@ -59,52 +61,9 @@ export interface ResolvedJurisdiction {
   notes: string[];
 }
 
-export const COUNTRY_NAMES: Record<string, string> = {
-  US: "United States",
-  DE: "Germany",
-  GB: "United Kingdom",
-  CH: "Switzerland",
-  BR: "Brazil",
-  MX: "Mexico",
-  AR: "Argentina",
-  ZA: "South Africa",
-  IN: "India",
-  JP: "Japan",
-  KR: "South Korea",
-  AU: "Australia",
-  NZ: "New Zealand",
-  SG: "Singapore",
-  CA: "Canada",
-  AT: "Austria",
-  BE: "Belgium",
-  FR: "France",
-  ES: "Spain",
-  IT: "Italy",
-  NL: "Netherlands",
-  IE: "Ireland",
-  PT: "Portugal",
-  PL: "Poland",
-  SE: "Sweden",
-  DK: "Denmark",
-  FI: "Finland",
-  GR: "Greece",
-  CZ: "Czechia",
-  HU: "Hungary",
-  RO: "Romania",
-  LU: "Luxembourg",
-  BG: "Bulgaria",
-  CY: "Cyprus",
-  EE: "Estonia",
-  HR: "Croatia",
-  LT: "Lithuania",
-  LV: "Latvia",
-  MT: "Malta",
-  SI: "Slovenia",
-  SK: "Slovakia",
-  IS: "Iceland",
-  LI: "Liechtenstein",
-  NO: "Norway",
-};
+export const COUNTRY_NAMES: Record<string, string> = Object.fromEntries(
+  listCountries().map((country) => [country.code, country.name])
+);
 
 export function countryDisplayName(countryCode: string): string {
   return COUNTRY_NAMES[countryCode] ?? countryCode;

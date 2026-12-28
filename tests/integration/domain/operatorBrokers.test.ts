@@ -315,3 +315,99 @@ it("offers bounded review filters and keeps operator evidence out of public brok
     (await getBrokerAdministration(actor, broker.id)).contactMethods[0]?.verificationNote
   ).toBe(contactInput.verificationNote);
 });
+
+describe("Catalogue edits invalidate only current review evidence", () => {
+  it.each(["broker", "contact", "coverage"] as const)(
+    "audits the %s reset and preserves history",
+    async (kind) => {
+      await seedJurisdictions(testPrisma, ["DE"]);
+      const actor = await maintainer();
+      const input = brokerInput();
+      const { id: brokerId } = await saveBrokerRecord(actor, input);
+      await saveBrokerContact(actor, { ...(await scope(brokerId)), ...contactInput });
+      const { id: contactMethodId } =
+        await testPrisma.brokerContactMethod.findFirstOrThrow({ where: { brokerId } });
+      const { id: jurisdictionId } = await testPrisma.jurisdiction.findUniqueOrThrow({
+        where: { code: "DE" },
+      });
+      const base = {
+        brokerId,
+        jurisdictionId,
+        channel: "EMAIL" as const,
+        contactMethodId,
+        reviewedAt: new Date(),
+        reviewedBy: actor.userId,
+        evidenceNote: "Historic source",
+      };
+      await testPrisma.brokerRequestRoute.createMany({
+        data: [
+          { ...base, requestType: "ACCESS", status: "REVIEWED" },
+          {
+            ...base,
+            requestType: "DELETION",
+            status: "ACTIVE",
+            activatedAt: new Date(),
+            activatedById: actor.userId,
+          },
+          { ...base, requestType: "ACCESS", status: "RETIRED" },
+          { ...base, requestType: "ACCESS", status: "REVIEWED", deletedAt: new Date() },
+        ],
+      });
+      const history = () =>
+        testPrisma.brokerRequestRoute.findMany({
+          where: { brokerId, OR: [{ status: "RETIRED" }, { deletedAt: { not: null } }] },
+          orderBy: { id: "asc" },
+        });
+      const before = await history();
+      const edit = await scope(brokerId);
+      if (kind === "broker")
+        await saveBrokerRecord(actor, {
+          ...input,
+          ...edit,
+          expectsIdentityDocument: "true",
+        });
+      if (kind === "contact")
+        await saveBrokerContact(actor, {
+          ...contactInput,
+          ...edit,
+          contactId: contactMethodId,
+          value: "updated@example.org",
+        });
+      if (kind === "coverage")
+        await saveBrokerCoverage(actor, {
+          ...edit,
+          jurisdictionId,
+          coverageType: "UNKNOWN",
+          supportedRequestTypes: "ACCESS,DELETION",
+          confidence: "LOW",
+          isActive: "true",
+          notes: "Synthetic coverage changed.",
+        });
+      expect(await history()).toEqual(before);
+      const current = await testPrisma.brokerRequestRoute.findMany({
+        where: { brokerId, status: "UNVERIFIED" },
+      });
+      expect(current).toHaveLength(2);
+      for (const row of current) {
+        expect(row).toMatchObject({
+          reviewedAt: null,
+          reviewedBy: null,
+          activatedAt: null,
+          activatedById: null,
+          evidenceNote: "Historic source",
+        });
+        expect(
+          await testPrisma.auditLog.findFirst({ where: { resourceId: row.id } })
+        ).toMatchObject({
+          actorUserId: actor.userId,
+          action: "admin.broker_route_invalidated",
+          metadata: {
+            reason: kind,
+            from: row.requestType === "ACCESS" ? "REVIEWED" : "ACTIVE",
+            reviewedBy: actor.userId,
+          },
+        });
+      }
+    }
+  );
+});

@@ -1,7 +1,9 @@
 import type {
   BrokerCategory,
+  BrokerRouteStatus,
   CoverageType,
   LegalConfidence,
+  RequestChannel,
   RequestType,
 } from "@prisma/client";
 import { GDPR_COUNTRIES } from "@/lib/jurisdiction/eea";
@@ -23,6 +25,44 @@ export interface VerifiedManualRouteSeed {
   coverageNotes: string;
   /** Public wording for knownResponseBehavior; never an observed claim. */
   responseBehaviorNotes: string;
+  /**
+   * D2 foundation: set false only when the broker-specific coverage claim
+   * itself was human-reviewed. Omitted entries keep the fail-closed default
+   * (no coverage-review satellite row). The bound version's own
+   * requiresLegalReview flag governs rule-text review and stays untouched.
+   */
+  coverageRequiresLegalReview?: boolean;
+  /**
+   * D2 foundation: stable key of the reviewed legal rule a STATUTORY claim
+   * binds to. Resolved to an in-force version row by
+   * scripts/backfill-broker-routes.ts (never guessed).
+   */
+  legalRuleKey?: string;
+}
+
+/**
+ * D2 foundation route declaration for a reviewed entry. Applied by
+ * scripts/backfill-broker-routes.ts on existing databases and by the seed
+ * writers on first install; neither ever overwrites an existing route row.
+ * reviewedAt/reviewedBy come from verifiedManualRoute.
+ */
+export interface BrokerRouteSeed {
+  jurisdictionCode: string;
+  requestType: RequestType;
+  channel: RequestChannel;
+  status: BrokerRouteStatus;
+  /** Stable RequestTemplate.key binding; null keeps scope-based selection. */
+  templateKey: string | null;
+  /** Stable LegalRule.key for the STATUTORY binding; null for voluntary routes. */
+  legalRuleKey: string | null;
+  matchingDetail?: "none" | "companyName" | "postalAddress";
+}
+
+/** Optional per-jurisdiction values; omitted fields keep the route defaults. */
+export interface BrokerCoverageSeedOverride {
+  coverageType?: CoverageType;
+  coverageConfidence?: LegalConfidence;
+  coverageNotes?: string;
 }
 
 /** Primary-source real-broker seed entries (isDemoData = false). */
@@ -41,10 +81,13 @@ export interface RealBrokerDraftSeed {
   contactType?: "PRIVACY_PORTAL_URL" | "WEB_FORM";
   supportedRequestTypes: RequestType[];
   coverageCodes: string[];
+  coverageOverrides?: Readonly<Record<string, BrokerCoverageSeedOverride>>;
   accountRequired: boolean;
   instructions: string;
   additionalSources?: { title: string; url: string }[];
   verifiedManualRoute?: VerifiedManualRouteSeed;
+  /** D2 foundation route declaration; only reviewed entries carry one. */
+  routeSeed?: BrokerRouteSeed;
 }
 
 /** Reviewed postal route from a broker's published privacy notice. Imported inactive. */
@@ -479,16 +522,25 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
       "CONSENT_WITHDRAWAL",
     ],
     coverageCodes: [...EUROPE_CODES, ...US_ALL_CODES, ...CA_ALL_CODES],
+    // Reservation repair: restore the contributor's origin/main US-CA row
+    // verbatim. This is not a new legal review or verified CA support.
+    coverageOverrides: {
+      "US-CA": {
+        coverageType: "STATUTORY",
+        coverageNotes:
+          "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests.",
+      },
+    },
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official Kaspr Privacy Policy and MineOS-hosted rights portal reviewed on 2026-12-18. KASPR SAS (headquartered in France) provides an online self-service portal for GDPR, UK and North American contacts.",
-      coverageType: "STATUTORY",
+      coverageType: "VOLUNTARY_OPT_OUT",
       coverageConfidence: "LOW",
       coverageNotes:
-        "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests.",
+        "KASPR SAS is a French B2B contact data broker focused on European and North American professional profiles, providing self-service access, deletion, correction, objection and opt-out requests. The reviewed evidence supports a voluntary self-service route only; no per-jurisdiction legal review has confirmed a statutory right, and any statutory claim requires per-jurisdiction legal review before it can be recorded.",
       responseBehaviorNotes: UNOBSERVED_RESPONSE,
     },
     instructions:
@@ -759,16 +811,25 @@ export const REAL_BROKER_DRAFTS: readonly RealBrokerDraftSeed[] = [
     contactType: "WEB_FORM",
     supportedRequestTypes: ["ACCESS", "OPT_OUT", "SUPPRESSION"],
     coverageCodes: US_ALL_CODES,
+    // Reservation repair: restore the contributor's origin/main US-CA row
+    // verbatim. This is not a new legal review or verified CA support.
+    coverageOverrides: {
+      "US-CA": {
+        coverageType: "STATUTORY",
+        coverageNotes:
+          "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs.",
+      },
+    },
     accountRequired: false,
     verifiedManualRoute: {
       reviewedAt: REVIEWED_DATE,
       reviewedBy: REVIEWED_BY,
       verificationNote:
         "Official LexisNexis Risk Solutions Consumer Portal and Data Access Policies reviewed on 2026-12-18. Supports online consumer disclosure reports, state privacy opt-out and information suppression requests.",
-      coverageType: "STATUTORY",
+      coverageType: "UNKNOWN",
       coverageConfidence: "LOW",
       coverageNotes:
-        "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs.",
+        "LexisNexis Risk Solutions provides US consumer disclosure reports and state privacy / suppression opt-out forms. Some regulated data (e.g. FCRA/GLBA) is exempt from state privacy opt-outs. The recorded evidence establishes neither a statutory right per covered jurisdiction nor an explicitly voluntary route, so coverage stays UNKNOWN; any statutory claim requires per-jurisdiction legal review before it can be recorded.",
       responseBehaviorNotes: UNOBSERVED_RESPONSE,
     },
     instructions:

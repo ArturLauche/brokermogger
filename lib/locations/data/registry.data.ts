@@ -1,0 +1,807 @@
+/**
+ * Location registry dataset — version 1.0.1.
+ *
+ * Initial content = the existing repository vocabulary, unchanged: 44
+ * countries (lib/jurisdiction/types.ts COUNTRY_NAMES), 51 US subdivisions and
+ * 13 CA subdivisions (lib/jurisdiction/locations.ts US_STATES / CA_PROVINCES)
+ * at commit b59c2eed1ecdc760bad570c136072e59a077f6ae. alpha-3 codes are
+ * cross-referenced from pinned Natural Earth public-domain data (see
+ * additionalSources); no other inventory or additional alias vocabulary is
+ * imported in this version.
+ *
+ * This is the ONLY file touched to add a country, subdivision or alias.
+ * Bump `version` in the same commit as any data change (MAJOR = code
+ * removed/renamed, MINOR = additions, PATCH = label/typo fixes).
+ * Alias policy: adding an alias is a MINOR bump; removing an alias is a
+ * MAJOR bump once the dataset is published, because published consumers may
+ * rely on the removed spelling. The accepted pre-integration dataset
+ * version is 1.0.1 (this file); version 1.0.0 was never released or
+ * integrated.
+ */
+import type { CountryEntry, LocationRegistry, SubdivisionEntry } from "../registry";
+
+const US_SUBDIVISIONS: readonly SubdivisionEntry[] = [
+  {
+    code: "AL",
+    name: "Alabama",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "AK",
+    name: "Alaska",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "AZ",
+    name: "Arizona",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "AR",
+    name: "Arkansas",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "CA",
+    name: "California",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "CO",
+    name: "Colorado",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "CT",
+    name: "Connecticut",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "DE",
+    name: "Delaware",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "DC",
+    name: "District of Columbia",
+    category: "district",
+    aliases: [],
+  },
+  {
+    code: "FL",
+    name: "Florida",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "GA",
+    name: "Georgia",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "HI",
+    name: "Hawaii",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "ID",
+    name: "Idaho",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "IL",
+    name: "Illinois",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "IN",
+    name: "Indiana",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "IA",
+    name: "Iowa",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "KS",
+    name: "Kansas",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "KY",
+    name: "Kentucky",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "LA",
+    name: "Louisiana",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "ME",
+    name: "Maine",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MD",
+    name: "Maryland",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MA",
+    name: "Massachusetts",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MI",
+    name: "Michigan",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MN",
+    name: "Minnesota",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MS",
+    name: "Mississippi",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MO",
+    name: "Missouri",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "MT",
+    name: "Montana",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NE",
+    name: "Nebraska",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NV",
+    name: "Nevada",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NH",
+    name: "New Hampshire",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NJ",
+    name: "New Jersey",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NM",
+    name: "New Mexico",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NY",
+    name: "New York",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "NC",
+    name: "North Carolina",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "ND",
+    name: "North Dakota",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "OH",
+    name: "Ohio",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "OK",
+    name: "Oklahoma",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "OR",
+    name: "Oregon",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "PA",
+    name: "Pennsylvania",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "RI",
+    name: "Rhode Island",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "SC",
+    name: "South Carolina",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "SD",
+    name: "South Dakota",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "TN",
+    name: "Tennessee",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "TX",
+    name: "Texas",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "UT",
+    name: "Utah",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "VT",
+    name: "Vermont",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "VA",
+    name: "Virginia",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "WA",
+    name: "Washington",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "WV",
+    name: "West Virginia",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "WI",
+    name: "Wisconsin",
+    category: "state",
+    aliases: [],
+  },
+  {
+    code: "WY",
+    name: "Wyoming",
+    category: "state",
+    aliases: [],
+  },
+];
+
+const CA_SUBDIVISIONS: readonly SubdivisionEntry[] = [
+  {
+    code: "AB",
+    name: "Alberta",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "BC",
+    name: "British Columbia",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "MB",
+    name: "Manitoba",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "NB",
+    name: "New Brunswick",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "NL",
+    name: "Newfoundland and Labrador",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "NS",
+    name: "Nova Scotia",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "NT",
+    name: "Northwest Territories",
+    category: "territory",
+    aliases: [],
+  },
+  {
+    code: "NU",
+    name: "Nunavut",
+    category: "territory",
+    aliases: [],
+  },
+  {
+    code: "ON",
+    name: "Ontario",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "PE",
+    name: "Prince Edward Island",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "QC",
+    name: "Quebec",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "SK",
+    name: "Saskatchewan",
+    category: "province",
+    aliases: [],
+  },
+  {
+    code: "YT",
+    name: "Yukon",
+    category: "territory",
+    aliases: [],
+  },
+];
+
+const COUNTRIES: readonly CountryEntry[] = [
+  {
+    code: "US",
+    name: "United States",
+    alpha3: "USA",
+    aliases: [],
+    subdivisions: US_SUBDIVISIONS,
+    subdivisionRequired: true,
+  },
+  {
+    code: "DE",
+    name: "Germany",
+    alpha3: "DEU",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "GB",
+    name: "United Kingdom",
+    alpha3: "GBR",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "CH",
+    name: "Switzerland",
+    alpha3: "CHE",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "BR",
+    name: "Brazil",
+    alpha3: "BRA",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "MX",
+    name: "Mexico",
+    alpha3: "MEX",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "AR",
+    name: "Argentina",
+    alpha3: "ARG",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "ZA",
+    name: "South Africa",
+    alpha3: "ZAF",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "IN",
+    name: "India",
+    alpha3: "IND",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "JP",
+    name: "Japan",
+    alpha3: "JPN",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "KR",
+    name: "South Korea",
+    alpha3: "KOR",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "AU",
+    name: "Australia",
+    alpha3: "AUS",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "NZ",
+    name: "New Zealand",
+    alpha3: "NZL",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "SG",
+    name: "Singapore",
+    alpha3: "SGP",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "CA",
+    name: "Canada",
+    alpha3: "CAN",
+    aliases: [],
+    subdivisions: CA_SUBDIVISIONS,
+    subdivisionRequired: false,
+  },
+  {
+    code: "AT",
+    name: "Austria",
+    alpha3: "AUT",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "BE",
+    name: "Belgium",
+    alpha3: "BEL",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "FR",
+    name: "France",
+    alpha3: "FRA",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "ES",
+    name: "Spain",
+    alpha3: "ESP",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "IT",
+    name: "Italy",
+    alpha3: "ITA",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "NL",
+    name: "Netherlands",
+    alpha3: "NLD",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "IE",
+    name: "Ireland",
+    alpha3: "IRL",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "PT",
+    name: "Portugal",
+    alpha3: "PRT",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "PL",
+    name: "Poland",
+    alpha3: "POL",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "SE",
+    name: "Sweden",
+    alpha3: "SWE",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "DK",
+    name: "Denmark",
+    alpha3: "DNK",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "FI",
+    name: "Finland",
+    alpha3: "FIN",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "GR",
+    name: "Greece",
+    alpha3: "GRC",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "CZ",
+    name: "Czechia",
+    alpha3: "CZE",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "HU",
+    name: "Hungary",
+    alpha3: "HUN",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "RO",
+    name: "Romania",
+    alpha3: "ROU",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "LU",
+    name: "Luxembourg",
+    alpha3: "LUX",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "BG",
+    name: "Bulgaria",
+    alpha3: "BGR",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "CY",
+    name: "Cyprus",
+    alpha3: "CYP",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "EE",
+    name: "Estonia",
+    alpha3: "EST",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "HR",
+    name: "Croatia",
+    alpha3: "HRV",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "LT",
+    name: "Lithuania",
+    alpha3: "LTU",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "LV",
+    name: "Latvia",
+    alpha3: "LVA",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "MT",
+    name: "Malta",
+    alpha3: "MLT",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "SI",
+    name: "Slovenia",
+    alpha3: "SVN",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "SK",
+    name: "Slovakia",
+    alpha3: "SVK",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "IS",
+    name: "Iceland",
+    alpha3: "ISL",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "LI",
+    name: "Liechtenstein",
+    alpha3: "LIE",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+  {
+    code: "NO",
+    name: "Norway",
+    alpha3: "NOR",
+    aliases: [],
+    subdivisions: [],
+    subdivisionRequired: false,
+  },
+];
+
+/** Recursively freezes the dataset so registry reads stay deterministic. */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      deepFreeze(Reflect.get(value, key));
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export const LOCATION_REGISTRY: LocationRegistry = deepFreeze({
+  version: "1.0.1",
+  sourceEdition:
+    "Repository vocabulary at b59c2eed1ecdc760bad570c136072e59a077f6ae (44 countries, 51 US + 13 CA subdivisions); alpha-3 cross-reference: Natural Earth v5.1.1, nvkelso/natural-earth-vector@9380cca83db5f9aef52d5e762765100745f84b27",
+  provenance: {
+    source:
+      "Brokermogger repository location vocabulary: lib/jurisdiction/types.ts COUNTRY_NAMES (44 countries) and lib/jurisdiction/locations.ts US_STATES (51) / CA_PROVINCES (13) at commit b59c2eed1ecdc760bad570c136072e59a077f6ae",
+    sourceUrl:
+      "https://github.com/ArturLauche/brokermogger/tree/b59c2eed1ecdc760bad570c136072e59a077f6ae/lib/jurisdiction",
+    license: "AGPL-3.0",
+    licenseUrl: "https://www.gnu.org/licenses/agpl-3.0.html",
+    retrievedAt: "2026-12-24T02:11:15Z",
+    role: "primary-vocabulary",
+  },
+  additionalSources: [
+    {
+      source:
+        "Natural Earth 1:50m Admin 0 Countries (ne_50m_admin_0_countries.geojson), nvkelso/natural-earth-vector commit 9380cca83db5f9aef52d5e762765100745f84b27 (v5.1.1); alpha-3 from ISO_A3 with ISO_A3_EH fallback for FR/NO (ISO_A3=-99 upstream)",
+      sourceUrl:
+        "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/9380cca83db5f9aef52d5e762765100745f84b27/geojson/ne_50m_admin_0_countries.geojson",
+      license: "Public domain",
+      licenseUrl: "https://www.naturalearthdata.com/about/terms-of-use/",
+      retrievedAt: "2026-12-24T02:06:56Z",
+      contentSha256: "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
+      role: "alpha3-cross-reference",
+    },
+  ],
+  countries: COUNTRIES,
+});

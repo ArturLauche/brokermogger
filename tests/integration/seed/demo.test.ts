@@ -119,7 +119,12 @@ describe("opt-in Docker practice catalogue", () => {
     expect(demo).toMatchObject({ kind: "ready", practice: true, truncated: false });
     if (demo?.kind !== "ready") throw new Error("Missing practice catalogue");
     expect(demo.choices.every((choice) => choice.count === 0)).toBe(true);
-    expect(await check("US-XX", "OPT_OUT")).toBeNull();
+    expect(await check("US-XX", "OPT_OUT")).toMatchObject({
+      area: "US-XX",
+      type: "OPT_OUT",
+      kind: "unsupported",
+      blockers: [{ code: "LOCATION_UNRESOLVED", severity: "blocking" }],
+    });
     expect(await check("DE", "__proto__")).toBeNull();
     expect(goalPath("/onboarding", ["ACCESS", "OPT_OUT"], "practice")).toBe(
       "/onboarding"

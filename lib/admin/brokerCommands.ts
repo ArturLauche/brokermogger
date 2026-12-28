@@ -18,7 +18,7 @@ const text = (max: number, multiline = false) =>
     .transform((value) =>
       value ? sanitiseText(value, { maxLength: max, multiline }) : ""
     );
-const reviewDate = z.iso
+export const reviewDate = z.iso
   .date()
   .refine(
     (value) => value <= new Date().toISOString().slice(0, 10),

@@ -81,6 +81,7 @@ export const AUDIT_ACTIONS = [
   "admin.user_suspended",
   "admin.broker_created",
   "admin.broker_updated",
+  "admin.broker_route_invalidated",
   "admin.broker_verification_changed",
   "admin.broker_production_sending_changed",
   "admin.broker_catalogue_upgraded",
@@ -102,6 +103,7 @@ export const AUDIT_ACTIONS = [
 
   // System and security
   "system.job_failed",
+  "system.broker_routes_backfilled",
   "system.email_bounced",
   "system.email_complaint",
   "system.rate_limit_hit",
@@ -131,6 +133,7 @@ export const AUDIT_RESOURCE_TYPES = [
   "consent_record",
   "removal_request",
   "broker",
+  "broker_request_route",
   "broker_response",
   "legal_rule",
   "legal_rule_version",
