@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
-import { resetCatalogCacheForTests } from "@/lib/db/repositories/catalog";
+import { listPublishedLegalRules } from "@/lib/db/repositories/catalog";
 import { resetRuntimeSettingsCacheForTests } from "@/lib/config/runtimeSettings";
 import { enqueueJob } from "@/lib/jobs/queue";
 import { claimDueJobs, markJobCompleted } from "@/lib/db/repositories/jobs";
@@ -131,6 +131,9 @@ describe("contextual follow-up actions", () => {
   it("uses a fresh legal version for a new follow-up without rewriting the original message or clock", async () => {
     const f = await sent();
     const original = f.request.snapshots[0]!;
+    // A separate app process can publish a replacement while the worker's
+    // directory cache still contains the original version.
+    await listPublishedLegalRules();
     const version = await testPrisma.legalRuleVersion.findUniqueOrThrow({
       where: { id: f.request.legalRuleVersionId! },
     });
@@ -148,7 +151,6 @@ describe("contextual follow-up actions", () => {
           "the reviewed current GDPR rule, subject to applicability and retention exceptions",
       },
     });
-    resetCatalogCacheForTests();
     const followUp = await prepare(f);
     expect(followUp.legalRuleVersionId).toBe(replacement.id);
     expect(followUp.snapshots[0]!.body).toContain(replacement.legalBasisText);

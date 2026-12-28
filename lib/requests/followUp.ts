@@ -177,7 +177,7 @@ export async function renderFollowUpSnapshot(
     }));
   const rule = primaryRuleForType(
     {
-      rules: (await listPublishedLegalRules()).filter(
+      rules: (await listPublishedLegalRules("current")).filter(
         (row) => row.jurisdictionId === request.jurisdictionId
       ),
     },
@@ -194,6 +194,7 @@ export async function renderFollowUpSnapshot(
     requestType: kind,
     jurisdictionId: request.jurisdictionId,
     channel: delivery.channel,
+    locale: previous?.locale,
   });
   if (
     !template ||

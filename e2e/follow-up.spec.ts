@@ -24,6 +24,7 @@ test.use({
 test("sets, moves and cancels an inbox reminder, then reviews a separately approved mock email follow-up", async ({
   page,
 }) => {
+  test.slow(true, "Covers reminder recovery, two email approvals and request closure.");
   const db = new PrismaClient();
   const email = `follow-up-${randomUUID()}@example.org`;
   const name = `Fiktive Adressverzeichnisgesellschaft ${randomUUID()}`;
