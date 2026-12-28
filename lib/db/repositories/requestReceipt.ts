@@ -1,5 +1,6 @@
+import type { RemovalRequest } from "@prisma/client";
 import { AppError, NotFoundError } from "@/lib/core/errors";
-import { prisma } from "@/lib/db/client";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
@@ -105,97 +106,7 @@ export async function persistRequestReceipt(
       receiptOn: input.receivedOn,
       timeZone: request.user.timezone,
     });
-    const targetChanged = clock.deadlineAt?.getTime() !== request.deadlineAt?.getTime();
-    // A failed or operator-cancelled attempt can still own the next slot.
-    // The pinned origin, not the lease status, identifies automatic preparation.
-    const preparation = targetChanged
-      ? await tx.backgroundJob.findFirst({
-          where: {
-            idempotencyKey: `follow-up:${request.id}:${request.followUpCount + 1}`,
-            type: "PREPARE_FOLLOW_UP",
-            relatedUserId: request.userId,
-            relatedRequestId: request.id,
-          },
-          select: { id: true, payloadJson: true },
-        })
-      : null;
-    const work = preparation
-      ? readFollowUpWork(preparation.payloadJson, request.id, request.followUpCount + 1)
-      : null;
-    const obsoleteId = work?.origin === "DEADLINE" ? preparation?.id : null;
-    if (targetChanged) {
-      // Only the old response target was superseded. The owner's separate
-      // reminder and any explicitly requested preparation still apply.
-      await dismissNotificationsInTx(tx, {
-        userId: request.userId,
-        removalRequestId: request.id,
-        OR: [
-          { type: "DEADLINE_APPROACHING" },
-          { type: "RECHECK_RECOMMENDED", dedupeKey: { startsWith: "deadline-handled:" } },
-        ],
-      });
-      await tx.backgroundJob.updateMany({
-        where: {
-          relatedUserId: request.userId,
-          relatedRequestId: request.id,
-          AND: supersededRequestWorkWhere,
-          OR: [
-            ...(obsoleteId ? [{ id: obsoleteId }] : []),
-            {
-              type: "RECHECK_REMINDER",
-              idempotencyKey: {
-                in: [
-                  `recheck:${request.id}:${request.followUpCount}`,
-                  ...(request.deadlineAt
-                    ? [
-                        `recheck:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
-                      ]
-                    : []),
-                ],
-              },
-            },
-          ],
-        },
-        data: {
-          status: "CANCELLED",
-          cancelledAt: new Date(),
-          lockedAt: null,
-          lockedBy: null,
-          lockExpiresAt: null,
-          leaseToken: null,
-          lastError: "The account holder corrected the original response target.",
-        },
-      });
-    }
-    let currentStatus = request.status;
-    if (
-      (obsoleteId && request.status === "FOLLOW_UP_SCHEDULED") ||
-      (request.status === "NO_RESPONSE" &&
-        (!clock.deadlineAt || clock.deadlineAt > new Date()))
-    ) {
-      await applyRequestStatusInTx(tx, {
-        requestId: request.id,
-        from: request.status,
-        to: "WAITING_FOR_BROKER",
-        actor: "USER",
-        actorUserId: actor.userId,
-        message:
-          "The original receipt date corrected the response target. Obsolete automatic preparation was stopped; any submitted message remains unchanged.",
-      });
-      currentStatus = "WAITING_FOR_BROKER";
-    }
-    await tx.removalRequest.update({ where: { id: request.id }, data: clock });
-    if (targetChanged)
-      await tx.removalRequest.update({
-        where: { id: request.id },
-        data: {
-          deadlineRevision: { increment: 1 },
-          deadlineWarningForAt: null,
-          deadlineHandledForAt: null,
-          deadlineHandledFollowUpCount: null,
-          ...(obsoleteId ? { nextFollowUpAt: null } : {}),
-        },
-      });
+    const currentStatus = await replaceResponseTargetInTx(tx, actor, request, clock);
     await appendRequestEventInTx(tx, {
       removalRequestId: request.id,
       type: "CORRECTION",
@@ -213,4 +124,111 @@ export async function persistRequestReceipt(
       },
     });
   });
+}
+
+/** Both receipt corrections and delivery estimates can supersede a scheduled
+ * deadline. The caller holds the account and request locks and records the
+ * source event with the returned status in the same transaction. */
+export async function replaceResponseTargetInTx(
+  tx: PrismaTransaction,
+  actor: ActorContext,
+  request: Pick<
+    RemovalRequest,
+    "id" | "userId" | "status" | "deadlineAt" | "followUpCount"
+  >,
+  clock: Awaited<ReturnType<typeof calculateResponseTargetInTx>> & { deliveredAt?: Date }
+) {
+  requirePermission(actor, "request:update", { ownerUserId: request.userId });
+  const where = { id: request.id, userId: request.userId, deletedAt: null };
+  if (clock.deadlineAt?.getTime() === request.deadlineAt?.getTime()) {
+    await tx.removalRequest.update({ where, data: clock });
+    return request.status;
+  }
+  // A failed or operator-cancelled attempt can still own the next slot.
+  // The pinned origin, not the lease status, identifies automatic preparation.
+  const preparation = await tx.backgroundJob.findFirst({
+    where: {
+      idempotencyKey: `follow-up:${request.id}:${request.followUpCount + 1}`,
+      type: "PREPARE_FOLLOW_UP",
+      relatedUserId: request.userId,
+      relatedRequestId: request.id,
+    },
+    select: { id: true, payloadJson: true },
+  });
+  const work = preparation
+    ? readFollowUpWork(preparation.payloadJson, request.id, request.followUpCount + 1)
+    : null;
+  const obsoleteId = work?.origin === "DEADLINE" ? preparation?.id : null;
+  // Only the old response target was superseded. The owner's separate
+  // reminder and any explicitly requested preparation still apply.
+  await dismissNotificationsInTx(tx, {
+    userId: request.userId,
+    removalRequestId: request.id,
+    OR: [
+      { type: "DEADLINE_APPROACHING" },
+      { type: "RECHECK_RECOMMENDED", dedupeKey: { startsWith: "deadline-handled:" } },
+    ],
+  });
+  await tx.backgroundJob.updateMany({
+    where: {
+      relatedUserId: request.userId,
+      relatedRequestId: request.id,
+      AND: supersededRequestWorkWhere,
+      OR: [
+        ...(obsoleteId ? [{ id: obsoleteId }] : []),
+        {
+          type: "RECHECK_REMINDER",
+          idempotencyKey: {
+            in: [
+              `recheck:${request.id}:${request.followUpCount}`,
+              ...(request.deadlineAt
+                ? [
+                    `recheck:${request.id}:${request.followUpCount}:${request.deadlineAt.toISOString()}`,
+                  ]
+                : []),
+            ],
+          },
+        },
+      ],
+    },
+    data: {
+      status: "CANCELLED",
+      cancelledAt: new Date(),
+      lockedAt: null,
+      lockedBy: null,
+      lockExpiresAt: null,
+      leaseToken: null,
+      lastError: "The original response target changed.",
+    },
+  });
+  let currentStatus = request.status;
+  if (
+    (obsoleteId && request.status === "FOLLOW_UP_SCHEDULED") ||
+    (request.status === "NO_RESPONSE" &&
+      (!clock.deadlineAt || clock.deadlineAt > new Date()))
+  ) {
+    await applyRequestStatusInTx(tx, {
+      requestId: request.id,
+      from: request.status,
+      to: "WAITING_FOR_BROKER",
+      actor: actor.isSystem ? "SYSTEM" : "USER",
+      actorUserId: actor.isSystem ? null : actor.userId,
+      message: actor.isSystem
+        ? "Provider delivery changed the estimated response target. Any automatic preparation for the previous target was stopped."
+        : "The original receipt date corrected the response target. Obsolete automatic preparation was stopped; any submitted message remains unchanged.",
+    });
+    currentStatus = "WAITING_FOR_BROKER";
+  }
+  await tx.removalRequest.update({
+    where,
+    data: {
+      ...clock,
+      deadlineRevision: { increment: 1 },
+      deadlineWarningForAt: null,
+      deadlineHandledForAt: null,
+      deadlineHandledFollowUpCount: null,
+      ...(obsoleteId ? { nextFollowUpAt: null } : {}),
+    },
+  });
+  return currentStatus;
 }

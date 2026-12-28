@@ -8,7 +8,12 @@ import {
 import { getWebhookEventById } from "@/lib/db/repositories/outboundEmail";
 import { requeueUnmatchedDeliveryInTx } from "@/lib/db/repositories/deliveryEvents";
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
-import { getOwnedRequest } from "@/lib/db/repositories/requests";
+import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
+import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { createJobHandlers } from "@/lib/jobs/handlers";
+import { enqueueJob } from "@/lib/jobs/queue";
+import { addCalendarDays } from "@/lib/format/calendar";
+import { applyRequestStatusInTx, getOwnedRequest } from "@/lib/db/repositories/requests";
 import { listRequestEvents } from "@/lib/db/repositories/requestHistory";
 import { backfillPrivatePayloads } from "@/lib/db/repositories/privacyMigration";
 import {
@@ -98,6 +103,124 @@ async function receipt(providerMessageId: string, type = "email.delivered") {
 }
 
 describe("atomic provider delivery receipts", () => {
+  it("retires a leased automatic follow-up when a late delivery moves the deadline", async () => {
+    const f = await sent();
+    const requestId = f.request.id;
+    const oldTarget = new Date(Date.now() - 14 * 86_400_000);
+    await testPrisma.removalRequest.update({
+      where: { id: requestId },
+      data: { deadlineBasis: "DISPATCH_ESTIMATE", deadlineAt: oldTarget },
+    });
+    await setPersonalReminder(f.actor, {
+      requestId,
+      snapshotId: f.request.currentSnapshotId,
+      expectedStatus: f.request.status,
+      expectedVersion: null,
+      remindOn: addCalendarDays(dateInTimeZone(new Date(), f.user.timezone), 3),
+    });
+    const reminder = (await getRequestWork(f.actor, requestId)).reminder;
+    expect(reminder?.active).toBe(true);
+    await enqueueJob({
+      type: "DEADLINE_WATCH",
+      payload: { windowDays: 14 },
+      idempotencyKey: `late-watch:${randomUUID()}`,
+      priority: 0,
+    });
+    const [watch] = await claimDueJobs("delivery-watch", 1);
+    await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
+    await markJobCompleted(watch!, { message: "Old target handled." }, 1);
+    const [automatic] = await claimDueJobs("delivery-follow-up", 1);
+    expect(automatic?.type).toBe("PREPARE_FOLLOW_UP");
+    const scheduled = await getOwnedRequest(f.actor, requestId);
+    expect(scheduled.status).toBe("FOLLOW_UP_SCHEDULED");
+    const delivery = await receipt(f.providerMessageId);
+    await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+    const current = await getOwnedRequest(f.actor, requestId);
+    expect(current.deadlineAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(current).toMatchObject({
+      status: "WAITING_FOR_BROKER",
+      deadlineBasis: "PROVIDER_DELIVERY_ESTIMATE",
+      deadlineRevision: scheduled.deadlineRevision + 1,
+      deadlineHandledForAt: null,
+      deadlineHandledFollowUpCount: null,
+      nextFollowUpAt: null,
+      currentSnapshotId: scheduled.currentSnapshotId,
+    });
+    expect((await getRequestWork(f.actor, requestId)).reminder).toEqual(reminder);
+    expect(await markJobCompleted(automatic!, { message: "Stale work." }, 1)).toBe(false);
+    const notice = await testPrisma.notification.findFirstOrThrow({
+      where: {
+        removalRequestId: requestId,
+        dedupeKey: { startsWith: "deadline-handled:" },
+      },
+    });
+    expect(notice.dismissedAt).not.toBeNull();
+    const events = await listRequestEvents(f.actor, requestId);
+    expect(events.items).toContainEqual(
+      expect.objectContaining({
+        type: "EMAIL_DELIVERED",
+        fromStatus: current.status,
+        toStatus: current.status,
+      })
+    );
+  });
+
+  it("keeps a requested follow-up when the provider refines an old estimate", async () => {
+    const f = await sent();
+    const delivery = await receipt(f.providerMessageId);
+    await testPrisma.removalRequest.update({
+      where: { id: f.request.id },
+      data: {
+        deadlineBasis: "DISPATCH_ESTIMATE",
+        deadlineAt: new Date(Date.now() - 86_400_000),
+      },
+    });
+    await prepareFollowUp(f.actor, f.request.id, "FOLLOW_UP");
+    const before = await getOwnedRequest(f.actor, f.request.id);
+    await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+    const current = await getOwnedRequest(f.actor, f.request.id);
+    expect(current.deadlineAt).not.toEqual(before.deadlineAt);
+    expect(current.status).toBe("FOLLOW_UP_SCHEDULED");
+    expect(current.nextFollowUpAt).toEqual(before.nextFollowUpAt);
+    expect((await getRequestWork(f.actor, f.request.id)).followUp?.status).toBe(
+      "PENDING"
+    );
+  });
+
+  it("returns an overdue request without scheduled work to waiting after a later delivery", async () => {
+    const f = await sent();
+    const delivery = await receipt(f.providerMessageId);
+    await testPrisma.removalRequest.update({
+      where: { id: f.request.id },
+      data: {
+        deadlineBasis: "DISPATCH_ESTIMATE",
+        deadlineAt: new Date(Date.now() - 86_400_000),
+      },
+    });
+    await testPrisma.$transaction((tx) =>
+      applyRequestStatusInTx(tx, {
+        requestId: f.request.id,
+        from: f.request.status,
+        to: "NO_RESPONSE",
+        actor: "SYSTEM",
+        actorUserId: null,
+        message: "Synthetic overdue request.",
+      })
+    );
+    await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+    const current = await getOwnedRequest(f.actor, f.request.id);
+    expect(current.deadlineAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(current.status).toBe("WAITING_FOR_BROKER");
+    expect((await listRequestEvents(f.actor, f.request.id)).items).toContainEqual(
+      expect.objectContaining({
+        type: "STATUS_CHANGE",
+        actorType: "SYSTEM",
+        fromStatus: "NO_RESPONSE",
+        toStatus: "WAITING_FOR_BROKER",
+      })
+    );
+  });
+
   it("keeps unmatched callback jobs unowned when a receipt requeues them", async () => {
     const f = await sent();
     const unmatched = await receipt(randomUUID());

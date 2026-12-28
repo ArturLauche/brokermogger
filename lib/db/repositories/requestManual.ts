@@ -255,12 +255,15 @@ export async function persistDeliveryReconciliation(
         lockExpiresAt: null,
       },
     });
+    const reconciledAt = new Date();
+    // Receipt lookup matches the initial submission and its ledger by exact time.
+    const sentAt = ledger.sentAt ?? ledger.dispatchStartedAt ?? reconciledAt;
     await tx.outboundEmail.update({
       where: { id: ledger.id },
       data: {
         dispatchState: accepted ? "ACCEPTED" : "CANCELLED",
         status: accepted ? "SENT" : "FAILED",
-        reconciledAt: new Date(),
+        reconciledAt,
         reconciledById: actor.userId,
         dispatchToken: null,
         reconciliationReferenceEnc:
@@ -271,9 +274,7 @@ export async function persistDeliveryReconciliation(
                 recordId: ledger.id,
               })
             : null,
-        ...(accepted
-          ? { sentAt: ledger.sentAt ?? ledger.dispatchStartedAt ?? new Date() }
-          : { failedAt: new Date() }),
+        ...(accepted ? { sentAt } : { failedAt: reconciledAt }),
         lastError: accepted
           ? null
           : "The account holder confirmed that the provider did not accept this message.",
@@ -283,11 +284,11 @@ export async function persistDeliveryReconciliation(
       await tx.removalRequest.update({
         where: { id: request.id },
         data: {
-          sentAt: ledger.sentAt ?? ledger.dispatchStartedAt ?? new Date(),
+          sentAt,
           ...(await calculateResponseTargetInTx(tx, {
             requestId: request.id,
             snapshotId: ledger.snapshotId,
-            dispatchedAt: ledger.sentAt ?? ledger.dispatchStartedAt ?? new Date(),
+            dispatchedAt: sentAt,
             simulated: ledger.provider !== "RESEND",
             timeZone: request.user.timezone,
           })),

@@ -4,11 +4,13 @@ import { classifyEmailWebhook } from "@/lib/jobs/datetime";
 import { deliveryPayloadSchema } from "@/lib/email/delivery";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import type { ClaimedJob, JobResult } from "@/lib/jobs/types";
+import { systemActor } from "@/lib/permissions/actor";
 import { canTransition } from "@/lib/requests/stateMachine";
 import { getWebhookPayload } from "./outboundEmail";
 import { lockJobLeaseInTx } from "./jobLease";
 import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
 import { calculateResponseTargetInTx } from "./responseTargets";
+import { replaceResponseTargetInTx } from "./requestReceipt";
 
 const precedence: Record<EmailStatus, number> = {
   QUEUED: 0,
@@ -204,21 +206,30 @@ export async function applyStoredDeliveryEvent(
       const originalMessage = request.deadlineSnapshotId
         ? current.snapshotId === request.deadlineSnapshotId
         : currentMessage;
-      if (advances && outcome === "delivered" && originalMessage && !request.deliveredAt)
+      if (advances && initialDelivery) {
+        const clock = await calculateResponseTargetInTx(tx, {
+          requestId: request.id,
+          snapshotId: current.snapshotId!,
+          providerDeliveredAt: at,
+          timeZone: request.deadlineTimezone ?? request.user.timezone,
+        });
+        status = await replaceResponseTargetInTx(
+          tx,
+          systemActor(job.id),
+          { ...request, status },
+          { ...clock, deliveredAt: at }
+        );
+      } else if (
+        advances &&
+        outcome === "delivered" &&
+        originalMessage &&
+        !request.deliveredAt
+      ) {
         await tx.removalRequest.update({
           where: { id: request.id },
-          data: {
-            deliveredAt: at,
-            ...(initialDelivery
-              ? await calculateResponseTargetInTx(tx, {
-                  requestId: request.id,
-                  snapshotId: current.snapshotId!,
-                  providerDeliveredAt: at,
-                  timeZone: request.deadlineTimezone ?? request.user.timezone,
-                })
-              : {}),
-          },
+          data: { deliveredAt: at },
         });
+      }
       if (advances)
         await appendRequestEventInTx(tx, {
           removalRequestId: request.id,

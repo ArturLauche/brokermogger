@@ -274,9 +274,9 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
   NO_RESPONSE: [
     {
       to: "WAITING_FOR_BROKER",
-      actors: ["USER"],
+      actors: ["USER", "SYSTEM"],
       description:
-        "A confirmed receipt correction moves the response target into the future",
+        "A recorded receipt or provider delivery changes the overdue response target",
     },
     {
       to: "FOLLOW_UP_SCHEDULED",
