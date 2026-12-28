@@ -73,6 +73,33 @@ describe("AvailabilityForm labels", () => {
 });
 
 describe("AvailabilityForm filter feedback", () => {
+  it("matches accented province names and keeps matching selections", async () => {
+    const user = userEvent.setup();
+    render(<AvailabilityForm />);
+    await selectAreaAndGoal(user, "CA-QC");
+    await user.type(screen.getByLabelText(SEARCH_LABEL), "Québec");
+    expect(screen.getByText("1 location shown")).toBeInTheDocument();
+    expect(screen.getByLabelText(AREA_LABEL)).toHaveValue("CA-QC");
+  });
+
+  it("clears an excluded location and its result even after clearing the filter", async () => {
+    const user = userEvent.setup();
+    mockUnavailable();
+    render(<AvailabilityForm />);
+    await selectAreaAndGoal(user);
+    await user.click(screen.getByRole("button", { name: "Check availability" }));
+    await screen.findByRole("heading", { name: UNAVAILABLE_HEADING });
+
+    const search = screen.getByLabelText(SEARCH_LABEL);
+    await user.type(search, "Canada");
+    expect(screen.getByLabelText(AREA_LABEL)).toHaveValue("");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.clear(search);
+    expect(screen.getByLabelText(AREA_LABEL)).toHaveValue("");
+    expect(screen.getByLabelText(GOAL_LABEL)).toHaveValue("ACCESS");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("shows visible non-live zero-match feedback associated with the select", async () => {
     const user = userEvent.setup();
     render(<AvailabilityForm />);
@@ -105,6 +132,32 @@ describe("AvailabilityForm filter feedback", () => {
 });
 
 describe("AvailabilityForm submission states", () => {
+  it("does not rule out a route when the scan stops before the end of the catalogue", async () => {
+    const user = userEvent.setup();
+    checkAvailability.mockResolvedValueOnce({
+      area: "DE",
+      type: "ACCESS",
+      kind: "ready",
+      jurisdiction: "Germany",
+      voluntary: false,
+      practice: false,
+      truncated: true,
+      choices: [
+        { type: "ACCESS", count: 0, reviewDue: 0, channelCounts: {}, examples: [] },
+      ],
+    });
+    render(<AvailabilityForm />);
+    await selectAreaAndGoal(user);
+    await user.click(screen.getByRole("button", { name: "Check availability" }));
+    expect(
+      await screen.findByText("No matches in the first part of the catalogue")
+    ).toBeVisible();
+    expect(
+      screen.queryByText("No reviewed route for this request")
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue with this goal" })).toBeVisible();
+  });
+
   it("announces the pending state in the single status region while the check runs", async () => {
     const user = userEvent.setup();
     let resolveCheck: (value: unknown) => void = () => {};
