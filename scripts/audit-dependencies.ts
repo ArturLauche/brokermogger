@@ -1,13 +1,19 @@
 #!/usr/bin/env tsx
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { evaluateDependencyAudit } from "./dependency-audit/policy";
 
+// Windows exposes npm as a .cmd shim, which spawnSync cannot run directly.
+// Use npm's own CLI under Node without introducing a shell or changing scanners.
+const cli = process.env.npm_execpath;
+const npmCli = cli && basename(cli) === "npm-cli.js" ? cli : undefined;
+const auditArgs = ["audit", "--json", "--audit-level=moderate", "--include=dev"];
 // Always run the full upstream scan at the existing moderate threshold. A
 // registry/network error or malformed report fails rather than looking clean.
 const scan = spawnSync(
-  "npm",
-  ["audit", "--json", "--audit-level=moderate", "--include=dev"],
+  npmCli ? process.execPath : "npm",
+  npmCli ? [npmCli, ...auditArgs] : auditArgs,
   {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

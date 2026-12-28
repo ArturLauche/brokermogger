@@ -405,6 +405,10 @@ test.describe("profile and household workflows", () => {
         page.getByRole("button", { name: "Mark read", exact: true })
       ).toBeVisible();
       await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+      // The filter navigates away, so wait for the dismissal to reach the server.
+      await expect(
+        page.getByRole("status").filter({ hasText: "Showing 0 active notifications" })
+      ).toBeVisible();
       await page.getByLabel("Show", { exact: true }).selectOption("dismissed");
       await page.getByRole("button", { name: "Apply filter" }).click();
       await page.getByRole("button", { name: "Restore", exact: true }).click();

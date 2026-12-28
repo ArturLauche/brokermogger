@@ -1,13 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  cpSync,
-  mkdtempSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPrismaClient } from "@/lib/db/createPrismaClient";
@@ -80,7 +74,8 @@ export async function rehearseMigration(
   } finally {
     await client.$disconnect();
     await testPrisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${name}" CASCADE`);
-    rmSync(directory, { recursive: true, force: true });
+    // A Prisma subprocess can briefly retain a handle to its working directory on Windows.
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
