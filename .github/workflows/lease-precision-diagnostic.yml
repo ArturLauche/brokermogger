@@ -1,0 +1,79 @@
+name: Disposable lease precision check
+on:
+  push:
+    branches: [dot/lease-precision-check-20261228]
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: luxor-ubuntu-medium-4c-8g
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lease_test
+          POSTGRES_PASSWORD: isolated_fixture_only
+          POSTGRES_DB: postgres
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U lease_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compare original and synchronized PostgreSQL fixtures
+        run: |
+          node <<'JS'
+          const {Client}=require('pg');
+          const cfg={host:'127.0.0.1',port:55433,database:'postgres',user:'lease_test',password:'isolated_fixture_only'};
+          const a=new Client(cfg),b=new Client(cfg);
+          const q=`UPDATE "BackgroundJob" AS job SET "lockExpiresAt"=GREATEST(lease."lockExpiresAt",lease."checkedAt"+'60 seconds'::interval), "updatedAt"=lease."checkedAt"
+          FROM (WITH locked AS MATERIALIZED (SELECT id,"attemptCount","lockExpiresAt" FROM "BackgroundJob" WHERE id=$1 AND "leaseToken"=$2 AND status='RUNNING' FOR UPDATE), checked AS MATERIALIZED (SELECT locked.*,clock_timestamp() AS "checkedAt" FROM locked) SELECT * FROM checked WHERE "lockExpiresAt">"checkedAt") AS lease WHERE job.id=lease.id`;
+          (async ()=>{
+            await a.connect(); await b.connect();
+            console.log((await a.query('SELECT version(), current_setting(\'TimeZone\') AS tz')).rows[0]);
+            await a.query(`CREATE TABLE "BackgroundJob"(id text PRIMARY KEY, "attemptCount" integer, "lockExpiresAt" timestamp(3), "updatedAt" timestamp(3), "leaseToken" text, status text)`);
+            await a.query(`INSERT INTO "BackgroundJob" VALUES ('synthetic',1,clock_timestamp(),'now','lease-token','RUNNING')`);
+            console.log('Timestamp(3) precision', (await a.query(`WITH samples AS MATERIALIZED (SELECT clock_timestamp()::timestamp AS t FROM generate_series(1,10000)) SELECT count(*) FILTER(WHERE s.t::timestamp(3)>s.t) AS future_rounded FROM samples s`)).rows[0]);
+            for(const mode of ['original','original-fast-commit','precise']) {
+              await a.query(mode==='original' ? 'SET synchronous_commit = on' : 'SET synchronous_commit = off');
+              let renewed=0;
+              for(let i=0;i<1000;i++){
+                await a.query(`UPDATE "BackgroundJob" SET "lockExpiresAt"=clock_timestamp()+'1 minute' WHERE id='synthetic'`);
+                await a.query('BEGIN');
+                await a.query(`SELECT id FROM "BackgroundJob" WHERE id='synthetic' FOR UPDATE`);
+                const w=b.query(q,['synthetic','lease-token']);
+                for(let j=0;;j++) {
+                  const res=await a.query('SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS blocked',[b.processID]);
+                  if(res.rows[0].blocked)break;
+                  if(j>=1000)throw Error('lock-wait synchronization failed');
+                }
+                const delay=mode==='precise'?"+ '2 milliseconds'::interval":"";
+                await a.query(`UPDATE "BackgroundJob" SET "lockExpiresAt"=clock_timestamp() ${delay} WHERE id='synthetic'`);
+                if(mode==='precise'){
+                  for(let j=0;;j++){
+                    const res=await a.query(`SELECT "lockExpiresAt"<=clock_timestamp() AS expired FROM "BackgroundJob" WHERE id='synthetic'`);
+                    if(res.rows[0].expired)break;
+                    if(j>=1000)throw Error('fixture never became expired');
+                  }
+                }
+                await a.query('COMMIT');
+                renewed+=(await w).rowCount;
+              }
+              console.log(JSON.stringify({mode,renewed,iterations:1000}));
+              if(mode==='precise'&&renewed)throw Error('renewed definitely expired lease');
+            }
+            await a.end();await b.end();
+          })().catch(err=>{console.error(err);process.exit(1);});
+          JS
