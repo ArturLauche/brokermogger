@@ -1,5 +1,5 @@
 import { systemActor } from "@/lib/permissions/actor";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { cancelJobRow, retryJobRow } from "@/lib/db/repositories/admin";
 import {
@@ -136,7 +136,19 @@ describe("fenced job leases", () => {
             ? heartbeatJob(job!)
             : markJobCompleted(job!, { message: "late" }, 1);
         await waitForBlockedTransaction(tx);
-        await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() WHERE id = ${job!.id}`;
+        // TIMESTAMP(3) rounds the sampled clock to milliseconds. Keep the
+        // row locked until the database confirms its stored expiry has passed.
+        await tx.$executeRaw`UPDATE "BackgroundJob" SET "lockExpiresAt" = clock_timestamp() + INTERVAL '2 milliseconds' WHERE id = ${job!.id}`;
+        await vi.waitFor(
+          async () => {
+            const [row] = await tx.$queryRaw<{ expired: boolean }[]>`
+              SELECT "lockExpiresAt" <= clock_timestamp() AS expired
+              FROM "BackgroundJob" WHERE id = ${job!.id}
+            `;
+            expect(row?.expired).toBe(true);
+          },
+          { timeout: 1_000 }
+        );
       });
       expect(await result).toBe(false);
       expect(await testPrisma.backgroundJobLog.count({ where: { jobId: job!.id } })).toBe(
