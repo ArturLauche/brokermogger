@@ -1,6 +1,6 @@
 # Brokermogger Catalogue Coverage Report
 
-Generated: 2026-12-18T16:27:52.428Z
+Generated: 2026-12-27T16:27:37.611Z
 
 ## Summary Metrics
 
@@ -55,11 +55,11 @@ Generated: 2026-12-18T16:27:52.428Z
 | GB       | Yes     | Yes    |               2 |                  13 |                        7 |
 | CH       | Yes     | Yes    |               2 |                  13 |                        7 |
 | US-CA    | Yes     | Yes    |               4 |                  18 |                        5 |
-| US-CO    | Yes     | Yes    |               2 |                  17 |                        5 |
-| US-CT    | Yes     | Yes    |               3 |                  17 |                        5 |
-| US-VA    | Yes     | Yes    |               2 |                  17 |                        5 |
-| US-TX    | Yes     | Yes    |               2 |                  17 |                        5 |
-| US-OTHER | Yes     | Yes    |               1 |                  17 |                        2 |
+| US-CO    | Yes     | Yes    |               2 |                  16 |                        5 |
+| US-CT    | Yes     | Yes    |               2 |                  16 |                        5 |
+| US-VA    | Yes     | Yes    |               2 |                  16 |                        5 |
+| US-TX    | Yes     | Yes    |               2 |                  16 |                        5 |
+| US-OTHER | Yes     | Yes    |               1 |                  16 |                        2 |
 | CA       | Yes     | Yes    |               2 |                   9 |                        3 |
 | CA-QC    | Yes     | Yes    |               1 |                   9 |                        5 |
 | CA-AB    | Yes     | Yes    |               1 |                   9 |                        3 |
@@ -80,29 +80,29 @@ Generated: 2026-12-18T16:27:52.428Z
 | Code     | Name                               | Active | Rules | Active real brokers | Supported types                                                                   | Actionable types (no SMTP)                                                        |
 | -------- | ---------------------------------- | ------ | ----: | ------------------: | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | US-CA    | California                         | Yes    |     4 |                  18 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-OTHER | United States — voluntary requests | Yes    |     1 |                  17 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
-| US-CO    | Colorado                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-CT    | Connecticut                        | Yes    |     3 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-DE    | Delaware                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-FL    | Florida                            | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-IN    | Indiana                            | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-IA    | Iowa                               | Yes    |     2 |                  17 | DELETION, ACCESS, OPT_OUT, SUPPRESSION                                            | DELETION, ACCESS, OPT_OUT, SUPPRESSION                                            |
-| US-KY    | Kentucky                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-MD    | Maryland                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-MN    | Minnesota                          | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-MT    | Montana                            | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-NE    | Nebraska                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-NH    | New Hampshire                      | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-NJ    | New Jersey                         | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-OR    | Oregon                             | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-RI    | Rhode Island                       | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-TN    | Tennessee                          | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-TX    | Texas                              | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-UT    | Utah                               | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-VA    | Virginia                           | Yes    |     2 |                  17 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
-| US-AL    | Alabama                            | Yes    |     1 |                  17 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
-| US-LA    | Louisiana                          | Yes    |     1 |                  17 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
-| US-OK    | Oklahoma                           | Yes    |     1 |                  17 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
+| US-OTHER | United States — voluntary requests | Yes    |     1 |                  16 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
+| US-CO    | Colorado                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-CT    | Connecticut                        | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-DE    | Delaware                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-FL    | Florida                            | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-IN    | Indiana                            | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-IA    | Iowa                               | Yes    |     2 |                  16 | DELETION, ACCESS, OPT_OUT, SUPPRESSION                                            | DELETION, ACCESS, OPT_OUT, SUPPRESSION                                            |
+| US-KY    | Kentucky                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-MD    | Maryland                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-MN    | Minnesota                          | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-MT    | Montana                            | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-NE    | Nebraska                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-NH    | New Hampshire                      | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-NJ    | New Jersey                         | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-OR    | Oregon                             | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-RI    | Rhode Island                       | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-TN    | Tennessee                          | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-TX    | Texas                              | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-UT    | Utah                               | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-VA    | Virginia                           | Yes    |     2 |                  16 | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                | DELETION, ACCESS, CORRECTION, OPT_OUT, SUPPRESSION                                |
+| US-AL    | Alabama                            | Yes    |     1 |                  16 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
+| US-LA    | Louisiana                          | Yes    |     1 |                  16 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
+| US-OK    | Oklahoma                           | Yes    |     1 |                  16 | OPT_OUT, SUPPRESSION                                                              | OPT_OUT, SUPPRESSION                                                              |
 | AT       | Austria                            | Yes    |     2 |                  13 | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL |
 | BE       | Belgium                            | Yes    |     2 |                  13 | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL |
 | BG       | Bulgaria                           | Yes    |     2 |                  13 | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL | DELETION, ACCESS, CORRECTION, OBJECTION, OPT_OUT, SUPPRESSION, CONSENT_WITHDRAWAL |
