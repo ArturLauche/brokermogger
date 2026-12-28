@@ -1,6 +1,12 @@
 /**
  * User-facing privacy report payload. Pure: no I/O.
  */
+import { NEEDS_USER_ACTION_STATUSES } from "@/lib/requests/stateMachine";
+
+export const REPORT_ACTION_STATUSES: ReadonlySet<string> = new Set(
+  NEEDS_USER_ACTION_STATUSES
+);
+
 export interface ReportRequestRow {
   id: string;
   brokerName: string;
@@ -70,14 +76,7 @@ export function buildReportPayload(input: {
     ],
     requests: input.requests,
     openActions: input.requests
-      .filter((row) =>
-        [
-          "AWAITING_USER_APPROVAL",
-          "MANUAL_REVIEW_REQUIRED",
-          "NEEDS_USER_ACTION",
-          "BROKER_REQUESTED_VERIFICATION",
-        ].includes(row.status)
-      )
+      .filter((row) => REPORT_ACTION_STATUSES.has(row.status))
       .map(
         (row) => `${row.brokerName}: ${row.status.replaceAll("_", " ").toLowerCase()}`
       ),

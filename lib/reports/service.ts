@@ -22,7 +22,13 @@ import { parseJobPayload } from "@/lib/jobs/payloads";
 import { requirePermission } from "@/lib/permissions/policy";
 import { systemActor, type ActorContext } from "@/lib/permissions/actor";
 import { purgePrivateFile, storePrivateFile } from "@/lib/storage/privateFiles";
-import { buildReportPayload, reportToJson, type ReportRequestRow } from "./build";
+import { MAX_REPORT_REQUESTS } from "./limits";
+import {
+  buildReportPayload,
+  REPORT_ACTION_STATUSES,
+  reportToJson,
+  type ReportRequestRow,
+} from "./build";
 
 export async function requestReport(actor: ActorContext, input: unknown) {
   const report = await createOwnedReport(actor, input);
@@ -67,14 +73,6 @@ export async function downloadReport(actor: ActorContext, id: string) {
     filename: `brokermogger-report-${report.dateFrom.toISOString().slice(0, 10)}-${report.dateTo.toISOString().slice(0, 10)}.${report.format.toLowerCase()}`,
   };
 }
-
-const MAX_REPORT_REQUESTS = 25_000;
-const OPEN_ACTION_STATUSES = new Set([
-  "AWAITING_USER_APPROVAL",
-  "MANUAL_REVIEW_REQUIRED",
-  "NEEDS_USER_ACTION",
-  "BROKER_REQUESTED_VERIFICATION",
-]);
 
 function yieldEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
@@ -201,7 +199,7 @@ async function streamPdfReport(
         requestCount += 1;
         if (row.status === "COMPLETED") completedCount += 1;
         if (row.contactedAt) brokersContacted.add(row.brokerName);
-        if (OPEN_ACTION_STATUSES.has(row.status)) openActionsCount += 1;
+        if (REPORT_ACTION_STATUSES.has(row.status)) openActionsCount += 1;
 
         setFontSize(11);
         doc.text(

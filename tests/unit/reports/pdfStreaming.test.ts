@@ -89,6 +89,25 @@ afterEach(() => {
 });
 
 describe("PDF report streaming", () => {
+  it("counts the same unresolved statuses as the JSON report", async () => {
+    const statuses = [
+      "REJECTED",
+      "ESCALATION_RECOMMENDED",
+      "PARTIALLY_COMPLETED",
+      "SENT",
+      "CLOSED",
+    ];
+    mocks.loadReportPage.mockResolvedValueOnce(
+      statuses.map((status, index) => ({ ...makeRow(index), status }))
+    );
+    await renderReportForJob(makeJob());
+    expect(mocks.publishReportFile).toHaveBeenCalledWith(
+      expect.anything(),
+      "file_1",
+      expect.objectContaining({ openActions: 3 })
+    );
+  });
+
   it("fails and stores nothing when the next database page rejects", async () => {
     const job = makeJob();
     const error = new Error("Report page could not be loaded");

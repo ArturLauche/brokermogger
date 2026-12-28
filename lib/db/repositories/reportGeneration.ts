@@ -168,7 +168,8 @@ export async function publishReportFile(
         generatedAt: new Date(),
         summary,
         processedRequests: summary.requests,
-        totalRequests: summary.requests,
+        // Keep the matched count even when the in-memory renderer hit its cap.
+        totalRequests: Math.max(report.totalRequests, summary.requests),
         generationLeaseToken: null,
         error: null,
       },
