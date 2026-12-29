@@ -25,6 +25,12 @@ function targetKey(deadline: Date, revision: number) {
   return deadline.toISOString() + (revision === 0 ? "" : `:r${revision}`);
 }
 
+export function followUpLimitKey(requestId: string, count: number, revision: number) {
+  return (
+    `follow-up-limit:${requestId}:${count}` + (revision === 0 ? "" : `:r${revision}`)
+  );
+}
+
 export function deadlineWarningKey(requestId: string, deadline: Date, revision: number) {
   return `deadline-warning:${requestId}:${targetKey(deadline, revision)}`;
 }

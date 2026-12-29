@@ -3,6 +3,7 @@ import type { Prisma, Report } from "@prisma/client";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ClaimedJob } from "@/lib/jobs/types";
 import { AppError } from "@/lib/core/errors";
+import { calendarDateIntervals } from "@/lib/format/calendar";
 import { reportWithOwnedLinks } from "./reportScope";
 import { lockJobLeaseInTx } from "./jobLease";
 import { createNotificationInTx } from "./notifications";
@@ -31,16 +32,28 @@ async function currentReport(tx: PrismaTransaction, job: ReportJob) {
   });
 }
 function sourceWhere(report: Report): Prisma.RemovalRequestWhereInput {
-  return {
+  const scope = {
     userId: report.userId,
     deletedAt: null,
     profile: { ownerUserId: report.userId, deletedAt: null },
     ...(report.profileId ? { profileId: report.profileId } : {}),
-    createdAt: {
-      gte: report.rangeStartAt,
-      lt: report.rangeEndAt,
-      lte: report.sourceCutoffAt!,
-    },
+    createdAt: { lte: report.sourceCutoffAt! },
+  };
+  if (report.timeZone !== "UTC") {
+    // At a historical rollback the local dates may form disjoint ranges.
+    // Rebuild those from the recorded zone, even for jobs queued pre-fix.
+    const intervals = calendarDateIntervals(
+      report.dateFrom.toISOString().slice(0, 10),
+      report.dateTo.toISOString().slice(0, 10),
+      report.timeZone
+    );
+    if (intervals.length > 1)
+      return { ...scope, OR: intervals.map((createdAt) => ({ createdAt })) };
+  }
+  // The common case keeps the original indexed, captured bounds.
+  return {
+    ...scope,
+    createdAt: { ...scope.createdAt, gte: report.rangeStartAt, lt: report.rangeEndAt },
   };
 }
 export async function beginReportGeneration(job: ReportJob) {
@@ -168,7 +181,8 @@ export async function publishReportFile(
         generatedAt: new Date(),
         summary,
         processedRequests: summary.requests,
-        totalRequests: summary.requests,
+        // Keep the matched count even when the in-memory renderer hit its cap.
+        totalRequests: Math.max(report.totalRequests, summary.requests),
         generationLeaseToken: null,
         error: null,
       },

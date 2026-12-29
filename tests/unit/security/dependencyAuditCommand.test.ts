@@ -52,6 +52,7 @@ it("warns in CI before expiry while still blocking at the deadline", async () =>
 });
 
 it("bounds a stalled scanner and fails closed without trusting partial output", async () => {
+  vi.stubEnv("npm_execpath", undefined);
   process.exitCode = undefined;
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const error = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -69,6 +70,25 @@ it("bounds a stalled scanner and fails closed without trusting partial output", 
   );
   expect(process.exitCode).toBe(1);
   expect(error).toHaveBeenCalledWith(expect.stringContaining("could not be verified"));
+});
+
+it("runs the npm CLI directly even when its path contains spaces", async () => {
+  const cli = "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js";
+  vi.stubEnv("npm_execpath", cli);
+  process.exitCode = undefined;
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  scanner.mockReturnValue({
+    status: 0,
+    signal: null,
+    stdout: JSON.stringify({ vulnerabilities: {} }),
+  });
+  await import("@/scripts/audit-dependencies");
+  expect(scanner).toHaveBeenLastCalledWith(
+    process.execPath,
+    [cli, "audit", "--json", "--audit-level=moderate", "--include=dev"],
+    expect.objectContaining({ timeout: 300_000, killSignal: "SIGKILL" })
+  );
+  expect(process.exitCode).toBeUndefined();
 });
 
 it("blocks an unreviewed development advisory even in a production environment", async () => {

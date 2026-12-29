@@ -93,7 +93,12 @@ export async function regenerateRequestDraft(
         : request.includedIdentifierIds,
       ...(postalReply ? { replyContactId: postalReplyChoice(postalReply) } : {}),
     },
-    { id: request.id, reference: request.externalReference, postalReply }
+    {
+      id: request.id,
+      reference: request.externalReference,
+      locale: previous?.locale,
+      postalReply,
+    }
   );
   if (!draft)
     throw new AppError({

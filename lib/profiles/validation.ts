@@ -25,6 +25,16 @@ export const profileInputSchema = z
         path: ["region"],
         message: "Select a US state or the District of Columbia.",
       });
+    if (
+      input.countryCode === "CA" &&
+      input.region &&
+      !normalizeCanadaProvince(input.region)
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["region"],
+        message: "Select a Canadian province or territory, or leave it blank.",
+      });
   })
   .transform((input) => {
     const legalName = sanitiseText(input.legalName, {
@@ -46,10 +56,7 @@ export const profileInputSchema = z
         input.countryCode === "US"
           ? normalizeUsState(input.region ?? "")
           : input.countryCode === "CA"
-            ? (normalizeCanadaProvince(input.region ?? "") ??
-              (input.region
-                ? sanitiseText(input.region, { fieldName: "region", maxLength: 80 })
-                : null))
+            ? normalizeCanadaProvince(input.region ?? "")
             : input.region
               ? sanitiseText(input.region, { fieldName: "region", maxLength: 80 })
               : null,

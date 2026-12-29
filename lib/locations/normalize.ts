@@ -42,6 +42,7 @@ import {
   stripInvisible,
 } from "@/lib/security/sanitize";
 import {
+  findCountry,
   getRegistry,
   type CountryEntry,
   type NormalizeIssue,
@@ -75,7 +76,7 @@ function cleanInput(value: string): string {
 }
 
 /** Case-insensitive, accent-folded comparison key (NFD + combining-mark strip). */
-function fold(value: string): string {
+export function foldLocationText(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -83,12 +84,13 @@ function fold(value: string): string {
 }
 
 function matchCountry(cleaned: string): CountryEntry | null {
-  const upper = cleaned.toUpperCase();
-  const folded = fold(cleaned);
+  const byCode = findCountry(cleaned);
+  if (byCode) return byCode;
+  const folded = foldLocationText(cleaned);
   for (const country of getRegistry().countries) {
-    if (country.code === upper || country.alpha3 === upper) return country;
-    if (fold(country.name) === folded) return country;
-    if (country.aliases.some((alias) => fold(alias) === folded)) return country;
+    if (foldLocationText(country.name) === folded) return country;
+    if (country.aliases.some((alias) => foldLocationText(alias) === folded))
+      return country;
   }
   return null;
 }
@@ -98,11 +100,12 @@ function matchSubdivision(
   cleaned: string
 ): SubdivisionEntry | null {
   const upper = cleaned.toUpperCase();
-  const folded = fold(cleaned);
+  const folded = foldLocationText(cleaned);
   for (const subdivision of country.subdivisions) {
     if (subdivision.code === upper) return subdivision;
-    if (fold(subdivision.name) === folded) return subdivision;
-    if (subdivision.aliases.some((alias) => fold(alias) === folded)) return subdivision;
+    if (foldLocationText(subdivision.name) === folded) return subdivision;
+    if (subdivision.aliases.some((alias) => foldLocationText(alias) === folded))
+      return subdivision;
   }
   return null;
 }

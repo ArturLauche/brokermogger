@@ -1,4 +1,6 @@
 /** Location input vocabulary; availability of a legal rule is resolved separately. */
+import { normalizeLocation } from "@/lib/locations/normalize";
+
 export const US_STATES = {
   AL: "Alabama",
   AK: "Alaska",
@@ -72,27 +74,14 @@ export const CA_PROVINCES = {
 export type CanadaProvinceCode = keyof typeof CA_PROVINCES;
 
 export function normalizeCanadaProvince(value: string): CanadaProvinceCode | null {
-  const candidate = value
-    .trim()
-    .toLowerCase()
-    .replace(/^ca[- ]/, "");
-  return (
-    (Object.entries(CA_PROVINCES).find(
-      ([code, name]) =>
-        candidate === code.toLowerCase() || candidate === name.toLowerCase()
-    )?.[0] as CanadaProvinceCode | undefined) ?? null
-  );
+  const result = normalizeLocation({ countryCode: "CA", region: value });
+  const region = result.ok ? result.value.region : null;
+  return region && Object.hasOwn(CA_PROVINCES, region)
+    ? (region as CanadaProvinceCode)
+    : null;
 }
 
 export function normalizeUsState(value: string): string | null {
-  const candidate = value
-    .trim()
-    .toLowerCase()
-    .replace(/^us[- ]/, "");
-  return (
-    Object.entries(US_STATES).find(
-      ([code, name]) =>
-        candidate === code.toLowerCase() || candidate === name.toLowerCase()
-    )?.[0] ?? null
-  );
+  const result = normalizeLocation({ countryCode: "US", region: value });
+  return result.ok ? result.value.region : null;
 }

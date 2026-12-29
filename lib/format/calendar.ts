@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ValidationError } from "@/lib/core/errors";
-import { createCalendarDateFormatter } from "./datetime";
+
+const DAY_MS = 86_400_000;
 
 export const calendarDateSchema = z.iso
   .date()
@@ -9,25 +10,76 @@ export const calendarDateSchema = z.iso
     "Enter a date between the years 1000 and 9998."
   );
 
-/** Earliest instant in a local day, including missing or repeated midnight offsets. */
-export function startOfCalendarDay(day: string, timeZone: string): Date {
+function utcMidnight(day: string) {
   if (!calendarDateSchema.safeParse(day).success)
     throw new ValidationError("Enter a valid calendar date.");
-  const utc = Date.parse(`${day}T00:00:00Z`);
-  const formatDate = createCalendarDateFormatter(timeZone);
-  let low = utc - 2 * 86_400_000;
-  let high = utc + 2 * 86_400_000;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (formatDate(new Date(middle)) < day) low = middle + 1;
-    else high = middle;
-  }
-  const result = new Date(low);
-  if (formatDate(result) !== day)
-    throw new ValidationError(
-      "This calendar date does not exist in the account timezone."
+  return Date.parse(`${day}T00:00:00Z`);
+}
+
+/** UTC instants at which the local date crosses a calendar boundary. */
+function calendarBoundaries(timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hourCycle: "h23",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+  const localTime = (instant: number) => {
+    const parts = formatter.formatToParts(instant);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+    return Date.UTC(
+      part("year"),
+      part("month") - 1,
+      part("day"),
+      part("hour"),
+      part("minute"),
+      part("second")
     );
-  return result;
+  };
+
+  return (utc: number, allowSkipped = false): [number, ...number[]] => {
+    // All IANA UTC offsets are shorter than a day. Across this two-day window
+    // there is at most one tzdb offset transition. Search offsets, not dates:
+    // a local date can appear for just one minute and then disappear again.
+    const low = utc - DAY_MS;
+    const high = utc + DAY_MS;
+    const before = localTime(low) - low;
+    const after = localTime(high) - high;
+    const firstMidnight = utc - before;
+    let crossings: [number, ...number[]] = [firstMidnight];
+    if (before !== after) {
+      // tzdb transition instants and historical offsets have second precision.
+      let left = low / 1000;
+      let right = high / 1000;
+      while (right - left > 1) {
+        const mid = Math.floor((left + right) / 2);
+        if (localTime(mid * 1000) - mid * 1000 === before) left = mid;
+        else right = mid;
+      }
+      const transition = right * 1000;
+      const secondMidnight = utc - after;
+      if (firstMidnight >= transition) {
+        // Midnight lies after the change, or falls in a forward gap.
+        crossings = [Math.max(transition, secondMidnight)];
+      } else if (secondMidnight > transition) {
+        crossings = [firstMidnight, transition, secondMidnight];
+      }
+    }
+    if (!allowSkipped && localTime(crossings[0]) >= utc + DAY_MS)
+      throw new ValidationError(
+        "This calendar date does not exist in the account timezone."
+      );
+    return crossings;
+  };
+}
+
+/** Earliest instant in a local day, including missing or repeated midnight offsets. */
+export function startOfCalendarDay(day: string, timeZone: string): Date {
+  return new Date(calendarBoundaries(timeZone)(utcMidnight(day))[0]);
 }
 
 export function addCalendarDays(day: string, amount: number): string {
@@ -35,7 +87,7 @@ export function addCalendarDays(day: string, amount: number): string {
     throw new ValidationError("Enter a valid calendar date and whole-day interval.");
   const value = new Date(`${day}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + amount);
-  const result = value.toISOString().slice(0, 10);
+  const result = Number.isFinite(value.getTime()) ? value.toISOString().slice(0, 10) : "";
   if (!calendarDateSchema.safeParse(result).success)
     throw new ValidationError(
       "The calculated date is outside the supported calendar range."
@@ -43,22 +95,35 @@ export function addCalendarDays(day: string, amount: number): string {
   return result;
 }
 
-/** Inclusive dates become a half-open interval of real instants, not fixed 24-hour days. */
-export function calendarDateRange(from: string, to: string, timeZone: string) {
+function rangeBoundaries(from: string, to: string, timeZone: string) {
   if (from > to) {
     throw new ValidationError("The start date must be on or before the end date.");
   }
-  const rangeStartAt = startOfCalendarDay(from, timeZone);
-  let next = addCalendarDays(to, 1);
-  for (let skipped = 0; skipped < 3; skipped += 1) {
-    try {
-      return { rangeStartAt, rangeEndAt: startOfCalendarDay(next, timeZone) };
-    } catch (error) {
-      if (!(error instanceof ValidationError)) throw error;
-      next = addCalendarDays(next, 1);
-    }
+  const boundary = calendarBoundaries(timeZone);
+  const start = boundary(utcMidnight(from));
+  const lastDay = utcMidnight(to);
+  // Both dates the user picked must exist, even if the next midnight was skipped.
+  if (from !== to) boundary(lastDay);
+  return { start, end: boundary(lastDay + DAY_MS, true) };
+}
+
+/** First crossings, as used for point-in-time deadlines. */
+export function calendarDateRange(from: string, to: string, timeZone: string) {
+  const { start, end } = rangeBoundaries(from, to, timeZone);
+  return { rangeStartAt: new Date(start[0]), rangeEndAt: new Date(end[0]) };
+}
+
+/** Exact half-open UTC intervals for inclusive local dates; usually just one. */
+export function calendarDateIntervals(from: string, to: string, timeZone: string) {
+  const { start, end } = rangeBoundaries(from, to, timeZone);
+  // Membership toggles each time either boundary is crossed. Pairing those
+  // crossings excludes a neighboring day even when midnight is crossed twice.
+  const edges = [...start, ...end].sort((a, b) => a - b);
+  const intervals: { gte: Date; lt: Date }[] = [];
+  for (let i = 0; i < edges.length; i += 2) {
+    const low = edges[i]!;
+    const high = edges[i + 1]!;
+    if (low < high) intervals.push({ gte: new Date(low), lt: new Date(high) });
   }
-  throw new ValidationError(
-    "This date range cannot be represented in the account timezone."
-  );
+  return intervals;
 }

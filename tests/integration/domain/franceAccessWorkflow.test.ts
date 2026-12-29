@@ -4,9 +4,19 @@ import { describe, expect, it } from "vitest";
 import { checkAvailability } from "@/app/availability/actions";
 import { applyCatalogueInstall, resolveCatalogueTarget } from "@/lib/catalogue/install";
 import { findPublishedTemplate } from "@/lib/db/repositories/catalog";
+import { claimDueJobs } from "@/lib/db/repositories/jobs";
 import { saveOnboardingRecord } from "@/lib/db/repositories/onboarding";
 import { getOwnedRequest } from "@/lib/db/repositories/requests";
-import { generateRequests } from "@/lib/requests/lifecycle";
+import { dateInTimeZone } from "@/lib/format/datetime";
+import { createJobHandlers } from "@/lib/jobs/handlers";
+import { runClaimedJob } from "@/lib/jobs/queue";
+import { regenerateRequestDraft } from "@/lib/requests/editing";
+import {
+  approveRequest,
+  generateRequests,
+  prepareFollowUp,
+} from "@/lib/requests/lifecycle";
+import { recordManualSubmission } from "@/lib/requests/manual";
 import { testActor } from "../../helpers/actor";
 import { testPrisma } from "../../helpers/db";
 import { TEST_DATABASE_URL } from "../../setup/integration-env";
@@ -102,6 +112,63 @@ describe("France ACCESS end-to-end catalogue workflow", () => {
     expect(frRequest.sentAt).toBeNull();
     expect(frRequest.snapshots[0]!.body).toMatch(/Madame, Monsieur/i);
     expect(frRequest.snapshots[0]!.body).not.toMatch(/Szanowni/);
+
+    const replacement = await regenerateRequestDraft(
+      actor,
+      frRequest.id,
+      frRequest.currentSnapshotId!
+    );
+    const regenerated = await getOwnedRequest(actor, frRequest.id);
+    expect(replacement.snapshotId).not.toBe(frRequest.currentSnapshotId);
+    expect(regenerated.snapshots[0]).toMatchObject({
+      locale: "fr",
+      templateVersionId: frenchTpl!.version.id,
+      body: expect.stringMatching(/Madame, Monsieur/i),
+    });
+    expect(regenerated.approvedSnapshotId).toBeNull();
+
+    await approveRequest(actor, {
+      requestId: regenerated.id,
+      envelopeHash: regenerated.snapshots[0]!.envelopeHash,
+      confirmationAccepted: true,
+    });
+    await recordManualSubmission(actor, {
+      requestId: regenerated.id,
+      snapshotId: replacement.snapshotId,
+      submittedOn: dateInTimeZone(new Date(), user.timezone),
+      receivedOn: null,
+      evidenceFileId: null,
+      confirmationAccepted: true,
+    });
+    await testPrisma.requestTemplate.create({
+      data: {
+        key: "operator.follow-up.fr",
+        name: "French follow-up",
+        requestType: "FOLLOW_UP",
+        createdById: user.id,
+        versions: {
+          create: {
+            version: 1,
+            locale: "fr",
+            status: "PUBLISHED",
+            subjectTemplate: "Relance {{request.reference}}",
+            bodyTemplate:
+              "Madame, Monsieur, merci de confirmer la réception de ma demande.",
+            checksum: "f".repeat(64),
+          },
+        },
+      },
+    });
+    await prepareFollowUp(actor, regenerated.id);
+    const [job] = await claimDueJobs("french-follow-up", 1);
+    expect(job?.type).toBe("PREPARE_FOLLOW_UP");
+    await runClaimedJob(job!, createJobHandlers());
+    const followUp = await getOwnedRequest(actor, regenerated.id);
+    expect(followUp.snapshots[0]).toMatchObject({
+      locale: "fr",
+      subject: `Relance ${frRequest.externalReference}`,
+    });
+    expect(followUp.approvedSnapshotId).toBeNull();
 
     // Unverified drafts (e.g. epsilon) remain blocked from preparation
     const unverifiedDraft = await testPrisma.broker.findUniqueOrThrow({

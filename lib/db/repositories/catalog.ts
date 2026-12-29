@@ -564,7 +564,12 @@ export async function suggestedRequestType(
   initial: InitialBrokerContext,
   mode: BrokerChoiceMode = "recommended"
 ) {
-  const { choices } = await availableBrokerChoices(initial, mode);
+  return suggestFromAvailability(await availableBrokerChoices(initial, mode));
+}
+
+export function suggestFromAvailability({
+  choices,
+}: Awaited<ReturnType<typeof availableBrokerChoices>>) {
   return (
     choices.find((row) => row.count > row.reviewDue)?.type ??
     choices.find((row) => row.count > 0)?.type

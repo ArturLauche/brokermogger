@@ -92,6 +92,15 @@ test("checks routes before identity, resumes the goal and rechecks recipients an
     await expect(page.getByRole("status")).toContainText("reviewed routes available");
     await expect(page.getByRole("list", { name: "Reviewed routes" })).toBeVisible();
     await expect(page.locator("input[type=email]")).toHaveCount(0);
+    const filter = page.getByLabel("Find your region");
+    const area = page.getByLabel("Country, US state, or Canadian province");
+    await filter.fill("Québec");
+    await expect(area).toHaveValue("");
+    await expect(page.getByRole("status")).toBeEmpty();
+    await expect(area.locator('option[value="CA-QC"]')).toHaveCount(1);
+    await filter.clear();
+    await expect(area).toHaveValue("");
+    await area.selectOption("US-CA");
     expect(new URL(page.url()).search).toBe("");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
@@ -395,6 +404,7 @@ test("uses eligible request types for broker detail links and legacy bookmarks",
 test("recommends only compatible routes and reconciles selections across request and residence changes", async ({
   page,
 }) => {
+  test.slow(true, "Seeds over 300 brokers and checks pagination in two jurisdictions.");
   const marker = `Synthetic choice ${randomUUID().slice(0, 8)}`;
   const db = new PrismaClient();
   const [germany, california] = await Promise.all(
@@ -531,6 +541,16 @@ test("recommends only compatible routes and reconciles selections across request
     await page.getByLabel("Country of residence").selectOption("DE");
     await page.getByRole("button", { name: "Finish setup" }).click();
     await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto("/onboarding?type=DELETION&mode=practice");
+    const practiceWays = page.getByRole("region", { name: "Ways you can use" });
+    await expect(practiceWays).toContainText("practice routes");
+    await expect(practiceWays).not.toContainText("reviewed routes");
+    await practiceWays.getByRole("link", { name: "Ask for deletion" }).click();
+    await expect(page).toHaveURL(/\/requests\/new\?type=DELETION&mode=practice/);
+    await expect(page.getByRole("region", { name: "Ways you can use" })).toContainText(
+      "practice routes"
+    );
 
     await page.goto("/brokers");
     const search = page.getByLabel("Broker, brand, or domain", { exact: true });

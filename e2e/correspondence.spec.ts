@@ -18,6 +18,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   page,
   baseURL,
 }) => {
+  test.slow(true, "Covers two follow-ups, reply review, reports and account export.");
   expect(["localhost", "127.0.0.1", "[::1]"]).toContain(new URL(baseURL!).hostname);
   const url = new URL(process.env.DATABASE_URL!);
   expect(url.pathname).toMatch(/_test$/);
@@ -241,7 +242,8 @@ test("edits and approves a manual request, records submission, then confirms a r
     await page.unrouteAll({ behavior: "wait" });
   }
   await processFollowUp(requestId);
-  await page.getByRole("button", { name: "Refresh status" }).click();
+  // Automatic polling may already have replaced the pending status and its button.
+  await page.reload();
   await expect(page.getByRole("link", { name: "Review", exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Submit manually", exact: true })
@@ -265,7 +267,7 @@ test("edits and approves a manual request, records submission, then confirms a r
     page.getByRole("heading", { name: "Final reminder being prepared", exact: true })
   ).toBeVisible();
   await processFollowUp(requestId, false, 2);
-  await page.getByRole("button", { name: "Refresh status" }).click();
+  await page.reload();
   await page.getByRole("link", { name: "Review", exact: true }).click();
   await page
     .getByText("Reveal the exact message (contains personal data)", { exact: true })
@@ -417,8 +419,8 @@ test("edits and approves a manual request, records submission, then confirms a r
     queuedReport.getByRole("button", { name: "Cancel generation" })
   ).toBeVisible();
   await processReport(reportId);
-  await page.getByRole("button", { name: "Refresh status" }).click();
-  await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
+  await page.reload();
+  await expect(queuedReport.getByRole("link", { name: "Download JSON" })).toBeVisible();
   const response = await page.request.get(`/api/reports/${reportId}/download`);
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toContain("no-store");
@@ -451,7 +453,7 @@ test("edits and approves a manual request, records submission, then confirms a r
   await expect(page).toHaveURL(/exports\?queued=/);
   const exportId = new URL(page.url()).searchParams.get("queued")!;
   await processExport(exportId);
-  await page.getByRole("button", { name: "Refresh status" }).click();
+  await page.reload();
   await expect(page.getByRole("link", { name: "Download sensitive JSON" })).toBeVisible();
   const sensitive = await page.request.get(`/api/account/exports/${exportId}/download`);
   expect(sensitive.status()).toBe(200);

@@ -5,9 +5,9 @@ import { DETAIL_NAMES, DetailDialog } from "./detail-dialog";
 import type { DetailKind } from "./actions";
 import {
   useActionState,
+  useCallback,
   useOptimistic,
   useState,
-  useSyncExternalStore,
   useTransition,
 } from "react";
 import Link from "next/link";
@@ -45,8 +45,6 @@ import {
   type WorkflowState,
 } from "./actions";
 import { ListNavigation } from "@/components/common/list-navigation";
-
-const subscribeHydration = () => () => {};
 
 export function WorkflowForm({
   initial,
@@ -108,11 +106,10 @@ export function WorkflowForm({
     initial.identifierIds.split(",").filter(Boolean)
   );
   const [identifierChoices, setIdentifierChoices] = useState<Record<string, boolean>>({});
-  const [postalSelection, setPostalSelection] = useState<{
-    brokerId: string;
-    matching: string;
-    reply: string;
-  }>();
+  const [postalReplyId, setPostalReplyId] = useState("");
+  const attachPostalReply = useCallback((select: HTMLSelectElement | null) => {
+    if (select) setPostalReplyId(select.value);
+  }, []);
   // A directory refresh is not a new deep link. Preserve even an explicit
   // empty selection, and remember the route each checkmark actually referred to.
   const snapshot = (ids: string[], notice: string | null = null) => ({
@@ -169,11 +166,6 @@ export function WorkflowForm({
     );
   }
   const scopedRoute = selectedRoutes[0]?.postalRightMatchingDetail;
-  const scopedBrokerId = selectedBrokers[0] ?? "";
-  const postalChoices =
-    postalSelection?.brokerId === scopedBrokerId
-      ? postalSelection
-      : { brokerId: scopedBrokerId, matching: "", reply: "" };
   const postalAddressRequired = selectedRoutes.some(
     (broker) => broker.postalMatchingAddressRequired
   );
@@ -186,15 +178,12 @@ export function WorkflowForm({
     ({ type }) =>
       type === "POSTAL_ADDRESS" || (scopedRoute === "companyName" && type === "EMAIL")
   );
-  const chosenReply = replyOptions.find(({ id }) => id === postalChoices.reply);
+  const chosenReply = replyOptions.find(({ id }) => id === postalReplyId);
 
   const [detail, setDetail] = useState<{ kind: DetailKind; returnTo: string } | null>(
     null
   );
   const allowPrivateReply = scopedRoute === "companyName" && privateReceivingAvailable;
-  const hasReply = Boolean(
-    chosenReply || (allowPrivateReply && postalChoices.reply === PRIVATE_POSTAL_REPLY)
-  );
   const checkedIdentifier = (identifier: (typeof identifiers)[number]) =>
     identifierChoices[identifier.id] ??
     (initialIdentifierIds.includes(identifier.id) &&
@@ -205,33 +194,21 @@ export function WorkflowForm({
   const hasPostal = identifiers.some(
     (item) => item.type === "POSTAL_ADDRESS" && checkedIdentifier(item)
   );
+  // Keep postal choices in the form controls so input made before hydration
+  // survives it. The browser requires both choices and the server validates them.
+  const postalChoicesAvailable =
+    matchingOptions.length > 0 && (replyOptions.length > 0 || allowPrivateReply);
   const prerequisite = !selectedRoutes.length
     ? null
     : scopedRoute
-      ? !matchingOptions.some(({ id }) => id === postalChoices.matching)
-        ? scopedRoute === "companyName"
-          ? "Choose an employer name for matching."
-          : "Choose the current postal address for matching."
-        : !hasReply
-          ? "Choose where the broker can reply."
-          : null
+      ? !postalChoicesAvailable
+        ? "Add the missing details above."
+        : null
       : postalAddressRequired && !hasPostal
         ? "Select a current postal address."
         : !identifiers.some(checkedIdentifier)
           ? "Select a matching detail to include."
           : null;
-  // Before hydration, both required selects are validated natively. Their
-  // values cannot update React state with scripts off. Server checks still run.
-  const hydrated = useSyncExternalStore(
-    subscribeHydration,
-    () => true,
-    () => false
-  );
-  const nativePostalForm =
-    !hydrated &&
-    !!scopedRoute &&
-    matchingOptions.length > 0 &&
-    (replyOptions.length > 0 || allowPrivateReply);
   const tooMany = selectedRoutes.length > budget.maximum;
   const addDetail = (kind: DetailKind, returnTo: string) => (
     <Button
@@ -398,7 +375,6 @@ export function WorkflowForm({
                           value={type}
                           checked={requestType === type}
                           onChange={() => {
-                            setPostalSelection(undefined);
                             move({ ...filters, brokers: undefined, type }, type);
                           }}
                           disabled={pending}
@@ -511,7 +487,6 @@ export function WorkflowForm({
                             value={broker.id}
                             checked={checked}
                             onChange={() => {
-                              setPostalSelection(undefined);
                               setSelection(snapshot(toggle(selectedBrokers, broker.id)));
                             }}
                             disabled={
@@ -570,7 +545,10 @@ export function WorkflowForm({
         </div>
         <div className="min-w-0 space-y-4 rounded-lg border bg-card p-4 sm:p-5">
           {scopedRoute ? (
-            <fieldset key={selectedBrokers[0]} className="space-y-4">
+            <fieldset
+              key={`${selectedBrokers[0]}:${initial.requestType}:${scopedRoute}`}
+              className="space-y-4"
+            >
               <legend className="mb-1 text-base font-semibold tracking-tight">
                 Identifiers to include
               </legend>
@@ -586,13 +564,7 @@ export function WorkflowForm({
                       id="postal-matching"
                       name="identifierId"
                       required
-                      value={postalChoices.matching}
-                      onChange={(event) =>
-                        setPostalSelection({
-                          ...postalChoices,
-                          matching: event.target.value,
-                        })
-                      }
+                      defaultValue=""
                       aria-invalid={Boolean(state.fieldErrors.identifierIds)}
                       aria-describedby="postal-matching-hint identifierIds-error"
                       className="min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9"
@@ -643,13 +615,9 @@ export function WorkflowForm({
                       id="postal-reply"
                       name="replyContactId"
                       required
-                      value={postalChoices.reply}
-                      onChange={(event) =>
-                        setPostalSelection({
-                          ...postalChoices,
-                          reply: event.target.value,
-                        })
-                      }
+                      ref={attachPostalReply}
+                      defaultValue=""
+                      onChange={(event) => setPostalReplyId(event.currentTarget.value)}
                       aria-invalid={Boolean(state.fieldErrors.replyContactId)}
                       aria-describedby="postal-reply-hint replyContactId-error"
                       className="min-h-11 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm pointer-fine:md:min-h-9"
@@ -820,8 +788,8 @@ export function WorkflowForm({
                   ? "No drafts left right now."
                   : tooMany
                     ? `Select at most ${budget.maximum}. Your selections are still here.`
-                    : nativePostalForm
-                      ? "Choose both matching and reply details above."
+                    : scopedRoute && postalChoicesAvailable
+                      ? "A matching detail and a reply contact are both required."
                       : prerequisite}
               </p>
               <p className="text-muted-foreground">
@@ -853,7 +821,7 @@ export function WorkflowForm({
                 pending ||
                 searching ||
                 !requestType ||
-                (Boolean(prerequisite) && !nativePostalForm) ||
+                Boolean(prerequisite) ||
                 tooMany ||
                 !types.length ||
                 !identifiers.length ||

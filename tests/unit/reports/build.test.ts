@@ -3,6 +3,36 @@ import { describe, expect, it } from "vitest";
 import { buildReportPayload, reportToJson } from "@/lib/reports/build";
 
 describe("report payload", () => {
+  it("includes unresolved actions beyond approval and manual submission", () => {
+    const payload = buildReportPayload({
+      dateFrom: new Date("2026-01-01"),
+      dateTo: new Date("2026-06-01"),
+      profileLabel: "Example",
+      requests: [
+        "DRAFT",
+        "NO_RESPONSE",
+        "PARTIALLY_COMPLETED",
+        "FAILED",
+        "WAITING_FOR_BROKER",
+        "CLOSED",
+      ].map((status) => ({
+        id: status,
+        brokerName: "Example Broker",
+        requestType: "DELETION",
+        status,
+        legalBasis: null,
+        deadlineAt: null,
+        sentAt: null,
+      })),
+    });
+    expect(payload.openActions).toEqual([
+      "Example Broker: draft",
+      "Example Broker: no response",
+      "Example Broker: partially completed",
+      "Example Broker: failed",
+    ]);
+  });
+
   it("names limitations and does not claim remaining copies were measured", () => {
     const payload = buildReportPayload({
       dateFrom: new Date("2026-01-01"),

@@ -94,6 +94,7 @@ export async function prepareRequestDrafts(
   existing?: {
     id: string;
     reference: string | null;
+    locale?: string | undefined;
     postalReply?: PostalReply | undefined;
   },
   presented?: PresentedRoutes
@@ -271,6 +272,9 @@ export async function prepareRequestDrafts(
     input.requestType
   );
   const templates = new Map<string, ReturnType<typeof findPublishedTemplate>>();
+  // Regeneration keeps the actual letter language, including operator locales,
+  // while resolving the current publication for the new draft.
+  const locale = existing?.locale ?? input.documentLocale;
   const sendingIdentity = postalReply
     ? currentSendingIdentity()
     : await prepareOwnedSendingIdentity(actor, profile.ownerUserId);
@@ -314,14 +318,14 @@ export async function prepareRequestDrafts(
       });
     const templateKey =
       postalRight?.templateKey ??
-      `${delivery.channel}:${germanyPostalSuppressionPilot}:${input.documentLocale ?? "en"}`;
+      `${delivery.channel}:${germanyPostalSuppressionPilot}:${locale ?? "en"}`;
     let selection = templates.get(templateKey);
     if (!selection) {
       selection = findPublishedTemplate({
         requestType: input.requestType,
         jurisdictionId: resolved.jurisdiction.id,
         channel: delivery.channel,
-        locale: input.documentLocale,
+        locale,
         germanyPostalSuppressionPilot,
         germanyPostalRight: postalRight,
       });

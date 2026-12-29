@@ -274,9 +274,9 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
   NO_RESPONSE: [
     {
       to: "WAITING_FOR_BROKER",
-      actors: ["USER"],
+      actors: ["USER", "SYSTEM"],
       description:
-        "A confirmed receipt correction moves the response target into the future",
+        "A recorded receipt or provider delivery changes the overdue response target",
     },
     {
       to: "FOLLOW_UP_SCHEDULED",
@@ -296,6 +296,11 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
     { to: "CLOSED", actors: ["USER"], description: "Closed by user" },
   ],
   ESCALATION_RECOMMENDED: [
+    {
+      to: "WAITING_FOR_BROKER",
+      actors: ["SYSTEM"],
+      description: "A corrected response target superseded an automatic escalation",
+    },
     {
       to: "AWAITING_USER_APPROVAL",
       actors: ["USER"],

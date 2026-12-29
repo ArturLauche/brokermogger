@@ -6,6 +6,7 @@ import { useActionForm } from "@/components/common/use-action-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MAX_REPORT_REQUESTS } from "@/lib/reports/limits";
 import { initialActionState } from "@/lib/validation/actionResult";
 import {
   changeReportJobAction,
@@ -59,7 +60,8 @@ export function ReportForm({
       </div>
       <p id="report-dates-help" className="text-sm leading-6 text-muted-foreground">
         Includes requests created on both dates in {timeZone}. Choose up to 24 months. The
-        report uses the status recorded when it runs.
+        report uses the status recorded when it runs. Each file includes up to{" "}
+        {MAX_REPORT_REQUESTS.toLocaleString("en-US")} requests to limit memory use.
       </p>
       <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
         <div className="min-w-0 space-y-1.5">

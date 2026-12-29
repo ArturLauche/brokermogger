@@ -146,6 +146,61 @@ describe("private, complete and recoverable reports", () => {
     expect(JSON.stringify(payload)).not.toContain("alex@example.org");
   });
 
+  it("counts and downloads only the matching side of a midnight rollback", async () => {
+    const f = await fixture();
+    await testPrisma.user.update({
+      where: { id: f.user.id },
+      data: { timezone: "America/St_Johns" },
+    });
+    const dates = [
+      "2010-11-07T02:29:59.999Z", // Nov 6
+      "2010-11-07T02:30:00.000Z", // first Nov 7 midnight
+      "2010-11-07T02:30:59.999Z",
+      "2010-11-07T02:31:00.000Z", // back on Nov 6
+      "2010-11-07T03:29:59.999Z",
+      "2010-11-07T03:30:00.000Z", // second Nov 7 midnight
+    ];
+    const ids = dates.map(() => randomUUID());
+    await testPrisma.removalRequest.createMany({
+      data: dates.map((date, index) => ({
+        id: ids[index]!,
+        userId: f.user.id,
+        profileId: f.profile.id,
+        brokerId: f.brokers[0]!.id,
+        jurisdictionId: f.request.jurisdictionId,
+        requestType: "DELETION",
+        channel: "EMAIL",
+        status: "CLOSED",
+        legalBasisText: "Historic",
+        createdAt: new Date(date),
+      })),
+    });
+    for (const [day, expected] of [
+      ["2010-11-06", [ids[0], ids[3], ids[4]]],
+      ["2010-11-07", [ids[1], ids[2], ids[5]]],
+    ] as const) {
+      const report = await requestReport(f.actor, {
+        ...input(),
+        dateFrom: day,
+        dateTo: day,
+      });
+      await renderReportForJob(await claim());
+      const payload = JSON.parse(
+        (await downloadReport(f.actor, report.id)).body.toString()
+      );
+      expect(payload.requests.map((row: { id: string }) => row.id).sort()).toEqual(
+        [...expected].sort()
+      );
+      const stored = await testPrisma.report.findUniqueOrThrow({
+        where: { id: report.id },
+      });
+      expect(stored).toMatchObject({
+        totalRequests: expected.length,
+        processedRequests: expected.length,
+      });
+    }
+  });
+
   it("includes more than the former 10,000-row cap with bounded database pages", async () => {
     const f = await fixture();
     await testPrisma.removalRequest.createMany({

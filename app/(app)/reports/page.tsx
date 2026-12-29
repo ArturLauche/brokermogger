@@ -158,9 +158,11 @@ export default async function ReportsPage({
                       )}
                       {state.available && (
                         <p>
-                          {report.sourceCutoffAt
-                            ? `${report.totalRequests} ${report.totalRequests === 1 ? "request" : "requests"}`
-                            : "Historical report"}
+                          {!report.sourceCutoffAt
+                            ? "Historical report"
+                            : report.processedRequests < report.totalRequests
+                              ? `${report.processedRequests} of ${report.totalRequests} requests included. Choose a shorter date range to include the rest.`
+                              : `${report.totalRequests} ${report.totalRequests === 1 ? "request" : "requests"}`}
                         </p>
                       )}
                       {state.working && report.job?.status === "RETRYABLE" && (

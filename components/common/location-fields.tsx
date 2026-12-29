@@ -12,6 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError } from "./form-feedback";
 
+function regionValue(countryCode: string, region: string) {
+  if (countryCode === "CA") return normalizeCanadaProvince(region) ?? "";
+  if (countryCode === "US") return normalizeUsState(region) ?? "";
+  return region;
+}
+
 export function LocationFields({
   countryCode,
   region,
@@ -32,10 +38,8 @@ export function LocationFields({
   const regionId = `${idPrefix}-region`;
   const regionErrorId = `${idPrefix}-region-error`;
   const [country, setCountry] = useState(countryCode);
-  const [selectedState, setSelectedState] = useState(() =>
-    countryCode === "CA"
-      ? (normalizeCanadaProvince(region) ?? "")
-      : (normalizeUsState(region) ?? "")
+  const [selectedRegion, setSelectedRegion] = useState(() =>
+    regionValue(countryCode, region)
   );
   const [prevProps, setPrevProps] = useState({ countryCode, region, resetKey });
 
@@ -46,11 +50,7 @@ export function LocationFields({
   ) {
     setPrevProps({ countryCode, region, resetKey });
     setCountry(countryCode);
-    setSelectedState(
-      countryCode === "CA"
-        ? (normalizeCanadaProvince(region) ?? "")
-        : (normalizeUsState(region) ?? "")
-    );
+    setSelectedRegion(regionValue(countryCode, region));
   }
 
   return (
@@ -64,15 +64,9 @@ export function LocationFields({
           onChange={(event) => {
             const nextCountry = event.target.value;
             setCountry(nextCountry);
-            if (nextCountry === "US") {
-              setSelectedState(
-                nextCountry === countryCode ? (normalizeUsState(region) ?? "") : ""
-              );
-            } else if (nextCountry === "CA") {
-              setSelectedState(
-                nextCountry === countryCode ? (normalizeCanadaProvince(region) ?? "") : ""
-              );
-            }
+            setSelectedRegion(
+              nextCountry === countryCode ? regionValue(countryCode, region) : ""
+            );
           }}
           aria-invalid={Boolean(countryError)}
           aria-describedby={`${countryHintId} ${countryErrorId}`}
@@ -103,8 +97,8 @@ export function LocationFields({
           <select
             id={regionId}
             name="region"
-            value={selectedState}
-            onChange={(event) => setSelectedState(event.target.value)}
+            value={selectedRegion}
+            onChange={(event) => setSelectedRegion(event.target.value)}
             required
             aria-invalid={Boolean(error)}
             aria-describedby={regionErrorId}
@@ -121,8 +115,8 @@ export function LocationFields({
           <select
             id={regionId}
             name="region"
-            value={selectedState}
-            onChange={(event) => setSelectedState(event.target.value)}
+            value={selectedRegion}
+            onChange={(event) => setSelectedRegion(event.target.value)}
             aria-invalid={Boolean(error)}
             aria-describedby={regionErrorId}
             className="h-11 w-full rounded-md border border-input bg-card px-3 text-base md:h-9 md:text-sm"
@@ -136,10 +130,10 @@ export function LocationFields({
           </select>
         ) : (
           <Input
-            key={`${country}:${resetKey ?? ""}`}
             id={regionId}
             name="region"
-            defaultValue={country === countryCode ? region : ""}
+            value={selectedRegion}
+            onChange={(event) => setSelectedRegion(event.target.value)}
             maxLength={80}
             autoComplete="address-level1"
             aria-invalid={Boolean(error)}

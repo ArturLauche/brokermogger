@@ -56,7 +56,8 @@ initial request. A follow-up cannot supply that proof, even when both letters
 went out on the same day. If the original submission cannot be verified, the
 desk preserves the existing clock and withholds the correction form.
 
-A changed original receipt date cancels only preparation proven to have been
+A changed response target, whether from an original receipt correction or a
+late provider delivery estimate, cancels only preparation proven to have been
 scheduled automatically for the old response target, plus its obsolete recheck.
 It fences a running attempt and clears warning/handled markers so the new target
 can be processed. Explicitly requested reminder preparation survives the

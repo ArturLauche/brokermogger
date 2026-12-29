@@ -5,6 +5,23 @@ import { describe, expect, it } from "vitest";
 import { LocationFields } from "@/components/common/location-fields";
 
 describe("LocationFields", () => {
+  it("selects the saved province when a Canadian profile uses its accented name", () => {
+    render(<LocationFields countryCode="CA" region="Québec" />);
+    expect(screen.getByLabelText("Province or territory (optional)")).toHaveValue("QC");
+  });
+
+  it("replaces edited free text when the parent loads a different region in the same country", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<LocationFields countryCode="DE" region="Bavaria" />);
+    const region = screen.getByLabelText("State or region (optional)");
+    await user.clear(region);
+    await user.type(region, "Berlin");
+    rerender(<LocationFields countryCode="DE" region="Bavaria" error="Check region" />);
+    expect(screen.getByLabelText("State or region (optional)")).toHaveValue("Berlin");
+    rerender(<LocationFields countryCode="DE" region="Hesse" />);
+    expect(screen.getByLabelText("State or region (optional)")).toHaveValue("Hesse");
+  });
+
   it("syncs country and normalized US state when parent props reset", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<LocationFields countryCode="US" region="California" />);

@@ -17,6 +17,7 @@ import { type ClaimedJob } from "@/lib/jobs/types";
 import { resetEnvCacheForTests } from "@/lib/config/env";
 import { messageUseBlocker } from "@/lib/db/repositories/requestApprovedMessage";
 import { getApprovedManualMessage } from "@/lib/db/repositories/requestManual";
+import { getRequestReceiptContext } from "@/lib/db/repositories/requestReceipt";
 import { getOwnedRequest, applyRequestStatus } from "@/lib/db/repositories/requests";
 import {
   markAccountDeletionRequested,
@@ -459,6 +460,24 @@ describe("uncertain delivery reconciliation", () => {
     expect((await getOwnedRequest(f.actor, f.request.id)).status).toBe(
       "WAITING_FOR_BROKER"
     );
+  });
+
+  it("keeps an original receipt recordable when a legacy send has no dispatch timestamp", async () => {
+    const f = await uncertain();
+    await markJobCompleted(f.job, { message: "Synthetic worker stopped." }, 1);
+    const where = { id: f.command.outboundEmailId };
+    await testPrisma.outboundEmail.update({
+      where,
+      data: { provider: "RESEND", sentAt: null, dispatchStartedAt: null },
+    });
+    await reconcileDelivery(f.actor, f.command);
+    const ledger = await testPrisma.outboundEmail.findUniqueOrThrow({ where });
+    const current = await getOwnedRequest(f.actor, f.request.id);
+    expect(current.sentAt).toEqual(ledger.sentAt);
+    expect(await getRequestReceiptContext(f.actor, f.request.id)).toEqual({
+      snapshotId: current.currentSnapshotId,
+      submittedOn: dateInTimeZone(ledger.sentAt!, f.user.timezone),
+    });
   });
 
   it("requires new review after confirmed non-acceptance", async () => {

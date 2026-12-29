@@ -1,5 +1,5 @@
 import { AppError, NotFoundError } from "@/lib/core/errors";
-import { prisma } from "@/lib/db/client";
+import { prisma, type PrismaTransaction } from "@/lib/db/client";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import { canPrepareEscalation } from "@/lib/requests/escalationEligibility";
@@ -11,7 +11,28 @@ import {
   loadRequestForDecision,
   lockRequestForDecision,
 } from "./requestDecision";
-import { applyRequestStatusInTx } from "./requests";
+import { appendRequestEventInTx, applyRequestStatusInTx } from "./requests";
+
+/** Read the decision, not a later informational receipt with the same status.
+ * Requests are locked by the caller, and the event chain has strictly increasing timestamps. */
+export function lastEscalationDecisionInTx(tx: PrismaTransaction, requestId: string) {
+  return tx.removalRequestEvent.findFirst({
+    where: {
+      removalRequestId: requestId,
+      toStatus: "ESCALATION_RECOMMENDED",
+      OR: [
+        { type: "STATUS_CHANGE" },
+        {
+          type: "NOTE",
+          actorType: "USER",
+          payload: { path: ["escalationPrepared"], equals: true },
+        },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+    select: { actorType: true, fromStatus: true },
+  });
+}
 
 export async function prepareEscalationRecord(actor: ActorContext, rawId: string) {
   const id = parseWithSchema(entityIdSchema, rawId);
@@ -36,7 +57,23 @@ export async function prepareEscalationRecord(actor: ActorContext, rawId: string
         code: "CONFLICT",
         message: "Resolve the delivery outcome before preparing an escalation summary.",
       });
-    if (request.status === "ESCALATION_RECOMMENDED") return { requestId: id };
+    if (request.status === "ESCALATION_RECOMMENDED") {
+      // A stale but valid form can explicitly adopt a watcher's recommendation.
+      // Keep that decision across later receipt corrections; retries remain idempotent.
+      if ((await lastEscalationDecisionInTx(tx, id))?.actorType === "SYSTEM")
+        await appendRequestEventInTx(tx, {
+          removalRequestId: id,
+          type: "NOTE",
+          fromStatus: request.status,
+          toStatus: request.status,
+          actorType: "USER",
+          actorUserId: actor.userId,
+          message:
+            "The account holder prepared the recommended escalation summary. No complaint was filed.",
+          payload: { escalationPrepared: true },
+        });
+      return { requestId: id };
+    }
     let from = request.status;
     if (!canTransition(from, "ESCALATION_RECOMMENDED", "USER")) {
       await applyRequestStatusInTx(tx, {
@@ -127,7 +164,11 @@ export async function getEscalationSummary(actor: ActorContext, rawId: string) {
         })
       : null;
     const originalStatus = await tx.removalRequestEvent.findFirst({
-      where: { removalRequestId: id, toStatus: "ESCALATION_RECOMMENDED" },
+      where: {
+        removalRequestId: id,
+        type: "STATUS_CHANGE",
+        toStatus: "ESCALATION_RECOMMENDED",
+      },
       orderBy: { createdAt: "desc" },
       select: { fromStatus: true },
     });

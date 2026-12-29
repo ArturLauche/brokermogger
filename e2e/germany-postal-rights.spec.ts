@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { accountEmailIndex } from "../lib/security/accountEmail";
 import { maskIdentifier } from "../lib/security/masking";
 import { importGermanyPostalRightsCatalogue } from "../prisma/catalogue/germany";
@@ -177,6 +177,7 @@ for (const scenario of cases) {
     page,
     baseURL,
   }) => {
+    test.slow(true, "Covers route setup, delayed hydration and postal submission.");
     await page.route("**/*", (route) =>
       new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
     );
@@ -319,7 +320,12 @@ for (const scenario of cases) {
       await expect(matching).toBeFocused();
       await expect(matching).toHaveValue("");
       await expect(reply).toHaveValue("");
-      await expect(generate).toBeDisabled();
+      await expect(generate).toBeEnabled();
+      await generate.click();
+      await expect(matching).toBeFocused();
+      await matching.selectOption({ index: 1 });
+      await generate.click();
+      await expect(reply).toBeFocused();
       expect(await db.removalRequest.count({ where: { userId: user.id } })).toBe(0);
       await saveIdentifier(
         page,
@@ -333,19 +339,48 @@ for (const scenario of cases) {
         scenario.reply,
         "Selected reply fixture"
       );
-      await page.goto(workflowUrl);
-      await matching.selectOption({
-        label: `Matching fixture · ${scenario.matchingLabel} — ${maskIdentifier(scenario.matchingType, scenario.matching)}`,
-      });
-      await expect(reply).toHaveValue("");
       const aliasCase =
         scenario.type === "ACCESS" && Boolean(process.env.RESEND_RECEIVING_DOMAIN);
-      await reply.selectOption({
-        label: aliasCase
-          ? "Private receiving address"
-          : `Selected reply fixture · ${scenario.replyLabel} — ${maskIdentifier(scenario.replyType, scenario.reply)}`,
+      // Simulate a slow script load while a user can already use the HTML form.
+      const scripts = "**/_next/static/**/*.js";
+      let releaseScripts!: () => void;
+      const scriptGate = new Promise<void>((resolve) => {
+        releaseScripts = resolve;
       });
-      await page.getByRole("button", { name: "Generate drafts" }).click();
+      const delayScript = async (route: Route) => {
+        await scriptGate;
+        await route.fallback();
+      };
+      await page.route(scripts, delayScript);
+      let matchingId: string[];
+      let replyId: string[];
+      try {
+        await page.goto(workflowUrl, { waitUntil: "commit" });
+        matchingId = await matching.selectOption({
+          label: `Matching fixture · ${scenario.matchingLabel} — ${maskIdentifier(scenario.matchingType, scenario.matching)}`,
+        });
+        await expect(reply).toHaveValue("");
+        replyId = await reply.selectOption({
+          label: aliasCase
+            ? "Private receiving address"
+            : `Selected reply fixture · ${scenario.replyLabel} — ${maskIdentifier(scenario.replyType, scenario.reply)}`,
+        });
+        if (!aliasCase)
+          await expect(
+            page.getByRole("button", { name: "Show selected reply contact" })
+          ).toHaveCount(0);
+      } finally {
+        releaseScripts();
+        await page.unroute(scripts, delayScript);
+      }
+      await page.waitForLoadState("load");
+      if (!aliasCase)
+        await expect(
+          page.getByRole("button", { name: "Show selected reply contact" })
+        ).toBeVisible();
+      await expect(matching).toHaveValue(matchingId.join(""));
+      await expect(reply).toHaveValue(replyId.join(""));
+      await generate.click();
       await expect(page).toHaveURL(/\/requests\/[a-z\d-]+\/review$/i);
       await page.getByRole("link", { name: "Return to request", exact: true }).click();
       await expect(page).toHaveURL(/\/requests\/[a-z\d-]+$/i);

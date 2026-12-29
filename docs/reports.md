@@ -1,6 +1,6 @@
 # Private reports
 
-Reports include all requests created within the selected calendar dates, including
+Reports cover requests created within the selected calendar dates, including
 the entire final day. The account timezone is captured when the report is queued;
 changing the account timezone later does not change that report's boundaries.
 Ranges can span up to 24 calendar months. Daylight-saving changes and fractional
@@ -12,12 +12,12 @@ unmasked identifiers. A broker counts as contacted only if a real provider
 accepted an email or the user recorded a manual submission. Mock sends and drafts
 do not count. Provider acceptance does not establish delivery or removal.
 
-Generation reads requests in bounded pages of 250 without a row-count truncation
-cap. It excludes records created after generation began; statuses reflect their
-values when each page was read. This is a generation-period summary, not a
-transactionally frozen historical database snapshot. The finished file currently
-renders in memory before encryption; streaming and memory benchmarks remain in
-the performance workstream.
+Generation reads requests in pages of 250. Each file includes up to 25,000
+requests to bound memory use before encryption. If more requests match, the
+Reports screen shows how many were included and the file lists the limitation.
+Choose shorter date ranges or individual profiles for smaller reports.
+Generation excludes records created after it began. Statuses reflect their
+values when each page was read.
 
 Report creation and job creation are atomic and duplicate form submissions are
 idempotent. Every generation page and final publication checks the active account

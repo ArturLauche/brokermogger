@@ -13,6 +13,7 @@ import {
 } from "@/components/common/route-negative-state";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
 import { CA_PROVINCES, US_STATES } from "@/lib/jurisdiction/locations";
+import { foldLocationText } from "@/lib/locations/normalize";
 import { goalPath, REQUEST_GOALS, readGoal } from "@/lib/requests/goals";
 import { REQUEST_CHANNEL_LABELS } from "@/lib/requests/labels";
 import { checkAvailability } from "./actions";
@@ -28,20 +29,26 @@ const COUNTRY_OPTIONS = Object.entries(COUNTRY_NAMES)
   .map(([code, name]) => ({
     value: code,
     label: name,
-    search: `${name} ${code}`.toLowerCase(),
+    search: foldLocationText(`${name} ${code}`),
   }));
 
 const US_STATE_OPTIONS = Object.entries(US_STATES).map(([code, name]) => ({
   value: `US-${code}`,
   label: `${name}, US`,
-  search: `${name} us-${code} united states ${code}`.toLowerCase(),
+  search: foldLocationText(`${name} us-${code} united states ${code}`),
 }));
 
 const CA_PROVINCE_OPTIONS = Object.entries(CA_PROVINCES).map(([code, name]) => ({
   value: `CA-${code}`,
   label: `${name}, Canada`,
-  search: `${name} ca-${code} canada ${code}`.toLowerCase(),
+  search: foldLocationText(`${name} ca-${code} canada ${code}`),
 }));
+
+const AREA_SEARCH = new Map(
+  [...COUNTRY_OPTIONS, ...US_STATE_OPTIONS, ...CA_PROVINCE_OPTIONS].map(
+    ({ value, search }) => [value, search]
+  )
+);
 
 export function AvailabilityForm() {
   const idPrefix = useId();
@@ -58,7 +65,7 @@ export function AvailabilityForm() {
   const [areaQuery, setAreaQuery] = useState("");
   const current = result?.area === area && result.type === goal ? result : null;
 
-  const normalizedQuery = areaQuery.trim().toLowerCase();
+  const normalizedQuery = foldLocationText(areaQuery.trim());
   const filteredCountries = useMemo(
     () =>
       normalizedQuery
@@ -98,7 +105,16 @@ export function AvailabilityForm() {
             id={areaSearchId}
             type="search"
             value={areaQuery}
-            onChange={(event) => setAreaQuery(event.target.value)}
+            onChange={(event) => {
+              const query = event.target.value;
+              setAreaQuery(query);
+              if (
+                area &&
+                !AREA_SEARCH.get(area)?.includes(foldLocationText(query.trim()))
+              ) {
+                setArea("");
+              }
+            }}
             placeholder="Filter countries, US states, or Canadian provinces…"
             aria-describedby={areaSearchCountId}
           />
@@ -226,7 +242,7 @@ function AvailabilityResult({ result, idPrefix }: { result: Result; idPrefix: st
     ({ type, count }) => type !== result.type && count > 0
   );
   const count = selected?.count ?? 0;
-  const noRoute = !selected || count === 0;
+  const noRoute = !selected || (count === 0 && !result.truncated);
   const channelEntries = selected
     ? (Object.entries(selected.channelCounts) as [RequestChannel, number][]).filter(
         ([, n]) => n > 0

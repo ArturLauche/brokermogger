@@ -8,8 +8,10 @@
 import type { ContactMethodType, RequestChannel, RequestType } from "@prisma/client";
 import { requestChannelForContact } from "@/lib/brokers/sendable";
 import { INITIAL_REQUEST_TYPES } from "@/lib/requests/initial";
+import { legalRuleAllowsChannel } from "@/lib/jurisdiction/channels";
 import { US_STATES } from "@/lib/jurisdiction/locations";
 import { COUNTRY_NAMES } from "@/lib/jurisdiction/types";
+import { isShippedLocalizedGenericKey } from "@/lib/templates/locales";
 import { templateChannels } from "@/lib/templates/scopes";
 import { JURISDICTIONS, type JurisdictionSeed } from "@/prisma/seeds/data/jurisdictions";
 import { LEGAL_RULES, type LegalRuleSeed } from "@/prisma/seeds/data/legal-rules";
@@ -149,12 +151,18 @@ export const PRIORITY_JURISDICTION_CODES: readonly string[] = [
   "SG",
 ];
 
-function isPublishedNow(version: LegalRuleSeed["versions"][number], now: Date): boolean {
-  if (version.status !== "PUBLISHED") return false;
-  const from = new Date(version.effectiveFrom);
-  if (from > now) return false;
-  if (version.effectiveUntil && new Date(version.effectiveUntil) <= now) return false;
-  return true;
+/** Seed schedules can include multiple published versions. As in the running
+ * catalogue, an expired replacement cannot revive the earlier version. */
+function currentSeedVersion(rule: LegalRuleSeed, now: Date) {
+  const [current] = rule.versions
+    .filter((v) => v.status === "PUBLISHED" && new Date(v.effectiveFrom) <= now)
+    .sort(
+      (a, b) =>
+        Date.parse(b.effectiveFrom) - Date.parse(a.effectiveFrom) || b.version - a.version
+    );
+  return current && (!current.effectiveUntil || new Date(current.effectiveUntil) > now)
+    ? current
+    : null;
 }
 
 function brokerChannel(broker: RealBrokerDraftSeed): ContactMethodType {
@@ -168,13 +176,13 @@ function isManualRequestChannel(channel: RequestChannel): boolean {
   return channel === "WEB_FORM" || channel === "POSTAL" || channel === "DROP";
 }
 
-function ruleAllowsChannel(
-  version: LegalRuleSeed["versions"][number],
-  channel: RequestChannel
-): boolean {
-  const allowed = version.verificationRequirements?.allowedChannels;
-  if (!allowed || allowed.length === 0) return true;
-  return allowed.includes(channel);
+function hasReviewedCoverage(broker: RealBrokerDraftSeed, code: string, now: Date) {
+  const route = broker.verifiedManualRoute;
+  return (
+    !!route &&
+    new Date(route.reviewedAt) <= now &&
+    (broker.coverageOverrides?.[code]?.coverageType ?? route.coverageType) !== "UNKNOWN"
+  );
 }
 
 export function buildCoverageReport(
@@ -193,6 +201,11 @@ export function buildCoverageReport(
   const now = input.now ?? new Date();
 
   const publishedTemplates = templates.filter((t) => t.version.status === "PUBLISHED");
+  const activeTemplates = publishedTemplates.filter((t) => t.isActive);
+  // The composer offers a goal only when a base letter is available.
+  const baseTemplates = activeTemplates.filter(
+    (t) => !isShippedLocalizedGenericKey(t.key)
+  );
   const templateLocales = [
     ...new Set(publishedTemplates.map((t) => t.version.locale)),
   ].sort();
@@ -203,12 +216,11 @@ export function buildCoverageReport(
   let actionableInitialPairsWithoutSmtp = 0;
 
   const rows: JurisdictionCoverageRow[] = jurisdictions.map((j) => {
-    const jRules = legalRules.filter((r) => r.jurisdictionCode === j.code);
-    const activeVersions = jRules.flatMap((r) =>
-      r.versions
-        .filter((v) => isPublishedNow(v, now))
-        .map((v) => ({ rule: r, version: v }))
-    );
+    const jRules = legalRules.filter((r) => r.isActive && r.jurisdictionCode === j.code);
+    const activeVersions = jRules.flatMap((rule) => {
+      const version = currentSeedVersion(rule, now);
+      return version ? [{ rule, version }] : [];
+    });
     const futureOrDraftVersions = jRules.flatMap((r) =>
       r.versions.filter(
         (v) =>
@@ -218,8 +230,8 @@ export function buildCoverageReport(
     );
 
     const matchingBrokers = realBrokers.filter((b) => b.coverageCodes.includes(j.code));
-    const activeMatchingBrokers = matchingBrokers.filter(
-      (b) => b.verifiedManualRoute !== undefined
+    const activeMatchingBrokers = matchingBrokers.filter((b) =>
+      hasReviewedCoverage(b, j.code, now)
     );
 
     const cells: RegionCoverageCell[] = INITIAL_REQUEST_TYPES.map((requestType) => {
@@ -248,7 +260,7 @@ export function buildCoverageReport(
       const ruleSupported = supporting.length > 0;
       const unverifiedBrokerCount = matchingBrokers.filter(
         (b) =>
-          b.verifiedManualRoute === undefined &&
+          !activeMatchingBrokers.includes(b) &&
           b.supportedRequestTypes.includes(requestType)
       ).length;
 
@@ -259,10 +271,12 @@ export function buildCoverageReport(
         const channel = requestChannelForContact(brokerChannel(b));
         const ruleAllows =
           supporting.length > 0 &&
-          supporting.some(({ version }) => ruleAllowsChannel(version, channel));
+          supporting.some(({ version }) =>
+            legalRuleAllowsChannel(version.verificationRequirements, channel)
+          );
         if (!ruleAllows) return false;
         const compatibleChannels = templateChannels(channel);
-        return publishedTemplates.some(
+        return baseTemplates.some(
           (t) =>
             t.requestType === requestType &&
             compatibleChannels.includes(t.channel) &&
@@ -279,7 +293,7 @@ export function buildCoverageReport(
       const compatibleTemplateChannelSet = new Set(
         requestChannels.flatMap((ch) => templateChannels(ch))
       );
-      const matchingTemplates = publishedTemplates.filter(
+      const matchingTemplates = activeTemplates.filter(
         (t) =>
           t.requestType === requestType &&
           (t.jurisdictionCode === j.code || t.jurisdictionCode === undefined) &&
@@ -287,7 +301,9 @@ export function buildCoverageReport(
             compatibleTemplateChannelSet.has(t.channel))
       );
       const locales = [...new Set(matchingTemplates.map((t) => t.version.locale))].sort();
-      const templateAvailable = matchingTemplates.length > 0;
+      const templateAvailable = matchingTemplates.some((template) =>
+        baseTemplates.includes(template)
+      );
 
       const manualBrokerCount = eligibleBrokers.filter((b) =>
         isManualRequestChannel(requestChannelForContact(brokerChannel(b)))
@@ -356,8 +372,8 @@ export function buildCoverageReport(
     (acc, r) => acc + r.versions.filter((v) => v.status === "DRAFT").length,
     0
   );
-  const activeReviewedRealBrokers = realBrokers.filter(
-    (b) => b.verifiedManualRoute !== undefined
+  const activeReviewedRealBrokers = realBrokers.filter((broker) =>
+    broker.coverageCodes.some((code) => hasReviewedCoverage(broker, code, now))
   ).length;
 
   const summary: CoverageSummary = {
@@ -375,8 +391,9 @@ export function buildCoverageReport(
     totalRealBrokers: realBrokers.length,
     activeReviewedRealBrokers,
     inactiveDraftRealBrokers: realBrokers.length - activeReviewedRealBrokers,
-    jurisdictionsWithActiveRealBrokers: rows.filter((r) => r.activeRealBrokerCount > 0)
-      .length,
+    jurisdictionsWithActiveRealBrokers: rows.filter(
+      (r) => r.isActive && r.activeRealBrokerCount > 0
+    ).length,
     supportedInitialPairs,
     scheduledInitialPairs,
     unsupportedInitialPairs,
