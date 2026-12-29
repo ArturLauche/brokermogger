@@ -10,6 +10,9 @@ import { requeueUnmatchedDeliveryInTx } from "@/lib/db/repositories/deliveryEven
 import { getOwnedDashboard } from "@/lib/db/repositories/dashboard";
 import { setPersonalReminder } from "@/lib/db/repositories/requestReminders";
 import { getRequestWork } from "@/lib/db/repositories/requestWork";
+import { resetRuntimeSettingsCacheForTests } from "@/lib/config/runtimeSettings";
+import { getEscalationSummary } from "@/lib/db/repositories/requestEscalation";
+import { prepareEscalation } from "@/lib/requests/escalation";
 import { createJobHandlers } from "@/lib/jobs/handlers";
 import { enqueueJob } from "@/lib/jobs/queue";
 import { addCalendarDays } from "@/lib/format/calendar";
@@ -40,7 +43,10 @@ import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import { testPrisma } from "../../helpers/db";
 import { workflowFixture } from "../../helpers/workflow";
 
-afterEach(clearMockOutbox);
+afterEach(() => {
+  clearMockOutbox();
+  resetRuntimeSettingsCacheForTests();
+});
 
 async function sent(provider: "RESEND" | "SANDBOX" = "RESEND") {
   const f = await workflowFixture();
@@ -102,6 +108,42 @@ async function receipt(providerMessageId: string, type = "email.delivered") {
   return { stored, job: job as ClaimedJob<"PROCESS_EMAIL_WEBHOOK"> };
 }
 
+// Passing the optional scan instant uses the same persisted checkpoint shape as
+// a resumed watch, without changing the app clock or the worker lease.
+async function watchDeadline(scanAt?: Date) {
+  await enqueueJob({
+    type: "DEADLINE_WATCH",
+    payload: {
+      windowDays: 14,
+      ...(scanAt
+        ? {
+            progress: {
+              now: scanAt.toISOString(),
+              warningBefore: new Date(scanAt.getTime() + 2 * 86_400_000).toISOString(),
+              warningsDone: false,
+            },
+          }
+        : {}),
+    },
+    idempotencyKey: `late-watch:${randomUUID()}`,
+    priority: 0,
+  });
+  const [watch] = await claimDueJobs("delivery-watch", 1);
+  expect(watch?.type).toBe("DEADLINE_WATCH");
+  await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
+  expect(await markJobCompleted(watch!, { message: "Target checked." }, 1)).toBe(true);
+}
+
+async function makeEstimateOverdue(requestId: string) {
+  await testPrisma.removalRequest.update({
+    where: { id: requestId },
+    data: {
+      deadlineBasis: "DISPATCH_ESTIMATE",
+      deadlineAt: new Date(Date.now() - 14 * 86_400_000),
+    },
+  });
+}
+
 describe("atomic provider delivery receipts", () => {
   it("retires a leased automatic follow-up when a late delivery moves the deadline", async () => {
     const f = await sent();
@@ -120,15 +162,7 @@ describe("atomic provider delivery receipts", () => {
     });
     const reminder = (await getRequestWork(f.actor, requestId)).reminder;
     expect(reminder?.active).toBe(true);
-    await enqueueJob({
-      type: "DEADLINE_WATCH",
-      payload: { windowDays: 14 },
-      idempotencyKey: `late-watch:${randomUUID()}`,
-      priority: 0,
-    });
-    const [watch] = await claimDueJobs("delivery-watch", 1);
-    await createJobHandlers().DEADLINE_WATCH!(watch as ClaimedJob<"DEADLINE_WATCH">);
-    await markJobCompleted(watch!, { message: "Old target handled." }, 1);
+    await watchDeadline();
     const [automatic] = await claimDueJobs("delivery-follow-up", 1);
     expect(automatic?.type).toBe("PREPARE_FOLLOW_UP");
     const scheduled = await getOwnedRequest(f.actor, requestId);
@@ -164,6 +198,118 @@ describe("atomic provider delivery receipts", () => {
       })
     );
   });
+
+  it("retains the claimed lease when a still-open form adopts the same automatic follow-up", async () => {
+    const f = await sent();
+    const id = f.request.id;
+    await makeEstimateOverdue(id);
+    await watchDeadline();
+    const [worker] = await claimDueJobs("existing-automatic-worker", 1);
+    expect(worker?.type).toBe("PREPARE_FOLLOW_UP");
+    const claimed = worker as ClaimedJob<"PREPARE_FOLLOW_UP">;
+    expect(claimed.payload.origin).toBe("DEADLINE");
+
+    await prepareFollowUp(f.actor, id, "FOLLOW_UP", f.request.currentSnapshotId!, null);
+    const delivery = await receipt(f.providerMessageId);
+    await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+    expect(await getOwnedRequest(f.actor, id)).toMatchObject({
+      status: "FOLLOW_UP_SCHEDULED",
+    });
+    const jobs = await testPrisma.backgroundJob.findMany({
+      where: { type: "PREPARE_FOLLOW_UP", relatedRequestId: id },
+    });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      id: claimed.id,
+      leaseToken: claimed.leaseToken,
+      status: "RUNNING",
+      payloadJson: { origin: "MANUAL", kind: "FOLLOW_UP", followUpNumber: 1 },
+    });
+    // The worker still holds its original (automatic) in-memory payload.
+    await createJobHandlers().PREPARE_FOLLOW_UP!(claimed);
+    expect(
+      await markJobCompleted(claimed, { message: "Owner-requested draft prepared." }, 1)
+    ).toBe(true);
+    expect(await getOwnedRequest(f.actor, id)).toMatchObject({ followUpCount: 1 });
+    expect(
+      await testPrisma.requestSnapshot.count({ where: { removalRequestId: id } })
+    ).toBe(2);
+    expect(
+      await testPrisma.outboundEmail.count({ where: { removalRequestId: id } })
+    ).toBe(1);
+  });
+
+  it.each([false, true])(
+    "reconciles an automatic escalation after delivery (owner adopted: %s)",
+    async (adopted) => {
+      const f = await sent();
+      const id = f.request.id;
+      await makeEstimateOverdue(id);
+      await testPrisma.systemSetting.create({
+        data: {
+          key: "follow_up.max_attempts",
+          valueJson: 0,
+          description: "Test setting",
+        },
+      });
+      resetRuntimeSettingsCacheForTests();
+      await watchDeadline();
+      expect((await getOwnedRequest(f.actor, id)).status).toBe("ESCALATION_RECOMMENDED");
+      const limitNotices = {
+        removalRequestId: id,
+        dedupeKey: { startsWith: "follow-up-limit:" },
+      };
+      expect(
+        await testPrisma.notification.count({
+          where: { ...limitNotices, dismissedAt: null },
+        })
+      ).toBe(1);
+      if (adopted) {
+        await prepareEscalation(f.actor, id);
+        await prepareEscalation(f.actor, id);
+        expect(
+          await testPrisma.removalRequestEvent.count({
+            where: {
+              removalRequestId: id,
+              type: "NOTE",
+              payload: { path: ["escalationPrepared"], equals: true },
+            },
+          })
+        ).toBe(1);
+      }
+      const delivery = await receipt(f.providerMessageId);
+      await processStoredEmailWebhook(delivery.stored.id, delivery.job);
+      const current = await getOwnedRequest(f.actor, id);
+      expect(current.deadlineAt!.getTime()).toBeGreaterThan(Date.now());
+      if (adopted) {
+        expect(current.status).toBe("ESCALATION_RECOMMENDED");
+        expect((await getEscalationSummary(f.actor, id)).previousStatus).toBe(
+          "NO_RESPONSE"
+        );
+        return;
+      }
+      expect(current.status).toBe("WAITING_FOR_BROKER");
+      expect(
+        await testPrisma.notification.count({
+          where: { ...limitNotices, dismissedAt: null },
+        })
+      ).toBe(0);
+      // The new target must actually remain eligible, not just look correct in the UI.
+      const target = current.deadlineAt!.getTime();
+      await watchDeadline(new Date(target - 86_400_000));
+      expect((await getOwnedRequest(f.actor, id)).deadlineWarningForAt).toEqual(
+        current.deadlineAt
+      );
+      await watchDeadline(new Date(target + 86_400_000));
+      expect((await getOwnedRequest(f.actor, id)).status).toBe("ESCALATION_RECOMMENDED");
+      expect(
+        await testPrisma.notification.count({
+          where: { ...limitNotices, dismissedAt: null },
+        })
+      ).toBe(1);
+      expect(await testPrisma.notification.count({ where: limitNotices })).toBe(2);
+    }
+  );
 
   it("keeps a requested follow-up when the provider refines an old estimate", async () => {
     const f = await sent();

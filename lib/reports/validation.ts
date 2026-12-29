@@ -1,9 +1,6 @@
 import { z } from "zod";
-import { calendarDateSchema } from "@/lib/format/calendar";
-export {
-  calendarDateRange as reportDateRange,
-  startOfCalendarDay,
-} from "@/lib/format/calendar";
+import { calendarDateIntervals, calendarDateSchema } from "@/lib/format/calendar";
+export { startOfCalendarDay } from "@/lib/format/calendar";
 import { entityIdSchema } from "@/lib/validation/ids";
 
 /** Date-only input, including leap-day validation; timestamps are not calendar dates. */
@@ -43,3 +40,9 @@ export const reportInputSchema = z
       });
   });
 export type ReportCommand = z.infer<typeof reportInputSchema>;
+
+/** Store the enclosing bounds. Generation applies the exact inner intervals. */
+export function reportDateRange(from: string, to: string, timeZone: string) {
+  const intervals = calendarDateIntervals(from, to, timeZone);
+  return { rangeStartAt: intervals[0]!.gte, rangeEndAt: intervals.at(-1)!.lt };
+}

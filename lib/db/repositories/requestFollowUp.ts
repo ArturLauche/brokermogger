@@ -8,6 +8,7 @@ import {
   followUpBlocker,
   UNCERTAIN_DISPATCH_STATES,
 } from "@/lib/requests/actionAvailability";
+import { followUpLimitKey } from "@/lib/requests/reminders";
 import { readFollowUpWork } from "@/lib/requests/followUpWork";
 import { evaluateManualReview } from "@/lib/requests/manualReview";
 import { prisma, type PrismaTransaction } from "@/lib/db/client";
@@ -302,6 +303,10 @@ export async function queueFollowUpInTx(
       where: { id: previous.id },
       data: { payloadJson, ...(runAt < previous.runAt ? { runAt } : {}) },
     });
+  else if (!automaticTarget && previousPayload?.origin === "DEADLINE")
+    // Adopt the same-kind slot in place. The worker checks its persisted
+    // payload under this same lock before rendering and committing.
+    await tx.backgroundJob.update({ where: { id: previous.id }, data: { payloadJson } });
   await tx.removalRequest.update({
     where: { id: request.id },
     data: {
@@ -417,7 +422,11 @@ export async function recommendEscalationInTx(
     title: "Review the next step",
     body: "Review the request history and escalation guidance, or close the request. Nothing is filed automatically.",
     actionUrl: `/requests/${request.id}`,
-    dedupeKey: `follow-up-limit:${request.id}:${request.followUpCount}`,
+    dedupeKey: followUpLimitKey(
+      request.id,
+      request.followUpCount,
+      request.deadlineRevision
+    ),
   });
 }
 

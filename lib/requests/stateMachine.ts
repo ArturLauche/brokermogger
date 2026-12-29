@@ -297,6 +297,11 @@ const BASE_TRANSITIONS: Readonly<Record<RequestStatus, readonly TransitionRule[]
   ],
   ESCALATION_RECOMMENDED: [
     {
+      to: "WAITING_FOR_BROKER",
+      actors: ["SYSTEM"],
+      description: "A corrected response target superseded an automatic escalation",
+    },
+    {
       to: "AWAITING_USER_APPROVAL",
       actors: ["USER"],
       description: "Escalation draft prepared",

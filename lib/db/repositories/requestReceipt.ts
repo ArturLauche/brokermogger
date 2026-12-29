@@ -5,6 +5,8 @@ import { dateInTimeZone, formatIsoDate } from "@/lib/format/datetime";
 import type { ActorContext } from "@/lib/permissions/actor";
 import { requirePermission } from "@/lib/permissions/policy";
 import type { RequestReceiptCommand } from "@/lib/requests/receipt";
+import { followUpLimitKey } from "@/lib/requests/reminders";
+import { lastEscalationDecisionInTx } from "./requestEscalation";
 import { dismissNotificationsInTx } from "./notifications";
 import { supersededRequestWorkWhere } from "./requestCancellation";
 import { loadRequestForDecision } from "./requestDecision";
@@ -134,7 +136,14 @@ export async function replaceResponseTargetInTx(
   actor: ActorContext,
   request: Pick<
     RemovalRequest,
-    "id" | "userId" | "status" | "deadlineAt" | "followUpCount"
+    | "id"
+    | "userId"
+    | "status"
+    | "deadlineAt"
+    | "followUpCount"
+    | "deadlineRevision"
+    | "deadlineHandledForAt"
+    | "deadlineHandledFollowUpCount"
   >,
   clock: Awaited<ReturnType<typeof calculateResponseTargetInTx>> & { deliveredAt?: Date }
 ) {
@@ -159,6 +168,19 @@ export async function replaceResponseTargetInTx(
     ? readFollowUpWork(preparation.payloadJson, request.id, request.followUpCount + 1)
     : null;
   const obsoleteId = work?.origin === "DEADLINE" ? preparation?.id : null;
+  // An owner-prepared summary is independent of the estimate. Retire only
+  // a system transition belonging to this watcher's exact target and attempt.
+  const decision =
+    request.status === "ESCALATION_RECOMMENDED" &&
+    request.deadlineAt &&
+    request.deadlineHandledForAt?.getTime() === request.deadlineAt.getTime() &&
+    request.deadlineHandledFollowUpCount === request.followUpCount
+      ? await lastEscalationDecisionInTx(tx, request.id)
+      : null;
+  const obsoleteEscalation =
+    decision?.actorType === "SYSTEM" &&
+    (decision.fromStatus === "NO_RESPONSE" ||
+      (decision.fromStatus === "FOLLOW_UP_SCHEDULED" && !!obsoleteId));
   // Only the old response target was superseded. The owner's separate
   // reminder and any explicitly requested preparation still apply.
   await dismissNotificationsInTx(tx, {
@@ -167,6 +189,24 @@ export async function replaceResponseTargetInTx(
     OR: [
       { type: "DEADLINE_APPROACHING" },
       { type: "RECHECK_RECOMMENDED", dedupeKey: { startsWith: "deadline-handled:" } },
+      ...(obsoleteEscalation
+        ? [
+            {
+              type: "RECHECK_RECOMMENDED" as const,
+              // Existing installations can have unversioned keys at any revision.
+              dedupeKey: {
+                in: [
+                  followUpLimitKey(request.id, request.followUpCount, 0),
+                  followUpLimitKey(
+                    request.id,
+                    request.followUpCount,
+                    request.deadlineRevision
+                  ),
+                ],
+              },
+            },
+          ]
+        : []),
     ],
   });
   await tx.backgroundJob.updateMany({
@@ -203,6 +243,7 @@ export async function replaceResponseTargetInTx(
   });
   let currentStatus = request.status;
   if (
+    obsoleteEscalation ||
     (obsoleteId && request.status === "FOLLOW_UP_SCHEDULED") ||
     (request.status === "NO_RESPONSE" &&
       (!clock.deadlineAt || clock.deadlineAt > new Date()))
@@ -211,8 +252,10 @@ export async function replaceResponseTargetInTx(
       requestId: request.id,
       from: request.status,
       to: "WAITING_FOR_BROKER",
-      actor: actor.isSystem ? "SYSTEM" : "USER",
-      actorUserId: actor.isSystem ? null : actor.userId,
+      // Reverting an automatic escalation is a system reconciliation. An owner
+      // receipt correction is recorded separately as its own USER event.
+      actor: actor.isSystem || obsoleteEscalation ? "SYSTEM" : "USER",
+      actorUserId: actor.isSystem || obsoleteEscalation ? null : actor.userId,
       message: actor.isSystem
         ? "Provider delivery changed the estimated response target. Any automatic preparation for the previous target was stopped."
         : "The original receipt date corrected the response target. Obsolete automatic preparation was stopped; any submitted message remains unchanged.",

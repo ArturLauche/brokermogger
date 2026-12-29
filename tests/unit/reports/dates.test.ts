@@ -5,7 +5,7 @@ import {
   startOfCalendarDay,
 } from "@/lib/reports/validation";
 import { randomUUID } from "node:crypto";
-import { addCalendarDays } from "@/lib/format/calendar";
+import { addCalendarDays, calendarDateIntervals } from "@/lib/format/calendar";
 import { ValidationError } from "@/lib/core/errors";
 
 describe("account-local report calendar dates", () => {
@@ -24,6 +24,29 @@ describe("account-local report calendar dates", () => {
       "1988-10-30T01:30:00.000Z"
     );
   });
+  it("selects both pieces of adjacent dates when the clock crosses back into yesterday", () => {
+    const zone = "America/St_Johns";
+    const windows = (from: string, to = from) =>
+      calendarDateIntervals(from, to, zone).map(({ gte, lt }) => [
+        gte.toISOString(),
+        lt.toISOString(),
+      ]);
+    expect(windows("2010-11-06")).toEqual([
+      ["2010-11-06T02:30:00.000Z", "2010-11-07T02:30:00.000Z"],
+      ["2010-11-07T02:31:00.000Z", "2010-11-07T03:30:00.000Z"],
+    ]);
+    expect(windows("2010-11-07")).toEqual([
+      ["2010-11-07T02:30:00.000Z", "2010-11-07T02:31:00.000Z"],
+      ["2010-11-07T03:30:00.000Z", "2010-11-08T03:30:00.000Z"],
+    ]);
+    expect(windows("2010-11-06", "2010-11-07")).toEqual([
+      ["2010-11-06T02:30:00.000Z", "2010-11-08T03:30:00.000Z"],
+    ]);
+    expect(
+      reportDateRange("2010-11-06", "2010-11-06", zone).rangeEndAt.toISOString()
+    ).toBe("2010-11-07T03:30:00.000Z");
+  });
+
   it("includes the entire final day and handles 23- and 25-hour days", () => {
     const spring = reportDateRange("2026-03-29", "2026-03-29", "Europe/Berlin");
     expect(spring.rangeStartAt.toISOString()).toBe("2026-03-28T23:00:00.000Z");
