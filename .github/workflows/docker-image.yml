@@ -29,7 +29,7 @@ jobs:
             image_suffix: "-worker"
           - target: migrate
             image_suffix: "-migrate"
-    runs-on: luxor-ubuntu-medium-4c-8g
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
